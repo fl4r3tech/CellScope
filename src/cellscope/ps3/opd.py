@@ -1,0 +1,292 @@
+"""``.opd`` (official procedure descriptor) table and TOC base resolution.
+
+PowerPC64 ELFv1 background, briefly
+-----------------------------------
+On this ABI a "function pointer" does not point at code. It points at a small
+descriptor (on PS3 PPU images typically ``{u32 code_address, u32 toc}``), and
+the caller loads *both*: it jumps to ``code_address`` with ``r2`` set to ``toc``.
+
+Two consequences drive everything below:
+
+1. Every address in an export table, a vtable, or a callback field is a
+   *descriptor* address, not a code address. If you hook it as if it were code,
+   you patch a data table. Resolving descriptors to code is therefore step one
+   of any real analysis.
+2. ``r2`` (the TOC pointer) is effectively a constant for the whole module. Once
+   you know it, every ``ld rX, offset(r2)`` becomes a resolvable data reference,
+   which is exactly the class of cross-reference Ghidra silently drops when it
+   fails to infer r2, and exactly why string xrefs go missing.
+
+We derive the TOC base from the *distribution* of toc values across the whole
+descriptor table, not from a single descriptor. If 4,000 descriptors agree on
+one value, that value is right; if they don't, something is off and you get told
+rather than getting a silently wrong r2 applied to the whole program.
+"""
+
+from __future__ import annotations
+
+import collections
+import dataclasses
+from typing import Dict, List, Optional, Tuple
+
+from ..elf import constants as C
+from ..elf.elffile import AddressSpace, ElfFile
+
+
+@dataclasses.dataclass(frozen=True)
+class OpdEntry:
+    descriptor: int  # address of the descriptor itself
+    code: int  # real function entry point
+    toc: int  # r2 value to use
+    env: int = 0  # ELFv1 third field; 0 on PS3
+
+
+@dataclasses.dataclass
+class OpdTable:
+    entries: List[OpdEntry] = dataclasses.field(default_factory=list)
+    entry_size: int = C.SIZEOF_OPD_ENTRY
+    start: int = 0
+    end: int = 0
+    source: str = ""
+    toc_base: Optional[int] = None
+    toc_confidence: float = 0.0
+    warnings: List[str] = dataclasses.field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self._by_descriptor: Dict[int, OpdEntry] = {e.descriptor: e for e in self.entries}
+        self._by_code: Dict[int, OpdEntry] = {}
+        for e in self.entries:
+            self._by_code.setdefault(e.code, e)
+
+    def rebuild_index(self) -> None:
+        self._by_descriptor = {e.descriptor: e for e in self.entries}
+        self._by_code = {}
+        for e in self.entries:
+            self._by_code.setdefault(e.code, e)
+
+    def lookup(self, descriptor_addr: int) -> Optional[OpdEntry]:
+        return self._by_descriptor.get(descriptor_addr)
+
+    def code_for(self, descriptor_addr: int) -> Optional[int]:
+        e = self.lookup(descriptor_addr)
+        return e.code if e else None
+
+    def descriptor_for(self, code_addr: int) -> Optional[int]:
+        e = self._by_code.get(code_addr)
+        return e.descriptor if e else None
+
+    @property
+    def code_addresses(self) -> List[int]:
+        return [e.code for e in self.entries]
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+
+def _plausible_descriptor_pair(space: AddressSpace, code: int, toc: int) -> bool:
+    return (
+        code != 0
+        and space.is_executable(code)
+        and code % 4 == 0
+        and toc != 0
+        and space.is_mapped(toc)
+    )
+
+
+def _read_table(
+    space: AddressSpace, start: int, end: int, entry_size: int
+) -> Tuple[List[OpdEntry], int]:
+    """Read descriptors in ``[start, end)``. Returns (entries, bad_count)."""
+    entries: List[OpdEntry] = []
+    bad = 0
+    addr = start
+    while addr + entry_size <= end:
+        if entry_size == C.SIZEOF_OPD_ENTRY:
+            code = space.try_u32(addr)
+            toc = space.try_u32(addr + 4)
+            env = 0
+        else:
+            try:
+                code = space.u64(addr)
+                toc = space.u64(addr + 8)
+                env = space.u64(addr + 16)
+            except Exception:
+                code = toc = None
+                env = 0
+        if code is None or toc is None:
+            bad += 1
+        elif _plausible_descriptor_pair(space, code, toc):
+            entries.append(OpdEntry(addr, code, toc, env))
+        elif code == 0 and toc == 0:
+            pass  # padding, not an error
+        else:
+            bad += 1
+        addr += entry_size
+    return entries, bad
+
+
+def _detect_entry_size(space: AddressSpace, start: int, end: int) -> int:
+    """Choose between the 8-byte PPU32 form and the 24-byte true ELFv1 form."""
+    scores = {}
+    for size in (C.SIZEOF_OPD_ENTRY, C.SIZEOF_OPD_ENTRY64):
+        probe_end = min(end, start + size * 32)
+        entries, bad = _read_table(space, start, probe_end, size)
+        scores[size] = len(entries) - bad * 2
+    return max(scores, key=lambda k: scores[k])
+
+
+def _derive_toc(entries: List[OpdEntry]) -> Tuple[Optional[int], float]:
+    """TOC base = the modal toc value. Confidence = its share of all entries."""
+    if not entries:
+        return None, 0.0
+    counts = collections.Counter(e.toc for e in entries)
+    value, hits = counts.most_common(1)[0]
+    return value, hits / len(entries)
+
+
+def find_opd_table(
+    elf: ElfFile, entry_point_hint: Optional[int] = None
+) -> OpdTable:
+    """Locate and parse the descriptor table.
+
+    Strategies, in order of trust:
+
+    1. A ``.opd`` section, when the section table survived.
+    2. The segment/region containing the ELF entry point. On a main executable
+       ``e_entry`` *is* a descriptor address, so whatever region holds it is the
+       descriptor table. This is the strategy that works on stripped binaries.
+    3. A scan for the longest run of valid ``{executable code, mapped toc}``
+       pairs in read-only data.
+    """
+    space = elf.address_space
+    entry = entry_point_hint if entry_point_hint is not None else elf.header.e_entry
+    warnings: List[str] = []
+
+    # -- strategy 1: named section
+    sec = elf.section(*C.SECTION_OPD)
+    if sec is not None and sec.sh_addr and sec.sh_size:
+        size = _detect_entry_size(space, sec.sh_addr, sec.sh_addr + sec.sh_size)
+        entries, bad = _read_table(space, sec.sh_addr, sec.sh_addr + sec.sh_size, size)
+        if entries:
+            toc, conf = _derive_toc(entries)
+            tbl = OpdTable(
+                entries, size, sec.sh_addr, sec.sh_addr + sec.sh_size, f"section {sec.name}",
+                toc, conf, warnings,
+            )
+            if bad:
+                warnings.append(f".opd: {bad} entries failed validation")
+            return tbl
+
+    # -- strategy 2: region containing the entry point
+    region = space.region_for(entry) if entry else None
+    if region is not None and not region.executable:
+        # Grow outward from the entry point across valid descriptors.
+        size = _detect_entry_size(space, entry, min(region.end, entry + 0x400))
+        lo = entry
+        while lo - size >= region.vaddr:
+            probe, bad = _read_table(space, lo - size, lo, size)
+            if not probe:
+                break
+            lo -= size
+        hi = entry
+        limit = region.vaddr + region.filesz
+        while hi + size <= limit:
+            probe, bad = _read_table(space, hi, hi + size, size)
+            if not probe:
+                break
+            hi += size
+        entries, bad = _read_table(space, lo, hi, size)
+        if len(entries) >= 4:
+            toc, conf = _derive_toc(entries)
+            return OpdTable(entries, size, lo, hi, "entry-point region growth", toc, conf, warnings)
+
+    # -- strategy 3: longest valid run in read-only data
+    best: Optional[OpdTable] = None
+    for r in space.regions:
+        if r.executable or r.filesz < 64:
+            continue
+        for size in (C.SIZEOF_OPD_ENTRY, C.SIZEOF_OPD_ENTRY64):
+            run_start = None
+            run: List[OpdEntry] = []
+            addr = r.vaddr
+            limit = r.vaddr + r.filesz - size
+            while addr <= limit:
+                one, _ = _read_table(space, addr, addr + size, size)
+                if one:
+                    if run_start is None:
+                        run_start = addr
+                    run.extend(one)
+                else:
+                    if run and len(run) >= 16:
+                        toc, conf = _derive_toc(run)
+                        cand = OpdTable(
+                            list(run), size, run_start, addr, f"scan of {r.name}", toc, conf, []
+                        )
+                        if best is None or len(cand) > len(best):
+                            best = cand
+                    run_start = None
+                    run = []
+                addr += size
+            if run and len(run) >= 16:
+                toc, conf = _derive_toc(run)
+                cand = OpdTable(list(run), size, run_start, addr, f"scan of {r.name}", toc, conf, [])
+                if best is None or len(cand) > len(best):
+                    best = cand
+    if best is not None:
+        best.warnings = warnings + [
+            "no .opd section and entry point did not land in a descriptor table; "
+            "used the longest valid descriptor run found in read-only data"
+        ]
+        return best
+
+    return OpdTable([], C.SIZEOF_OPD_ENTRY, 0, 0, "not found", None, 0.0,
+                    warnings + ["no descriptor table located"])
+
+
+def resolve_toc_base(
+    elf: ElfFile,
+    opd: Optional[OpdTable] = None,
+    module_info_toc: Optional[int] = None,
+) -> Tuple[Optional[int], str, float]:
+    """Best-effort TOC (``r2``) base for the module.
+
+    Returns ``(value, how_we_got_it, confidence_0_to_1)``. Callers should refuse
+    to apply an r2 with low confidence rather than poison the whole program's
+    decompilation: a wrong r2 is worse than no r2, because every TOC-relative
+    reference then points somewhere plausible but false.
+    """
+    space = elf.address_space
+    votes: List[Tuple[int, str, float]] = []
+
+    if module_info_toc:
+        votes.append((module_info_toc, "sceModuleInfo.toc / gp_value", 0.9))
+
+    if opd is not None and opd.toc_base:
+        votes.append((opd.toc_base, f"modal .opd toc ({opd.toc_confidence:.0%} agreement)", opd.toc_confidence))
+
+    # Entry-point descriptor: authoritative for a main executable.
+    entry = elf.header.e_entry
+    if entry and not space.is_executable(entry):
+        toc = space.try_u32(entry + 4)
+        if toc and space.is_mapped(toc):
+            votes.append((toc, "entry point descriptor +4", 0.85))
+
+    # A .toc / .got section start is a weak but useful tiebreak.
+    sec = elf.section(*C.SECTION_TOC)
+    if sec is not None and sec.sh_addr:
+        # r2 conventionally points 0x8000 into the TOC so signed 16-bit offsets
+        # can reach both directions.
+        votes.append((sec.sh_addr + 0x8000, f"section {sec.name} + 0x8000", 0.5))
+
+    if not votes:
+        return None, "no evidence", 0.0
+
+    # Agreement across independent strategies raises confidence sharply.
+    tally: Dict[int, List[Tuple[str, float]]] = collections.defaultdict(list)
+    for value, how, conf in votes:
+        tally[value].append((how, conf))
+    best_value = max(tally, key=lambda v: (len(tally[v]), max(c for _, c in tally[v])))
+    sources = tally[best_value]
+    confidence = min(1.0, max(c for _, c in sources) + 0.1 * (len(sources) - 1))
+    how = " + ".join(s for s, _ in sources)
+    return best_value, how, confidence

@@ -1,0 +1,342 @@
+"""The only file in this package that knows Ghidra exists.
+
+Everything Ghidra-version-sensitive is isolated here behind small functions with
+stable names. When an API moves between releases you fix it once, here, and the
+rest of the toolkit is unaffected. That is the entire architectural bet of this
+rewrite, so keep this file boring: no analysis logic, no heuristics, just
+adaptation.
+
+Works under both script runtimes:
+
+* **PyGhidra** (Python 3, the supported path from Ghidra 11.3 onward and the
+  default in 12.x): real CPython, so it can ``import cellscope`` from your
+  environment directly.
+* **Jython 2.7** (legacy, ships as an optional extension in recent Ghidra): no
+  f-strings, no dataclasses. The entry scripts stay Python-2-compatible so they
+  can at least *report* that they need PyGhidra rather than dying on a syntax
+  error.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from typing import Any, Optional, Tuple
+
+
+def runtime() -> str:
+    """``"pyghidra"``, ``"jython"``, or ``"standalone"``."""
+    if sys.platform.startswith("java"):
+        return "jython"
+    try:
+        import ghidra  # noqa: F401
+    except ImportError:
+        return "standalone"
+    return "pyghidra"
+
+
+def in_ghidra() -> bool:
+    return runtime() != "standalone"
+
+
+def ghidra_version(program: Any = None) -> Tuple[int, ...]:
+    """Ghidra's version as a tuple, or ``()`` if it can't be determined."""
+    try:
+        from ghidra.framework import Application  # type: ignore
+
+        return tuple(int(p) for p in Application.getApplicationVersion().split(".")[:3])
+    except Exception:
+        return ()
+
+
+# ---------------------------------------------------------------------------
+# Thin wrappers over the flat API
+# ---------------------------------------------------------------------------
+
+
+class GhidraFacade:
+    """Wraps a GhidraScript/FlatProgramAPI instance.
+
+    Every method degrades to a no-op returning ``False`` rather than raising, so
+    a partial API mismatch downgrades to "some annotations were skipped" instead
+    of "the script died on function 3 of 4,000".
+    """
+
+    def __init__(self, flat: Any, program: Any = None, monitor: Any = None) -> None:
+        self.flat = flat
+        self.program = program if program is not None else flat.getCurrentProgram()
+        self.monitor = monitor
+        self.errors: list = []
+        self.version = ghidra_version(self.program)
+
+    # -- addresses ----------------------------------------------------------
+
+    def addr(self, value: int):
+        return self.program.getAddressFactory().getDefaultAddressSpace().getAddress(value)
+
+    # -- symbols ------------------------------------------------------------
+
+    def create_label(self, address: int, name: str, primary: bool = True) -> bool:
+        try:
+            from ghidra.program.model.symbol import SourceType  # type: ignore
+
+            self.flat.createLabel(self.addr(address), name, primary, SourceType.USER_DEFINED)
+            return True
+        except Exception as exc:
+            self.errors.append("label 0x%08X %s: %s" % (address, name, exc))
+            return False
+
+    def create_function(self, address: int, name: str = "") -> bool:
+        try:
+            a = self.addr(address)
+            fn = self.flat.getFunctionAt(a)
+            if fn is None:
+                self.flat.disassemble(a)
+                fn = self.flat.createFunction(a, name or None)
+            if fn is not None and name:
+                from ghidra.program.model.symbol import SourceType  # type: ignore
+
+                fn.setName(name, SourceType.USER_DEFINED)
+            return fn is not None
+        except Exception as exc:
+            self.errors.append("function 0x%08X %s: %s" % (address, name, exc))
+            return False
+
+    def set_comment(self, address: int, text: str, kind: str = "plate") -> bool:
+        try:
+            a = self.addr(address)
+            if kind == "plate":
+                self.flat.setPlateComment(a, text)
+            elif kind == "pre":
+                self.flat.setPreComment(a, text)
+            else:
+                self.flat.setEOLComment(a, text)
+            return True
+        except Exception as exc:
+            self.errors.append("comment 0x%08X: %s" % (address, exc))
+            return False
+
+    def create_data_string(self, address: int) -> bool:
+        try:
+            from ghidra.program.model.data import TerminatedStringDataType  # type: ignore
+
+            self.flat.createData(self.addr(address), TerminatedStringDataType())
+            return True
+        except Exception:
+            return False
+
+    # -- references ---------------------------------------------------------
+
+    def add_reference(self, from_addr: int, to_addr: int, kind: str = "data") -> bool:
+        """Add a reference Ghidra's analyzer missed (the TOC-relative ones)."""
+        try:
+            from ghidra.program.model.symbol import RefType, SourceType  # type: ignore
+
+            ref_type = {
+                "data": RefType.DATA,
+                "read": RefType.READ,
+                "call": RefType.UNCONDITIONAL_CALL,
+                "branch": RefType.UNCONDITIONAL_JUMP,
+            }.get(kind, RefType.DATA)
+            self.program.getReferenceManager().addMemoryReference(
+                self.addr(from_addr), self.addr(to_addr), ref_type, SourceType.USER_DEFINED, 0
+            )
+            return True
+        except Exception as exc:
+            self.errors.append("ref 0x%08X->0x%08X: %s" % (from_addr, to_addr, exc))
+            return False
+
+    # -- data types ---------------------------------------------------------
+
+    def create_structure(self, name: str, size: int, fields) -> bool:
+        """Create (or replace) a structure type and add it to the program.
+
+        ``fields`` is an iterable of ``(offset, size, field_name, comment)``.
+        Gaps are left as undefined bytes, which is what you want: an undefined
+        byte reads as "not yet identified", whereas a padding array would claim
+        we know something about it.
+        """
+        try:
+            from ghidra.program.model.data import (  # type: ignore
+                ByteDataType,
+                CategoryPath,
+                DataTypeConflictHandler,
+                QWordDataType,
+                StructureDataType,
+                UnsignedIntegerDataType,
+                UnsignedShortDataType,
+            )
+
+            by_size = {
+                1: ByteDataType(),
+                2: UnsignedShortDataType(),
+                4: UnsignedIntegerDataType(),
+                8: QWordDataType(),
+            }
+            struct = StructureDataType(CategoryPath("/cellscope"), name, size)
+            for offset, fsize, fname, comment in fields:
+                dt = by_size.get(fsize)
+                if dt is None or offset + fsize > size:
+                    continue
+                try:
+                    struct.replaceAtOffset(offset, dt, fsize, fname, comment)
+                except Exception:
+                    continue
+            self.program.getDataTypeManager().addDataType(
+                struct, DataTypeConflictHandler.REPLACE_HANDLER
+            )
+            return True
+        except Exception as exc:
+            self.errors.append("structure %s: %s" % (name, exc))
+            return False
+
+    # -- register context ---------------------------------------------------
+
+    def set_register_everywhere(self, register: str, value: int) -> bool:
+        """Set a register's assumed value across every memory block.
+
+        This is how ``r2`` gets applied. Do it *before* auto-analysis if you can:
+        the decompiler and the reference analyzer both consult register context,
+        so setting r2 first is what makes TOC-relative references resolve on
+        their own instead of needing to be injected one at a time.
+        """
+        try:
+            from java.math import BigInteger  # type: ignore
+
+            ctx = self.program.getProgramContext()
+            reg = ctx.getRegister(register)
+            if reg is None:
+                self.errors.append("no register named %s" % register)
+                return False
+            big = BigInteger(str(value))
+            for block in self.program.getMemory().getBlocks():
+                try:
+                    ctx.setValue(reg, block.getStart(), block.getEnd(), big)
+                except Exception:
+                    continue
+            return True
+        except Exception as exc:
+            self.errors.append("set %s=0x%X: %s" % (register, value, exc))
+            return False
+
+    # -- memory -------------------------------------------------------------
+
+    def image_base(self) -> int:
+        try:
+            return int(self.program.getImageBase().getOffset())
+        except Exception:
+            return 0
+
+    def read_bytes(self, address: int, length: int) -> Optional[bytes]:
+        try:
+            raw = self.flat.getBytes(self.addr(address), length)
+            return bytes((b & 0xFF) for b in raw)
+        except Exception:
+            return None
+
+    def original_file_bytes(self) -> Optional[bytes]:
+        """The file exactly as it was imported, from the copy Ghidra keeps.
+
+        Ghidra stores the original bytes of every imported file inside the
+        program, so this works even if the file on disk has since been moved,
+        renamed or edited. Unlike the loaded image, it still starts with the ELF
+        header, which the analysis core needs.
+        """
+        try:
+            all_file_bytes = list(self.program.getMemory().getAllFileBytes())
+            if not all_file_bytes:
+                return None
+            name = str(self.program.getName())
+            chosen = next((fb for fb in all_file_bytes if str(fb.getFilename()) == name), None)
+            if chosen is None:
+                chosen = max(all_file_bytes, key=lambda fb: int(fb.getSize()))
+            size = int(chosen.getSize())
+            import jpype  # only reached inside PyGhidra
+
+            buf = jpype.JArray(jpype.JByte)(size)
+            got = int(chosen.getOriginalBytes(0, buf))
+            return bytes(memoryview(buf))[:got]
+        except Exception as exc:
+            self.errors.append("original file bytes: %s" % exc)
+            return None
+
+    def export_program_bytes(self) -> Optional[bytes]:
+        """Dump the loaded program's initialized memory back out as a flat image.
+
+        Lets the analysis core work on exactly what Ghidra has loaded (after any
+        manual fixups) instead of re-reading the file from disk.
+        """
+        try:
+            mem = self.program.getMemory()
+            blocks = [b for b in mem.getBlocks() if b.isInitialized()]
+            if not blocks:
+                return None
+            lo = min(int(b.getStart().getOffset()) for b in blocks)
+            hi = max(int(b.getEnd().getOffset()) + 1 for b in blocks)
+            buf = bytearray(hi - lo)
+            for b in blocks:
+                start = int(b.getStart().getOffset())
+                size = int(b.getSize())
+                data = self.flat.getBytes(b.getStart(), size)
+                buf[start - lo : start - lo + size] = bytes((x & 0xFF) for x in data)
+            return bytes(buf)
+        except Exception as exc:
+            self.errors.append("export bytes: %s" % exc)
+            return None
+
+
+_GHIDRA_DRIVE_PATH = re.compile(r"^/[A-Za-z]:[/\\]")
+
+
+def native_path(path: Any) -> Optional[str]:
+    """Turn a path as Ghidra reports it into one Python's open() accepts.
+
+    Ghidra stores Windows paths URL-style, as ``/C:/dir/file.elf``. Python on
+    Windows cannot open that (the leading slash makes it invalid), so drop the
+    slash in front of a drive letter. Every other path is returned unchanged.
+    """
+    if path is None:
+        return None
+    text = str(path)
+    if _GHIDRA_DRIVE_PATH.match(text):
+        text = text[1:]
+    return text
+
+
+def _lookup(g: Any, name: str) -> Any:
+    """``g[name]``, or None.
+
+    Never ``g.get(name)``: PyGhidra passes a script's globals as a ``dict``
+    subclass that creates ``currentProgram`` and the flat-API methods on demand
+    in ``__missing__``. ``dict.get`` bypasses ``__missing__``, so every name
+    looked up that way comes back as None and the script concludes no program
+    is open. Found by running the scripts inside Ghidra 12.2 / PyGhidra 3.2.
+    """
+    try:
+        return g[name]
+    except (KeyError, AttributeError):
+        return None
+
+
+def facade_from_globals(g: dict) -> Optional[GhidraFacade]:
+    """Build a facade from a script's injected globals.
+
+    PyGhidra and Jython both inject ``currentProgram`` plus the flat API methods
+    into the script's namespace; ``GhidraScript`` itself is not always reachable
+    as an object, so we synthesise a shim exposing the calls we use.
+    """
+    program = _lookup(g, "currentProgram")
+    if program is None:
+        return None
+
+    class _FlatShim:
+        def __getattr__(self, item):
+            fn = _lookup(g, item)
+            if fn is None:
+                raise AttributeError(item)
+            return fn
+
+        def getCurrentProgram(self):
+            return program
+
+    return GhidraFacade(_FlatShim(), program, _lookup(g, "monitor"))

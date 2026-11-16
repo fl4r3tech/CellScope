@@ -1,0 +1,171 @@
+# Seed NID table.
+#
+# Entries with an explicit 0xNID are OBSERVED pairs, read out of a shipped retail
+# PS3 executable and confirmed by recomputation. They are external truth, so the
+# `cellscope nids` hash self-check grades itself against them.
+#
+# Entries that are a bare name have their NID COMPUTED by cellscope. They are only as
+# good as the hash constants, which are confirmed against the observed pairs above
+# them. Add your own freely. Nothing here is authoritative, and
+# `cellscope nids --harvest-dir` over your own modules beats all of it.
+
+[cellSysmodule]
+0x32267A31 cellSysmoduleLoadModule
+cellSysmoduleInitialize
+cellSysmoduleFinalize
+cellSysmoduleSetMemcontainer
+cellSysmoduleUnloadModule
+cellSysmoduleIsLoaded
+cellSysmoduleLoadModuleEx
+cellSysmoduleGetImagesize
+cellSysmoduleFetchImage
+
+[sceNp]
+0xBD28FDBF sceNpInit
+0xE6C8F3F9 sceNpDrmProcessExitSpawn2
+sceNpTerm
+sceNpDrmIsAvailable
+sceNpDrmIsAvailable2
+sceNpDrmVerifyUpgradeLicense
+sceNpDrmVerifyUpgradeLicense2
+sceNpDrmGetTimelimit
+sceNpDrmProcessExitSpawn
+sceNpDrmExecuteGamePurchase
+sceNpManagerGetStatus
+sceNpManagerGetNpId
+sceNpManagerGetOnlineId
+sceNpManagerGetTicket
+sceNpBasicSetPresence
+
+[cellSysutil]
+0x189A74DA cellSysutilCheckCallback
+0x9D98AFA0 cellSysutilRegisterCallback
+cellSysutilUnregisterCallback
+cellSysutilGetSystemParamInt
+cellSysutilGetSystemParamString
+cellSysutilEnableBgmPlayback
+cellSysutilDisableBgmPlayback
+cellSysutilGetBgmPlaybackStatus
+
+[sysPrxForUser]
+0x744680A2 sys_initialize_tls
+0x2F85C0EF sys_lwmutex_create
+0xC3476D0C sys_lwmutex_destroy
+0x1573DC3F sys_lwmutex_lock
+0x1BC200F4 sys_lwmutex_unlock
+0x350D454E sys_ppu_thread_get_id
+0xE6F2C1E7 sys_process_exit
+0x42B23552 sys_prx_register_library
+0xA2C7BA64 sys_prx_exitspawn_with_level
+0x67F9FEDB sys_game_process_exitspawn2
+0x8461E528 sys_time_get_system_time
+sys_lwmutex_trylock
+sys_lwcond_create
+sys_lwcond_destroy
+sys_lwcond_signal
+sys_lwcond_signal_all
+sys_lwcond_wait
+sys_ppu_thread_create
+sys_ppu_thread_exit
+sys_ppu_thread_once
+sys_ppu_thread_register_atexit
+sys_ppu_thread_unregister_atexit
+sys_ppu_thread_rename
+sys_process_atexitspawn
+sys_process_at_Exitspawn
+sys_process_is_stack
+sys_process_get_paramsfo
+sys_process_getpid
+sys_process_spawn
+sys_prx_load_module
+sys_prx_start_module
+sys_prx_stop_module
+sys_prx_unload_module
+sys_prx_register_module
+sys_prx_get_module_list
+sys_prx_get_module_info
+sys_prx_get_module_id_by_name
+sys_prx_get_my_module_id
+sys_spu_elf_get_information
+sys_spu_image_import
+sys_spu_image_close
+sys_spu_printf_initialize
+sys_spu_printf_finalize
+sys_spu_printf_attach_group
+sys_spu_printf_detach_group
+sys_raw_spu_load
+sys_raw_spu_image_load
+sys_game_process_exitspawn
+sys_game_watchdog_start
+sys_game_watchdog_stop
+sys_game_set_system_sw_version
+sys_game_get_system_sw_version
+sys_get_random_number
+sys_mmapper_allocate_memory
+sys_mempool_create
+sys_mempool_destroy
+sys_mempool_allocate_block
+sys_mempool_free_block
+sys_strlen
+sys_strcpy
+sys_strncpy
+sys_strcat
+sys_strcmp
+sys_strncmp
+sys_strchr
+sys_memset
+sys_memcpy
+sys_tty_write
+_sys_printf
+_sys_snprintf
+_sys_vprintf
+_sys_strlen
+_sys_strcpy
+_sys_strncpy
+_sys_strcat
+_sys_strcmp
+_sys_strncmp
+_sys_strchr
+_sys_memset
+_sys_memcpy
+_sys_malloc
+_sys_free
+_sys_heap_create_heap
+_sys_heap_delete_heap
+_sys_heap_malloc
+_sys_heap_free
+_sys_heap_memalign
+
+[cellFs]
+cellFsOpen
+cellFsRead
+cellFsWrite
+cellFsClose
+cellFsOpendir
+cellFsReaddir
+cellFsClosedir
+cellFsStat
+cellFsFstat
+cellFsMkdir
+cellFsRename
+cellFsRmdir
+cellFsUnlink
+cellFsLseek
+cellFsFsync
+cellFsTruncate
+cellFsGetFreeSize
+cellFsGetDirectoryEntries
+
+[cellGcmSys]
+cellGcmInit
+cellGcmGetConfiguration
+cellGcmSetDisplayBuffer
+cellGcmSetFlipMode
+cellGcmGetFlipStatus
+cellGcmResetFlipStatus
+cellGcmSetWaitFlip
+cellGcmAddressToOffset
+cellGcmMapMainMemory
+cellGcmSetTileInfo
+cellGcmBindTile
+cellGcmUnbindTile

@@ -1,0 +1,436 @@
+"""A small, deliberate PowerPC64 decoder.
+
+This is not a full disassembler and does not try to be. It decodes exactly the
+instruction classes the toolkit reasons about:
+
+* **address materialization**: ``lis``/``addis`` + ``ori``/``addi``, and
+  TOC-relative loads ``ld/lwz rX, offset(r2)``. This is where cross-references
+  come from on PPC64, and it is the class of reference Ghidra drops when it
+  can't infer ``r2``.
+* **control flow**: ``b``/``bl``/``bc``/``blr``/``bctr``/``bctrl``, so we can
+  build a call graph and find function boundaries.
+* **prologue shapes**: ``mflr``/``std``/``stdu``/``stwu``, so we can find
+  function starts in stripped code and cut stable signatures.
+
+Everything else decodes to a generic instruction with its raw word intact. That
+is enough for signature masking (which only needs "does this instruction embed
+an address?") and keeps the decoder small enough to actually be correct.
+
+PowerPC instructions are 4 bytes, 4-byte aligned, big-endian. That fixed width is
+what makes all of this tractable compared with x86.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Dict, List, Optional, Tuple
+
+# ---------------------------------------------------------------------------
+# Field helpers
+# ---------------------------------------------------------------------------
+
+
+def sign_extend(value: int, bits: int) -> int:
+    sign = 1 << (bits - 1)
+    return (value & (sign - 1)) - (value & sign)
+
+
+def opcd(w: int) -> int:
+    return (w >> 26) & 0x3F
+
+
+def rt(w: int) -> int:  # also rS / rD, bits 6-10
+    return (w >> 21) & 0x1F
+
+
+def ra(w: int) -> int:  # bits 11-15
+    return (w >> 16) & 0x1F
+
+
+def rb(w: int) -> int:  # bits 16-20
+    return (w >> 11) & 0x1F
+
+
+def d16(w: int) -> int:
+    return sign_extend(w & 0xFFFF, 16)
+
+
+def uimm16(w: int) -> int:
+    return w & 0xFFFF
+
+
+def ds_field(w: int) -> int:
+    """DS-form displacement: 14-bit field, implicitly *4."""
+    return sign_extend(w & 0xFFFC, 16)
+
+
+def xo10(w: int) -> int:
+    return (w >> 1) & 0x3FF
+
+
+def spr_field(w: int) -> int:
+    raw = (w >> 11) & 0x3FF
+    return ((raw & 0x1F) << 5) | ((raw >> 5) & 0x1F)
+
+
+# ---------------------------------------------------------------------------
+# Categories
+# ---------------------------------------------------------------------------
+
+CAT_OTHER = "other"
+CAT_BRANCH = "branch"
+CAT_BRANCH_COND = "branch_cond"
+CAT_BRANCH_REG = "branch_reg"
+CAT_LOAD = "load"
+CAT_STORE = "store"
+CAT_IMM = "imm"
+CAT_SPR = "spr"
+CAT_SYSCALL = "syscall"
+CAT_TRAP = "trap"
+CAT_NOP = "nop"
+CAT_ROTATE = "rotate"
+CAT_COMPARE = "compare"
+
+# Fully-encoded instructions worth recognizing by exact value.
+BLR = 0x4E800020
+BCTR = 0x4E800420
+BCTRL = 0x4E800421
+BLRL = 0x4E800021
+SC = 0x44000002
+NOP = 0x60000000
+MFLR_R0 = 0x7C0802A6
+MTLR_R0 = 0x7C0803A6
+
+SPR_XER, SPR_LR, SPR_CTR = 1, 8, 9
+
+# Load opcodes -> (mnemonic, width, is_ds_form)
+_LOADS: Dict[int, Tuple[str, int, bool]] = {
+    32: ("lwz", 4, False),
+    33: ("lwzu", 4, False),
+    34: ("lbz", 1, False),
+    35: ("lbzu", 1, False),
+    40: ("lhz", 2, False),
+    41: ("lhzu", 2, False),
+    42: ("lha", 2, False),
+    43: ("lhau", 2, False),
+    48: ("lfs", 4, False),
+    50: ("lfd", 8, False),
+}
+_STORES: Dict[int, Tuple[str, int, bool]] = {
+    36: ("stw", 4, False),
+    37: ("stwu", 4, False),
+    38: ("stb", 1, False),
+    39: ("stbu", 1, False),
+    44: ("sth", 2, False),
+    45: ("sthu", 2, False),
+    52: ("stfs", 4, False),
+    54: ("stfd", 8, False),
+}
+
+
+@dataclasses.dataclass
+class Insn:
+    addr: int
+    raw: int
+    mnemonic: str = "unk"
+    category: str = CAT_OTHER
+    rt: int = 0
+    ra: int = 0
+    rb: int = 0
+    imm: int = 0
+    target: Optional[int] = None  # branch target
+    link: bool = False  # bl / bctrl / bclrl
+    absolute: bool = False
+    width: int = 0  # memory access width for loads/stores
+    embeds_address: bool = False  # signature masking uses this
+    sh: int = 0  # rotate amount (rotate forms)
+    mb: int = 0  # mask begin (rotate forms)
+    me: int = 0  # mask end (32-bit rotate forms)
+
+    @property
+    def preserved_mask(self) -> int:
+        """For a rotate-and-mask with no rotation, the bits it keeps.
+
+        ``clrldi rA, rS, 32`` (``rldicl rA, rS, 0, 32``) is how PPC64 code
+        zero-extends a 32-bit value, and it is *everywhere* in PS3 binaries
+        because every pointer is 32-bit in a 64-bit register. Treating it as an
+        opaque operation kills value tracking at exactly the points where an
+        argument is being set up.
+        """
+        if self.mnemonic == "rldicl" and self.sh == 0:
+            return (1 << (64 - self.mb)) - 1 if self.mb < 64 else 0
+        if self.mnemonic == "rlwinm" and self.sh == 0 and self.me == 31:
+            return (1 << (32 - self.mb)) - 1 if self.mb < 32 else 0
+        return 0
+
+    @property
+    def size(self) -> int:
+        return 4
+
+    @property
+    def end(self) -> int:
+        return self.addr + 4
+
+    @property
+    def is_call(self) -> bool:
+        return self.link
+
+    @property
+    def is_return(self) -> bool:
+        return self.raw == BLR
+
+    @property
+    def is_unconditional_branch(self) -> bool:
+        return self.category == CAT_BRANCH and not self.link
+
+    def __str__(self) -> str:  # pragma: no cover - human output
+        if self.target is not None:
+            return f"{self.addr:08X}  {self.raw:08X}  {self.mnemonic} 0x{self.target:X}"
+        if self.category in (CAT_LOAD, CAT_STORE):
+            return f"{self.addr:08X}  {self.raw:08X}  {self.mnemonic} r{self.rt},{self.imm}(r{self.ra})"
+        if self.category == CAT_IMM:
+            return f"{self.addr:08X}  {self.raw:08X}  {self.mnemonic} r{self.rt},r{self.ra},{self.imm}"
+        return f"{self.addr:08X}  {self.raw:08X}  {self.mnemonic}"
+
+
+def decode(word: int, addr: int = 0) -> Insn:
+    """Decode one 32-bit big-endian instruction word."""
+    w = word & 0xFFFFFFFF
+    ins = Insn(addr=addr, raw=w, rt=rt(w), ra=ra(w), rb=rb(w))
+    op = opcd(w)
+
+    if w == NOP:
+        ins.mnemonic, ins.category = "nop", CAT_NOP
+        return ins
+
+    if op == 18:  # I-form: b, ba, bl, bla
+        li = sign_extend((w >> 2) & 0x00FFFFFF, 24) << 2
+        aa = bool((w >> 1) & 1)
+        lk = bool(w & 1)
+        ins.mnemonic = "b" + ("l" if lk else "") + ("a" if aa else "")
+        ins.category = CAT_BRANCH
+        ins.link = lk
+        ins.absolute = aa
+        ins.target = (li & 0xFFFFFFFF) if aa else (addr + li) & 0xFFFFFFFF
+        ins.embeds_address = True
+        return ins
+
+    if op == 16:  # B-form: bc
+        bd = sign_extend(w & 0xFFFC, 16)
+        aa = bool((w >> 1) & 1)
+        lk = bool(w & 1)
+        ins.mnemonic = "bc" + ("l" if lk else "") + ("a" if aa else "")
+        ins.category = CAT_BRANCH_COND
+        ins.link = lk
+        ins.absolute = aa
+        ins.target = (bd & 0xFFFFFFFF) if aa else (addr + bd) & 0xFFFFFFFF
+        ins.embeds_address = True
+        return ins
+
+    if op == 19:  # XL-form: bclr / bcctr / crops / isync
+        x = xo10(w)
+        if x == 16:
+            ins.mnemonic = "bclrl" if w & 1 else "bclr"
+            if w in (BLR, BLRL):
+                ins.mnemonic = "blrl" if w & 1 else "blr"
+        elif x == 528:
+            ins.mnemonic = "bcctrl" if w & 1 else "bcctr"
+            if w in (BCTR, BCTRL):
+                ins.mnemonic = "bctrl" if w & 1 else "bctr"
+        elif x == 150:
+            ins.mnemonic = "isync"
+            ins.category = CAT_OTHER
+            return ins
+        else:
+            ins.mnemonic = "crop"
+            ins.category = CAT_OTHER
+            return ins
+        ins.category = CAT_BRANCH_REG
+        ins.link = bool(w & 1)
+        # No embedded address: the target is in a register. Safe to keep in a
+        # signature, which matters because these are extremely common.
+        return ins
+
+    if op == 17:  # sc
+        ins.mnemonic, ins.category = "sc", CAT_SYSCALL
+        return ins
+
+    if op == 14:  # addi / li
+        ins.imm = d16(w)
+        ins.mnemonic = "li" if ins.ra == 0 else "addi"
+        ins.category = CAT_IMM
+        return ins
+
+    if op == 15:  # addis / lis
+        ins.imm = d16(w)
+        ins.mnemonic = "lis" if ins.ra == 0 else "addis"
+        ins.category = CAT_IMM
+        return ins
+
+    if op in (24, 25, 26, 27, 28, 29):  # ori/oris/xori/xoris/andi./andis.
+        ins.imm = uimm16(w)
+        ins.mnemonic = {24: "ori", 25: "oris", 26: "xori", 27: "xoris",
+                        28: "andi.", 29: "andis."}[op]
+        # For logical immediates the field order is rS in bits 6-10, rA in 11-15.
+        ins.rt, ins.ra = ra(w), rt(w)  # dest = rA, src = rS
+        ins.category = CAT_IMM
+        return ins
+
+    if op == 30:  # MD-form: rldicl / rldicr / rldic / rldimi
+        # sh is split: low 5 bits at 16-20, bit 5 at position 30.
+        ins.sh = ((w >> 11) & 0x1F) | ((w & 0x2) << 4)
+        ins.mb = ((w >> 6) & 0x1F) | (w & 0x20)
+        ins.rt, ins.ra = ra(w), rt(w)  # dest = RA, source = RS
+        ins.mnemonic = {0: "rldicl", 1: "rldicr", 2: "rldic", 3: "rldimi"}.get(
+            (w >> 2) & 0x7, "rld?"
+        )
+        ins.category = CAT_ROTATE
+        return ins
+
+    if op == 21:  # M-form: rlwinm
+        ins.sh = (w >> 11) & 0x1F
+        ins.mb = (w >> 6) & 0x1F
+        ins.me = (w >> 1) & 0x1F
+        ins.rt, ins.ra = ra(w), rt(w)
+        ins.mnemonic = "rlwinm"
+        ins.category = CAT_ROTATE
+        return ins
+
+    if op in (10, 11):  # cmpli / cmpi: the destination is a CR field, not a GPR
+        ins.mnemonic = "cmpli" if op == 10 else "cmpi"
+        ins.category = CAT_COMPARE
+        ins.imm = d16(w) if op == 11 else uimm16(w)
+        return ins
+
+    if op in (7, 8, 12, 13):  # mulli/subfic/addic/addic.
+        ins.imm = d16(w)
+        ins.mnemonic = {7: "mulli", 8: "subfic", 12: "addic", 13: "addic."}[op]
+        ins.category = CAT_IMM
+        return ins
+
+    if op in _LOADS:
+        name, width, _ = _LOADS[op]
+        ins.mnemonic, ins.category, ins.width = name, CAT_LOAD, width
+        ins.imm = d16(w)
+        return ins
+
+    if op in _STORES:
+        name, width, _ = _STORES[op]
+        ins.mnemonic, ins.category, ins.width = name, CAT_STORE, width
+        ins.imm = d16(w)
+        return ins
+
+    if op == 58:  # DS-form loads: ld / ldu / lwa
+        sub = w & 3
+        ins.mnemonic = {0: "ld", 1: "ldu", 2: "lwa"}.get(sub, "ld?")
+        ins.category = CAT_LOAD
+        ins.width = 8 if sub != 2 else 4
+        ins.imm = ds_field(w)
+        return ins
+
+    if op == 62:  # DS-form stores: std / stdu
+        sub = w & 3
+        ins.mnemonic = {0: "std", 1: "stdu"}.get(sub, "std?")
+        ins.category = CAT_STORE
+        ins.width = 8
+        ins.imm = ds_field(w)
+        return ins
+
+    if op == 31:  # X/XO/XFX form
+        x = xo10(w)
+        if x == 339:  # mfspr
+            spr = spr_field(w)
+            ins.mnemonic = {SPR_LR: "mflr", SPR_CTR: "mfctr", SPR_XER: "mfxer"}.get(
+                spr, f"mfspr{spr}"
+            )
+            ins.category = CAT_SPR
+            ins.imm = spr
+            return ins
+        if x == 467:  # mtspr
+            spr = spr_field(w)
+            ins.mnemonic = {SPR_LR: "mtlr", SPR_CTR: "mtctr", SPR_XER: "mtxer"}.get(
+                spr, f"mtspr{spr}"
+            )
+            ins.category = CAT_SPR
+            ins.imm = spr
+            return ins
+        if x == 444:  # or / mr
+            ins.mnemonic = "mr" if rt(w) == rb(w) else "or"
+            ins.rt, ins.ra, ins.rb = ra(w), rt(w), rb(w)
+            ins.category = CAT_OTHER
+            return ins
+        if x in (266, 10, 138, 202, 234):
+            ins.mnemonic = "add"
+            ins.category = CAT_OTHER
+            return ins
+        if x == 19:  # mfcr
+            ins.mnemonic, ins.category = "mfcr", CAT_SPR
+            return ins
+        if x == 144:  # mtcrf
+            ins.mnemonic, ins.category = "mtcrf", CAT_SPR
+            return ins
+        if x in (0, 32):  # cmp / cmpl: writes a CR field, never a GPR
+            ins.mnemonic = "cmp" if x == 0 else "cmpl"
+            ins.category = CAT_COMPARE
+            return ins
+        if x == 4:
+            ins.mnemonic, ins.category = "tw", CAT_TRAP
+            return ins
+        if x == 68:
+            ins.mnemonic, ins.category = "td", CAT_TRAP
+            return ins
+        ins.mnemonic = f"x31.{x}"
+        return ins
+
+    ins.mnemonic = f"op{op}"
+    return ins
+
+
+def decode_stream(data: bytes, base_addr: int = 0) -> List[Insn]:
+    """Decode a whole byte range. ``len(data)`` should be a multiple of 4."""
+    out = []
+    for off in range(0, len(data) - 3, 4):
+        word = int.from_bytes(data[off : off + 4], "big")
+        out.append(decode(word, base_addr + off))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Prologue recognition
+# ---------------------------------------------------------------------------
+
+
+def looks_like_prologue(insns: List[Insn]) -> bool:
+    """Heuristic: does this instruction run start a function?
+
+    A PPC64 function that calls anything saves the link register, and almost
+    every non-leaf function opens a stack frame. Those two together are a strong
+    signal; individually they are common enough to need corroboration.
+    """
+    if not insns:
+        return False
+    window = insns[:6]
+    saw_mflr = any(i.mnemonic == "mflr" for i in window)
+    saw_frame = any(i.mnemonic in ("stdu", "stwu") and i.ra == 1 for i in window)
+    saw_save = any(
+        i.mnemonic in ("std", "stw") and i.ra == 1 and i.rt in (0, 30, 31) for i in window
+    )
+    if saw_mflr and (saw_frame or saw_save):
+        return True
+    # Leaf functions: frame push alone, at a 4-aligned address, is acceptable.
+    return bool(saw_frame and insns[0].mnemonic in ("stdu", "stwu", "mflr", "mr", "li"))
+
+
+def instruction_embeds_address(ins: Insn, ra_is_toc_or_zero: bool = False) -> bool:
+    """Whether this instruction's bytes contain a value that moves across builds.
+
+    Used by the signature generator. Direct branches always embed a target.
+    Immediate/displacement instructions embed one only when they are building or
+    dereferencing an address: ``addi r1,r1,-0x80`` (stack) is stable and must
+    stay fixed, while ``addi r9,r9,lo`` (address low half) must be wildcarded.
+    """
+    if ins.category in (CAT_BRANCH, CAT_BRANCH_COND) and ins.target is not None:
+        return True
+    if ra_is_toc_or_zero and ins.category in (CAT_IMM, CAT_LOAD, CAT_STORE):
+        return True
+    return False
