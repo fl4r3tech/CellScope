@@ -256,7 +256,11 @@ def main(argv=None):
                            capture_output=True, text=True)
         last = (r.stdout.strip().splitlines() or ["(no output)"])[-1]
         print("tests:", last)
-        if r.returncode != 0 or " 0 failed" not in last:
+        # Trust the exit code. run_tests.py hands off to pytest when it is
+        # installed, and pytest's summary line ("125 passed in 8.4s") has no
+        # "0 failed" in it, so matching the text failed every pytest run.
+        if r.returncode != 0:
+            print("tests: run_tests.py exited with code", r.returncode)
             rc = 1
     print("RELEASE CHECK:", "PASS" if rc == 0 else "FAIL")
     return rc

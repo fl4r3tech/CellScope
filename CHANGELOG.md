@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.5.1 (2026-11-22): release check fix
+
+A bug fix for `tools/release_check.py`, the check that runs before every
+release and that the pull request template asks contributors to run. Nothing
+in the analysis changed, and the same 125 tests pass.
+
+### Fixed
+
+- **The release check failed whenever pytest was installed.** It printed
+  `RELEASE CHECK: FAIL` with 0 problems listed, even with every test passing.
+  `run_tests.py` hands off to pytest when it is installed, and pytest ends with
+  a line like `125 passed in 8.4s`. The check looked for the text `0 failed`,
+  which only the built-in runner prints. Anyone who installed the dev extras
+  (`pip install -e .[dev]`, as `CONTRIBUTING.md` says) ran into it.
+- The check now goes by the test run's exit code, which both runners set.
+
 ## v0.5.0 (2026-11-16): first public release
 
 CellScope is a PS3 reverse-engineering toolkit for Ghidra. Its analysis is plain,
