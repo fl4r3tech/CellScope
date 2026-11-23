@@ -103,7 +103,8 @@ def main():
     _bootstrap()
     try:
         from cellscope import Options, analyze
-        from cellscope.ghidra.apply import apply_program_map
+        from cellscope.errors import CellScopeError
+        from cellscope.ghidra.apply import apply_program_map, find_load_delta
         from cellscope.ghidra.compat import facade_from_globals, native_path
     except ImportError as exc:
         _fail(
@@ -152,11 +153,18 @@ def main():
     pm = analyze(source, options)
     print(pm.report())
 
-    delta = facade.image_base() - min(
-        (r.vaddr for r in pm.elf.address_space.regions), default=facade.image_base()
-    )
+    # Proven from the bytes, never taken from Ghidra's image base (an empty
+    # PT_LOAD at 0 makes that 0 while the code is at 0x10000). Ghidra holds the
+    # file as imported, which may be an unrelocated PRX, so only bytes that
+    # relocation left alone are compared.
+    try:
+        delta = find_load_delta(facade, pm, original=source)
+    except CellScopeError as exc:
+        _fail(str(exc))
+        return
     if delta:
-        print("cellscope: image base differs by 0x%X; rebasing annotations." % delta)
+        print("cellscope: Ghidra placed the program %+#x from the file's addresses; "
+              "shifting annotations to match." % delta)
 
     report = apply_program_map(facade, pm, rebase_delta=delta)
     print(str(report))

@@ -79,3 +79,97 @@ def test_rebase_moves_every_new_address(v06_program, v06_image):
 
 def test_bctr_constant_matches_the_decoder():
     assert ppc.decode(ppc.BCTR).mnemonic == "bctr"
+
+
+# ---------------------------------------------------------------- load address
+
+
+class _MemoryFacade:
+    """Ghidra's memory as a fake: the file's bytes at their addresses + *shift*.
+
+    *bytes_at(file_offset, n)* supplies the bytes, so a test can hand Ghidra the
+    original file while CellScope analyzed the relocated one.
+    """
+
+    def __init__(self, pm, shift, image_base, bytes_at=None):
+        self.pm, self.shift, self._image_base = pm, shift, image_base
+        self.bytes_at = bytes_at or (lambda off, n: pm.elf.data[off:off + n])
+        self.errors = []
+
+    def image_base(self):
+        return self._image_base
+
+    def loaded_block_starts(self):
+        return [r.vaddr + self.shift for r in self.pm.elf.address_space.regions if r.filesz]
+
+    def read_bytes(self, address, length):
+        a = address - self.shift
+        for r in self.pm.elf.address_space.regions:
+            if r.vaddr <= a and a + length <= r.vaddr + r.filesz:
+                return bytes(self.bytes_at(r.offset + (a - r.vaddr), length))
+        return None
+
+
+def _gap_program():
+    import synthetic
+    from cellscope.pipeline import Options, analyze
+
+    data, truth = synthetic.build(empty_loads=3)
+    return analyze(data, Options()), truth
+
+
+def test_empty_segments_do_not_change_the_analysis(program):
+    """Three empty PT_LOAD entries at address 0, as retail games have: the
+    analysis sees the same program as without them."""
+    pm, _ = _gap_program()
+    assert sorted(pm.analyzer.functions) == sorted(program.analyzer.functions)
+    assert min(r.vaddr for r in pm.elf.address_space.regions if r.filesz) == 0x10000
+
+
+def test_image_base_zero_does_not_shift_anything():
+    """Ghidra says image base 0 (the empty segments), but the code is where the
+    file says. Trusting the image base would move everything 0x10000 down."""
+    from cellscope.ghidra.apply import find_load_delta
+
+    pm, _ = _gap_program()
+    facade = _MemoryFacade(pm, shift=0, image_base=0)
+    old_formula = facade.image_base() - min(r.vaddr for r in pm.elf.address_space.regions)
+    assert old_formula == -0x10000
+    assert find_load_delta(facade, pm) == 0
+
+
+def test_a_real_move_is_found():
+    from cellscope.ghidra.apply import find_load_delta
+
+    pm, _ = _gap_program()
+    facade = _MemoryFacade(pm, shift=0x100000, image_base=0x110000)
+    assert find_load_delta(facade, pm) == 0x100000
+
+
+def test_no_match_stops_before_anything_is_applied():
+    import pytest
+
+    from cellscope.errors import CellScopeError
+    from cellscope.ghidra.apply import find_load_delta
+
+    pm, _ = _gap_program()
+    facade = _MemoryFacade(pm, shift=0, image_base=0, bytes_at=lambda off, n: b"\x5a" * n)
+    with pytest.raises(CellScopeError):
+        find_load_delta(facade, pm)
+
+
+def test_unrelocated_prx_in_ghidra():
+    """PS3_Analyze on a PRX Ghidra did not relocate: Ghidra holds the original
+    bytes, CellScope analyzed the relocated ones. Only bytes relocation left
+    alone are compared, so the shift is still found."""
+    import synthetic_prx
+    from cellscope.ghidra.apply import find_load_delta
+    from cellscope.pipeline import Options, analyze
+
+    original = synthetic_prx.build_prx(with_symbols=True)[0]
+    pm = analyze(original, Options())
+    assert pm.relocations.changed
+    facade = _MemoryFacade(pm, shift=0, image_base=0x10000,
+                           bytes_at=lambda off, n: original[off:off + n])
+    assert find_load_delta(facade, pm, original=original) == 0
+

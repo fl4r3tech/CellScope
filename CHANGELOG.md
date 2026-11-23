@@ -68,8 +68,17 @@ went from finding 0 switch tables to 204, every one with an exact case count.
 - **Update form loads and stores** (`lwzu`, `stwu` and others) now move their base
   register, so later references through it are no longer 4 bytes off.
 - `addc`, `adde`, `addze` and `addme` are no longer decoded as `add`.
+- **Annotations could land 0x10000 too low in Ghidra.** Retail games carry empty
+  program segments at address 0. Ghidra then reports image base 0 while the code
+  still loads at 0x10000, and `PS3_Analyze.py` (since v0.5.0) and `ghidra-import`
+  took that image base as the shift, moving every function and label down. The
+  shift is now proven from the bytes: CellScope compares what it has at a few
+  addresses with what Ghidra has, and stops with an error before applying anything
+  if no shift fits.
 - The Ghidra smoke test crashed at the very end, after every check had run,
   because one loop reused the name holding the command line options.
+  The smoke test now also checks a file with empty segments, and two tests check
+  the smoke script itself for names it uses but never defines.
 
 ### Changed
 

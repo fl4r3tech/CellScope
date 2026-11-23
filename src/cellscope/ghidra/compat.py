@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 import sys
-from typing import Any, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 
 def runtime() -> str:
@@ -335,6 +335,15 @@ class GhidraFacade:
             return int(self.program.getImageBase().getOffset())
         except Exception:
             return 0
+
+    def loaded_block_starts(self) -> List[int]:
+        """Where each loaded, initialized memory block starts (the real code
+        and data, not Ghidra's own header blocks)."""
+        try:
+            return [int(b.getStart().getOffset()) for b in self.program.getMemory().getBlocks()
+                    if b.isInitialized() and b.isLoaded()]
+        except Exception:
+            return []
 
     def read_bytes(self, address: int, length: int) -> Optional[bytes]:
         try:

@@ -19,7 +19,7 @@ want to re-run one part without redoing all of it.
 
 from __future__ import annotations
 
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from ..pipeline import ProgramMap
 from .compat import GhidraFacade
@@ -197,3 +197,63 @@ def apply_names_only(facade: GhidraFacade, names: Dict[int, str], rebase_delta: 
         if facade.create_function(addr + rebase_delta, name):
             n += 1
     return n
+
+
+def find_load_delta(facade: GhidraFacade, pm: ProgramMap, original: Optional[bytes] = None,
+                    probes: int = 4, width: int = 16) -> int:
+    """How far Ghidra placed the program from the addresses in the file.
+
+    Ghidra's *image base* is not proof of where the code is. An ELF with an
+    empty PT_LOAD at address 0 (retail PS3 games have three) gets image base 0
+    while its code still loads at 0x10000, and trusting it would put every
+    annotation 0x10000 too low. So each candidate shift is proven: the bytes
+    CellScope has at a few addresses must be the bytes Ghidra has at those
+    addresses plus the shift. No shift is tried first, then the lowest loaded
+    memory block, then the image base.
+
+    *original* is the file as Ghidra imported it, when that may differ from
+    the analyzed image (a PRX Ghidra did not relocate). Probes then only use
+    bytes that relocation left alone.
+
+    Raises CellScopeError when no candidate matches, before anything is applied.
+    """
+    from ..errors import CellScopeError
+
+    space = pm.elf.address_space
+    data = pm.elf.data
+    regions = sorted((r for r in space.regions if r.filesz >= width),
+                     key=lambda r: -r.filesz)
+    picks: List[Tuple[int, bytes]] = []
+    for r in regions:
+        if len(picks) >= probes:
+            break
+        for k in range(0, min(r.filesz - width, 64 * 0x100) + 1, 0x100):
+            off = r.offset + k
+            window = data[off:off + width]
+            if len(window) < width or not any(window):
+                continue
+            if original is not None and original[off:off + width] != window:
+                continue  # relocation changed these bytes: Ghidra may not have
+            picks.append((r.vaddr + k, bytes(window)))
+            break
+    low = min((r.vaddr for r in space.regions if r.filesz), default=0)
+    candidates: List[int] = [0]
+    starts = facade.loaded_block_starts()
+    if starts:
+        candidates.append(min(starts) - low)
+    candidates.append(facade.image_base() - low)
+    tried: List[int] = []
+    for delta in candidates:
+        if delta in tried:
+            continue
+        tried.append(delta)
+        if not picks:
+            return delta
+        if all(facade.read_bytes(addr + delta, width) == want for addr, want in picks):
+            return delta
+    raise CellScopeError(
+        "Ghidra's copy of the program does not match the file at any expected load "
+        "address (tried shifts %s). Nothing was applied. Re-import the file without "
+        "changing its base address, or load the relocated image for a PRX."
+        % ", ".join("%+#x" % d for d in tried)
+    )

@@ -41,6 +41,7 @@ class ImportResult:
     analysis: ProgramMap
     apply_report: str
     auto_analyzed: bool
+    load_delta: int = 0  # how far Ghidra placed the program from the file's addresses
 
 
 def default_project(path: str) -> tuple:
@@ -90,7 +91,7 @@ def ghidra_import(
 
     from ghidra.program.flatapi import FlatProgramAPI  # type: ignore
 
-    from .apply import apply_program_map, apply_switch_tables
+    from .apply import apply_program_map, apply_switch_tables, find_load_delta
     from .compat import GhidraFacade
 
     program_path = "/" + program_name
@@ -116,11 +117,12 @@ def ghidra_import(
         with pyghidra.program_context(project, program_path) as program:
             monitor = pyghidra.task_monitor()
             facade = GhidraFacade(FlatProgramAPI(program), program, monitor)
-            delta = facade.image_base() - min(
-                (r.vaddr for r in pm.elf.address_space.regions), default=facade.image_base()
-            )
+            # Proven from the bytes, never taken from Ghidra's image base: see
+            # find_load_delta. Raises before anything is applied if nothing fits.
+            delta = find_load_delta(facade, pm)
             if delta:
-                log("cellscope: image base differs by 0x%X; rebasing annotations." % delta)
+                log("cellscope: Ghidra placed the program %+#x from the file's addresses; "
+                    "shifting annotations to match." % delta)
 
             with pyghidra.transaction(program, "cellscope: apply analysis"):
                 report = apply_program_map(facade, pm, rebase_delta=delta)
@@ -145,6 +147,7 @@ def ghidra_import(
         analysis=pm,
         apply_report=str(report),
         auto_analyzed=auto_analyze,
+        load_delta=delta,
     )
 
 

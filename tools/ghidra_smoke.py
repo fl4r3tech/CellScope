@@ -351,6 +351,30 @@ def test_ghidra_import(work, data):
     except Exception as exc:
         check("GI   ghidra-import: refuses to overwrite without --overwrite", "overwrite" in str(exc))
 
+    # Retail games carry empty PT_LOAD entries at address 0. Ghidra then
+    # reports image base 0 while the code loads at 0x10000, and before this
+    # check ghidra-import moved every annotation 0x10000 too low.
+    import pyghidra
+    import synthetic
+
+    gap = work / "empty_segments.elf"
+    gap.write_bytes(synthetic.build(empty_loads=3)[0])
+    res = ghidra_import(str(gap), project_dir=str(work / "gap"), project_name="gap",
+                        auto_analyze=False, log=(print if VERBOSE else (lambda *_: None)))
+    check("GI   ghidra-import: empty segments at 0 do not shift anything",
+          res.load_delta == 0, "shift %+#x" % res.load_delta)
+    starts = sorted(res.analysis.opd.code_addresses)[:20]
+    with pyghidra.open_project(res.project_dir, res.project_name) as project:
+        with pyghidra.program_context(project, res.program_path) as program:
+            fm = program.getFunctionManager()
+            space = program.getAddressFactory().getDefaultAddressSpace()
+            here = [a for a in starts if fm.getFunctionAt(space.getAddress(a)) is not None]
+            low = [a for a in starts if a >= 0x10000
+                   and fm.getFunctionAt(space.getAddress(a - 0x10000)) is not None]
+    check("GI   ghidra-import: functions sit at CellScope's addresses",
+          len(here) == len(starts) and not low,
+          "%d/%d in place, %d moved 0x10000 down" % (len(here), len(starts), len(low)))
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])

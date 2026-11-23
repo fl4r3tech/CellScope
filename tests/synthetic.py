@@ -528,7 +528,8 @@ class Builder:
         return addr
 
 
-def build(code_shift: int = 0, string_shift: int = 0, nid_variant=None) -> Tuple[bytes, Dict]:
+def build(code_shift: int = 0, string_shift: int = 0, nid_variant=None,
+          empty_loads: int = 0) -> Tuple[bytes, Dict]:
     """Return ``(elf_bytes, ground_truth)``.
 
     ``code_shift`` / ``string_shift`` simulate a rebuild: the same code and data,
@@ -682,7 +683,7 @@ def build(code_shift: int = 0, string_shift: int = 0, nid_variant=None) -> Tuple
     )
     entry_descriptor = bld.add_opd(main_fn)
 
-    elf = _assemble_elf(bld, entry_descriptor)
+    elf = _assemble_elf(bld, entry_descriptor, empty_loads)
     truth = {
         "entry_descriptor": entry_descriptor,
         "entry_code": main_fn,
@@ -732,11 +733,16 @@ def build(code_shift: int = 0, string_shift: int = 0, nid_variant=None) -> Tuple
     return elf, truth
 
 
-def _assemble_elf(bld: Builder, entry_descriptor: int) -> bytes:
-    """Wrap the three segments in a PPC64 big-endian ET_EXEC ELF."""
+def _assemble_elf(bld: Builder, entry_descriptor: int, empty_loads: int = 0) -> bytes:
+    """Wrap the three segments in a PPC64 big-endian ET_EXEC ELF.
+
+    *empty_loads* adds that many PT_LOAD entries with address 0 and size 0 at
+    the end, as retail PS3 games have. Ghidra then reports image base 0 while
+    the code still loads at 0x10000.
+    """
     ehdr_size = 64
     phentsize = 56
-    phnum = 4  # text, rodata, data, PT_PROC_PRX
+    phnum = 4 + empty_loads  # text, rodata, data, PT_PROC_PRX, then the empty ones
 
     phoff = ehdr_size
     body_off = phoff + phnum * phentsize
@@ -785,6 +791,8 @@ def _assemble_elf(bld: Builder, entry_descriptor: int) -> bytes:
     phdr(1, 1, 4, rodata_off, RODATA_VA, len(bld.rodata))  # PT_LOAD r--
     phdr(2, 1, 4 | 2, data_off, DATA_VA, len(bld.data))  # PT_LOAD rw-
     phdr(3, 0x60000002, 4, 0, PROCPRX_VA, 0x30)  # PT_PROC_PRX
+    for k in range(empty_loads):
+        phdr(4 + k, 1, 4, total, 0, 0)  # PT_LOAD at 0, nothing in it
 
     out[text_off : text_off + len(bld.text)] = bld.text
     out[rodata_off : rodata_off + len(bld.rodata)] = bld.rodata
