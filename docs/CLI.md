@@ -19,6 +19,7 @@ Run any command with `--help` to see the same text in your terminal.
 | [`relocs`](#relocs) | inspect and apply relocations (PRX/SPRX) |
 | [`symbols`](#symbols) | dump any retained ELF symbols |
 | [`struct`](#struct) | recover a struct layout from seeds |
+| [`ghidra-import`](#ghidra-import) | make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra) |
 | [`spu`](#spu) | find/extract embedded SPU images |
 
 ## analyze
@@ -208,6 +209,31 @@ options:
   -h, --help      show this help message and exit
   --depth DEPTH   how many call levels to follow the pointer into (default 2)
   --header OUT.h  also write the recovered structs as a C header
+```
+
+## ghidra-import
+
+Make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra).
+
+```text
+usage: cellscope ghidra-import [-h] [--ghidra DIR] [--project DIR]
+                               [--project-name NAME] [--overwrite] [--no-analysis]
+                               [--no-sweep] [--nids NIDS] [--ext SPEC]
+                               file
+
+positional arguments:
+  file                 the decrypted ELF, PRX, or SPRX to import
+
+options:
+  -h, --help           show this help message and exit
+  --ghidra DIR         your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)
+  --project DIR        folder for the Ghidra project (default: next to the file)
+  --project-name NAME  project name (default: the file name plus _cellscope)
+  --overwrite          replace the program if the project already has it
+  --no-analysis        skip Ghidra's own auto-analysis (faster, less complete)
+  --no-sweep           skip the linear function sweep
+  --nids NIDS          extra NID database directory
+  --ext SPEC           run an extension, given as FILE.py:OBJECT or MODULE:OBJECT
 ```
 
 ## spu

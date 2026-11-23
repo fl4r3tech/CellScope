@@ -75,6 +75,23 @@ class OpdTable:
         e = self._by_code.get(code_addr)
         return e.descriptor if e else None
 
+    def toc_for_code(self, code_addr: int) -> Optional[int]:
+        """The r2 this function's own descriptor gives it, if it has one."""
+        e = self._by_code.get(code_addr)
+        return e.toc if e else None
+
+    @property
+    def toc_groups(self) -> List[Tuple[int, int]]:
+        """``[(toc, descriptor count)]``, largest group first.
+
+        A large PS3 program can have more than one TOC: the linker starts a new
+        one when the first fills up, and every descriptor carries the r2 its
+        function expects. So one module can hold two (or more) legitimate r2
+        values, each shared by a block of functions.
+        """
+        counts = collections.Counter(e.toc for e in self.entries)
+        return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+
     @property
     def code_addresses(self) -> List[int]:
         return [e.code for e in self.entries]
@@ -136,12 +153,22 @@ def _detect_entry_size(space: AddressSpace, start: int, end: int) -> int:
 
 
 def _derive_toc(entries: List[OpdEntry]) -> Tuple[Optional[int], float]:
-    """TOC base = the modal toc value. Confidence = its share of all entries."""
+    """Main TOC = the largest group's toc value.
+
+    Confidence is the share of descriptors whose toc is shared by at least one
+    other descriptor. A second TOC group is not disagreement: on a big program
+    it is the linker's second TOC, and each function still gets its own r2
+    from its descriptor. A toc that appears on a single descriptor is what
+    looks like noise, so only those count against it.
+    """
     if not entries:
         return None, 0.0
     counts = collections.Counter(e.toc for e in entries)
     value, hits = counts.most_common(1)[0]
-    return value, hits / len(entries)
+    if len(entries) == 1:
+        return value, 1.0
+    grouped = sum(n for n in counts.values() if n > 1)
+    return value, grouped / len(entries)
 
 
 def find_opd_table(
@@ -262,7 +289,12 @@ def resolve_toc_base(
         votes.append((module_info_toc, "sceModuleInfo.toc / gp_value", 0.9))
 
     if opd is not None and opd.toc_base:
-        votes.append((opd.toc_base, f"modal .opd toc ({opd.toc_confidence:.0%} agreement)", opd.toc_confidence))
+        groups = [g for g in opd.toc_groups if g[1] > 1]
+        if len(groups) > 1:
+            how = f"largest of {len(groups)} .opd toc groups"
+        else:
+            how = f"modal .opd toc ({opd.toc_confidence:.0%} agreement)"
+        votes.append((opd.toc_base, how, opd.toc_confidence))
 
     # Entry-point descriptor: authoritative for a main executable.
     entry = elf.header.e_entry

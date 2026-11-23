@@ -90,6 +90,8 @@ CAT_TRAP = "trap"
 CAT_NOP = "nop"
 CAT_ROTATE = "rotate"
 CAT_COMPARE = "compare"
+CAT_LOAD_INDEXED = "load_indexed"  # lwzx rD, rA, rB: address is rA + rB
+CAT_STORE_INDEXED = "store_indexed"  # stwx rS, rA, rB: writes memory, no GPR
 
 # Fully-encoded instructions worth recognizing by exact value.
 BLR = 0x4E800020
@@ -126,6 +128,34 @@ _STORES: Dict[int, Tuple[str, int, bool]] = {
     52: ("stfs", 4, False),
     54: ("stfd", 8, False),
 }
+
+# X-form indexed loads and stores (primary opcode 31) -> (mnemonic, width).
+# A switch statement reads its jump table with one of these, so without them
+# the table read is invisible and the switch can't be recovered.
+_LOADS_X: Dict[int, Tuple[str, int]] = {
+    23: ("lwzx", 4),
+    55: ("lwzux", 4),
+    21: ("ldx", 8),
+    53: ("ldux", 8),
+    341: ("lwax", 4),
+    87: ("lbzx", 1),
+    279: ("lhzx", 2),
+    343: ("lhax", 2),
+}
+_STORES_X: Dict[int, Tuple[str, int]] = {
+    151: ("stwx", 4),
+    183: ("stwux", 4),
+    149: ("stdx", 8),
+    181: ("stdux", 8),
+    215: ("stbx", 1),
+    407: ("sthx", 2),
+}
+
+# Load and store forms that also write the effective address back into rA.
+UPDATE_FORMS = frozenset(
+    ("lwzu", "lbzu", "lhzu", "lhau", "ldu", "lwzux", "ldux",
+     "stwu", "stbu", "sthu", "stdu", "stwux", "stdux")
+)
 
 
 @dataclasses.dataclass
@@ -178,6 +208,15 @@ class Insn:
     @property
     def is_return(self) -> bool:
         return self.raw == BLR
+
+    @property
+    def branches_always(self) -> bool:
+        """For ``bclr``/``bcctr``: BO says "branch always" (``blr``, ``bctr``).
+
+        A conditional form such as ``bgtlr cr6`` returns only sometimes, and
+        the code after it still runs.
+        """
+        return ((self.raw >> 21) & 0x14) == 0x14
 
     @property
     def is_unconditional_branch(self) -> bool:
@@ -359,8 +398,25 @@ def decode(word: int, addr: int = 0) -> Insn:
             ins.rt, ins.ra, ins.rb = ra(w), rt(w), rb(w)
             ins.category = CAT_OTHER
             return ins
+        if x in (986, 922, 954):  # extsw / extsh / extsb rA, rS
+            # Sign-extend. Like the logical ops, the destination is the RA
+            # field and the source the RS field. A relative jump table's entry
+            # goes through extsw before it is added to the table address.
+            ins.mnemonic = {986: "extsw", 922: "extsh", 954: "extsb"}[x]
+            ins.rt, ins.ra = ra(w), rt(w)
+            ins.category = CAT_OTHER
+            return ins
+        if x in _LOADS_X:
+            ins.mnemonic, ins.width = _LOADS_X[x]
+            ins.category = CAT_LOAD_INDEXED
+            return ins
+        if x in _STORES_X:
+            ins.mnemonic, ins.width = _STORES_X[x]
+            ins.category = CAT_STORE_INDEXED
+            return ins
         if x in (266, 10, 138, 202, 234):
-            ins.mnemonic = "add"
+            ins.mnemonic = {266: "add", 10: "addc", 138: "adde", 202: "addze",
+                            234: "addme"}[x]
             ins.category = CAT_OTHER
             return ins
         if x == 19:  # mfcr

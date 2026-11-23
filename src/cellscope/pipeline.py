@@ -34,6 +34,7 @@ from .ps3.moduleinfo import MetadataResult, parse_metadata
 from .ps3.nid import NidDatabase
 from .ps3.nidharvest import HarvestResult, apply_to_tables, harvest_corpus, harvest_file
 from .ps3.opd import OpdTable, find_opd_table, resolve_toc_base
+from .ps3.prototypes import PrototypeDatabase, attach as _attach_prototypes
 from .ps3.relocs import RelocationResult, needs_relocation, relocate_file
 from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscall_stubs
 
@@ -58,6 +59,10 @@ class Options:
     harvest_nids: bool = True
     harvest_from_strings: bool = True
     nid_corpus: Optional[str] = None  # directory of other modules to cross-join
+
+    # C prototypes for imports, by NID (see cellscope.ps3.prototypes).
+    prototypes: bool = True
+    prototype_dirs: Sequence[str] = ()
 
     # Game/engine-specific analyses run after code analysis, in order.
     # See cellscope.extensions for the protocol.
@@ -118,6 +123,19 @@ class ProgramMap:
                     out[addr] = fn.name
         return out
 
+    def toc_groups(self) -> List[Tuple[int, int, int]]:
+        """``[(toc, descriptors, functions)]`` for every r2 value in use.
+
+        Descriptor counts come from the descriptor table; function counts from
+        the code analysis, which also covers functions with no descriptor.
+        Largest group first.
+        """
+        desc: Dict[int, int] = dict(self.opd.toc_groups) if self.opd else {}
+        funcs: Dict[int, int] = dict(self.analyzer.toc_groups()) if self.analyzer else {}
+        tocs = set(desc) | set(funcs)
+        rows = [(t, desc.get(t, 0), funcs.get(t, 0)) for t in tocs]
+        return sorted(rows, key=lambda r: (-r[1], -r[2], r[0]))
+
     def report(self) -> str:
         lines: List[str] = [self.elf.describe(), ""]
         lines.append(f"kind            : {self.kind}")
@@ -143,7 +161,18 @@ class ProgramMap:
                 else ""
             )
         )
-        if self.toc_base is not None:
+        groups = self.toc_groups()
+        if len(groups) > 1:
+            lines.append(
+                f"TOC groups (r2) : {len(groups)}, each function gets the r2 of its own "
+                "descriptor or its callers"
+            )
+            for toc, descriptors, functions in groups:
+                main = "  (main TOC)" if toc == self.toc_base else ""
+                lines.append(
+                    f"  0x{toc:08X}    : {descriptors} descriptors, {functions} functions{main}"
+                )
+        elif self.toc_base is not None:
             lines.append(
                 f"TOC base (r2)   : 0x{self.toc_base:08X}  "
                 f"[{self.toc_source}] confidence {self.toc_confidence:.0%}"
@@ -173,6 +202,10 @@ class ProgramMap:
                 )
             elif h.variant_ranking:
                 lines.append("  hash variant  : INCONCLUSIVE, see warnings")
+        if self.libraries and any(s.prototype for s in self.libraries.symbols):
+            funcs = [s for s in self.libraries.symbols if s.kind == "func"]
+            typed = sum(1 for s in funcs if s.prototype)
+            lines.append(f"prototypes      : {typed} of {len(funcs)} library functions typed")
         if self.syscalls:
             named = sum(1 for s in self.syscalls if s.name)
             lines.append(f"syscall stubs   : {len(self.syscalls)} ({named} named)")
@@ -188,6 +221,16 @@ class ProgramMap:
                 f"({st['string_refs']} string, {st['toc_refs']} TOC-slot, "
                 f"{st['indirect_refs']} indirect)"
             )
+            if st["switches"]:
+                lines.append(
+                    f"switch tables   : {st['switches']} recovered "
+                    f"({st['switches_bounded']} with an exact count), "
+                    f"{st['switch_cases']} cases"
+                )
+            if st["pointer_calls"]:
+                lines.append(
+                    f"pointer calls   : {st['pointer_calls']} resolved to their target"
+                )
         lines.extend(_ext_report_lines(self.extensions))
         if self.stages:
             lines.append("")
@@ -335,6 +378,13 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             )
             warnings.extend(harvest.warnings)
 
+    if opt.prototypes and pmap.libraries and pmap.libraries.symbols:
+        with stage("prototypes") as st:
+            proto_db = PrototypeDatabase.load_default(opt.prototype_dirs)
+            typed = _attach_prototypes(pmap.libraries, proto_db)
+            funcs = sum(1 for s in pmap.libraries.symbols if s.kind == "func")
+            st.detail = f"{typed} of {funcs} library functions typed from {len(proto_db)} prototypes"
+
     with stage("syscalls") as st:
         pmap.syscalls = find_syscall_stubs(space, SyscallTable.load_default())
         st.detail = f"{len(pmap.syscalls)} stubs"
@@ -353,7 +403,9 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
         return pmap
 
     with stage("code") as st:
-        analyzer = CodeAnalyzer(space, toc_base=toc_base)
+        analyzer = CodeAnalyzer(
+            space, toc_base=toc_base, toc_of=opd.toc_for_code if len(opd) else None
+        )
         analyzer.strings.update(pmap.strings)
         seeds: List[Tuple[int, str, str]] = []
         ep = pmap.entry_point
@@ -378,6 +430,11 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             pruned = analyzer.prune_overlaps()
             if pruned:
                 detail += f" - {pruned} overlapping"
+        settled = analyzer.settle_tocs()
+        if settled:
+            detail += f", {settled} re-walked with their callers' r2"
+            if analyzer.settled_new:
+                detail += f" ({analyzer.settled_new} more functions reached that way)"
         if symbol_table is not None and len(symbol_table):
             named = apply_to_analyzer(symbol_table, analyzer, opd)
             detail += f", {named} named from symbols"

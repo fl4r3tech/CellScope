@@ -146,6 +146,94 @@ class GhidraFacade:
             self.errors.append("ref 0x%08X->0x%08X: %s" % (from_addr, to_addr, exc))
             return False
 
+    def _monitor(self):
+        if self.monitor is not None:
+            return self.monitor
+        from ghidra.util.task import TaskMonitor  # type: ignore
+
+        return TaskMonitor.DUMMY
+
+    def set_switch_targets(self, branch_addr: int, targets) -> bool:
+        """Tell Ghidra where a computed jump goes, the way its SwitchOverride
+        script does: a COMPUTED_JUMP reference to every case, a jump-table
+        override the decompiler reads, then a fix-up of the function body so
+        the cases become part of the function instead of loose code."""
+        try:
+            from java.util import ArrayList  # type: ignore
+
+            from ghidra.app.cmd.function import CreateFunctionCmd  # type: ignore
+            from ghidra.program.model.pcode import JumpTable  # type: ignore
+            from ghidra.program.model.symbol import RefType, SourceType  # type: ignore
+
+            a = self.addr(branch_addr)
+            listing = self.program.getListing()
+            if listing.getInstructionAt(a) is None:
+                self.flat.disassemble(a)
+            instr = listing.getInstructionAt(a)
+            func = self.program.getFunctionManager().getFunctionContaining(a)
+            if instr is None or func is None:
+                self.errors.append("switch 0x%08X: no instruction or no function there" % branch_addr)
+                return False
+            dests = ArrayList()
+            for t in targets:
+                ta = self.addr(t)
+                if listing.getInstructionAt(ta) is None:
+                    self.flat.disassemble(ta)
+                instr.addMnemonicReference(ta, RefType.COMPUTED_JUMP, SourceType.USER_DEFINED)
+                dests.add(ta)
+            JumpTable(a, dests, True, 0).writeOverride(func)
+            CreateFunctionCmd.fixupFunctionBody(self.program, func, self._monitor())
+            return True
+        except Exception as exc:
+            self.errors.append("switch 0x%08X: %s" % (branch_addr, exc))
+            return False
+
+    def set_call_target(self, call_addr: int, target: int, tail: bool = False) -> bool:
+        """Point a call through a register at its real target.
+
+        A ``bctrl`` gets a primary CALL_OVERRIDE_UNCONDITIONAL reference, which
+        turns the decompiler's indirect call into a direct call to the target.
+        A tail call (``bctr``) only gets a COMPUTED_CALL reference: an override
+        there would change how the jump is decompiled, and the reference alone
+        already shows the target in the listing and in its callers.
+        """
+        try:
+            from ghidra.program.model.listing import CodeUnit  # type: ignore
+            from ghidra.program.model.symbol import RefType, SourceType  # type: ignore
+
+            rm = self.program.getReferenceManager()
+            ref_type = RefType.COMPUTED_CALL if tail else RefType.CALL_OVERRIDE_UNCONDITIONAL
+            ref = rm.addMemoryReference(
+                self.addr(call_addr), self.addr(target), ref_type,
+                SourceType.USER_DEFINED, CodeUnit.MNEMONIC,
+            )
+            if not tail:
+                rm.setPrimary(ref, True)
+            return True
+        except Exception as exc:
+            self.errors.append("call 0x%08X->0x%08X: %s" % (call_addr, target, exc))
+            return False
+
+    def apply_signature(self, address: int, c_declaration: str) -> bool:
+        """Parse a C prototype and apply it to the function at *address*."""
+        try:
+            from ghidra.app.cmd.function import ApplyFunctionSignatureCmd  # type: ignore
+            from ghidra.app.util.cparser.C import CParserUtils  # type: ignore
+            from ghidra.program.model.symbol import SourceType  # type: ignore
+
+            sig = CParserUtils.parseSignature(None, self.program, c_declaration, True)
+            if sig is None:
+                self.errors.append("signature 0x%08X: could not parse %s" % (address, c_declaration))
+                return False
+            cmd = ApplyFunctionSignatureCmd(self.addr(address), sig, SourceType.USER_DEFINED)
+            if not cmd.applyTo(self.program, self._monitor()):
+                self.errors.append("signature 0x%08X: %s" % (address, cmd.getStatusMsg()))
+                return False
+            return True
+        except Exception as exc:
+            self.errors.append("signature 0x%08X: %s" % (address, exc))
+            return False
+
     # -- data types ---------------------------------------------------------
 
     def create_structure(self, name: str, size: int, fields) -> bool:
@@ -217,6 +305,27 @@ class GhidraFacade:
             return True
         except Exception as exc:
             self.errors.append("set %s=0x%X: %s" % (register, value, exc))
+            return False
+
+    def set_register_range(self, register: str, start: int, end: int, value: int) -> bool:
+        """Set a register's assumed value over ``start..end`` (inclusive).
+
+        For programs with more than one TOC: after the main r2 goes on every
+        block, each function in another TOC group gets its own r2 over its
+        own body.
+        """
+        try:
+            from java.math import BigInteger  # type: ignore
+
+            ctx = self.program.getProgramContext()
+            reg = ctx.getRegister(register)
+            if reg is None:
+                self.errors.append("no register named %s" % register)
+                return False
+            ctx.setValue(reg, self.addr(start), self.addr(end), BigInteger(str(value)))
+            return True
+        except Exception as exc:
+            self.errors.append("set %s=0x%X at 0x%08X: %s" % (register, value, start, exc))
             return False
 
     # -- memory -------------------------------------------------------------

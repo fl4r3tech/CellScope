@@ -1,5 +1,104 @@
 # Changelog
 
+## v0.6.0 (2026-11-22): readable Ghidra output for PS3 code
+
+v0.6 is about what you see in Ghidra after the import. One command now makes the
+whole project. Imports decompile with real prototypes, switch statements come out
+whole, calls through function pointers reach their targets, and big programs with
+more than one TOC get the right `r2` in every function. On a retail game, CellScope
+went from finding 0 switch tables to 204, every one with an exact case count.
+
+### New
+
+- **`cellscope ghidra-import`.** One command goes from a decrypted ELF or PRX to a
+  saved Ghidra project. It relocates a PRX and imports the relocated copy, loads the
+  program as `PowerPC:BE:64:default`, sets `r2`, applies the analysis, runs Ghidra's
+  auto-analysis, applies the switch tables again afterward, and saves. It needs
+  PyGhidra. Options: `--ghidra`, `--project`, `--project-name`, `--overwrite`,
+  `--no-analysis`, `--no-sweep`, `--nids` and `--ext`. It refuses SPU programs and
+  points you to GhidraSPU instead.
+- **Real signatures on imports.** 636 prototypes from PSL1GHT's headers, across 23
+  libraries, are keyed by NID. PSL1GHT uses its own names, but the NIDs are the
+  retail ones, so they match. A typed import decompiles with its real arguments.
+  Struct arguments come through as `void *` for now. Add your own prototypes with
+  `CELLSCOPE_PROTOTYPE_PATH`. PSL1GHT's MIT license notice ships in the data file.
+- **Switch tables.** Absolute and relative tables are recovered, including the
+  shape a retail compiler emits: the table address comes from the TOC, each entry
+  goes through `extsw`, and the table sits in the code right after the `bctr`. The
+  case count comes from the range check in front of the table. `bgt` or `ble` means
+  N + 1 entries, `bge` or `blt` means N, and a conditional return such as `bgtlr`
+  counts too. The count is followed through masked copies of the index, across
+  calls for registers a call preserves, and through checks that jump to the table
+  code, including state machines that jump back in with a constant. Only unsigned
+  compares count. When nothing proves a count, the table is read up to its first
+  entry that is not code. In Ghidra every case gets a computed jump reference, the
+  decompiler gets a jump table override, and the cases are pulled into the
+  function body.
+- **Calls through function pointers.** A `bctrl` through an 8 byte `{code, toc}`
+  descriptor now resolves when the pointer is a constant: a TOC slot, a static
+  table, an import stub or a vtable. Ghidra gets a primary call override, and a tail
+  call through `bctr` gets a computed call reference. The called function gets the
+  `r2` loaded from the descriptor.
+- **More than one TOC.** A large PS3 program can have two TOCs, or more. Each
+  function now gets its `r2` from its own descriptor, else from its callers, else
+  the main TOC. Linker stubs that move `r2` between TOCs are followed, and code that
+  only becomes reachable with the right `r2` is analyzed too. The report lists
+  every TOC group, and callers that pass different values are named in a warning.
+  Ghidra gets the right `r2` over each function's body and a `TOC_BASE_xxxxxxxx`
+  label for every extra TOC. `PS3_ImportSymbols.py` reads the same ranges from the
+  symbol file.
+- **JSON output.** Each function now has `toc` and `toc_from` (`descriptor`,
+  `caller` or `default`), and `toc.groups` lists every TOC with its descriptor and
+  function counts. The stats include switch and pointer call counts.
+- **`cellscope --version`.**
+
+### Fixed
+
+- **A conditional return ended the function.** After `bgtlr` or `beqlr` the walk
+  stopped, even though the code after it still runs. On a retail game 261
+  functions were cut short this way.
+- **A function could run into the next one.** When the last thing a function did
+  was call something that never returns, such as an assert, the walk carried on
+  into its neighbor. A function now ends where the next one with its own
+  descriptor starts, and a `b` to such a function is a tail call. On a retail game
+  48 functions had run into a neighbor, and now none do. That also stops switches
+  and pointer calls from being counted twice.
+- **`extsw` was not decoded,** so the retail switch shape was never recognized, and
+  its registers were read the wrong way around.
+- **Update form loads and stores** (`lwzu`, `stwu` and others) now move their base
+  register, so later references through it are no longer 4 bytes off.
+- `addc`, `adde`, `addze` and `addme` are no longer decoded as `add`.
+- The Ghidra smoke test crashed at the very end, after every check had run,
+  because one loop reused the name holding the command line options.
+
+### Changed
+
+- TOC confidence no longer counts a second TOC group as disagreement.
+- The report's switch line says how many tables have an exact count.
+- The v0.5 test binaries still analyze exactly as before: the same functions,
+  references and symbols.
+
+### Tested
+
+- 188 tests, none of which need Ghidra. Every fix above has a test that fails
+  without it.
+- [CHECK: Ghidra 12.2 smoke test, including the new two TOC, v0.6 and
+  ghidra-import checks. Confirm the final line said GHIDRA SMOKE TEST: PASS before
+  keeping this line.]
+- [CHECK: a full `cellscope ghidra-import` of a retail game. Keep this line only
+  after you have run it and looked at the result in Ghidra.]
+
+### Known limits
+
+- There is still no SELF decryption. Bring a decrypted PPU ELF from software you
+  own.
+- Struct arguments in the import prototypes are `void *` for now.
+- Exact switch counts rely on things compilers do: a value checked with `cmplwi`
+  and used as an index has a zero upper half, and a jump table is never indexed
+  with a value nothing has checked.
+- Floating point and AltiVec instructions can make the analysis lose track of a
+  general register with the same number. This is fixed for v0.7.
+
 ## v0.5.1 (2026-11-22): release check fix
 
 A bug fix for `tools/release_check.py`, the check that runs before every

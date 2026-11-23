@@ -29,7 +29,7 @@ from .errors import (
 from .elf.elffile import ElfFile
 from .pipeline import Options, ProgramMap, analyze
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"
 
 __all__ = [
     "analyze",

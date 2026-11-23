@@ -16,11 +16,19 @@
 # Input format (one per line, `#` comments ignored):
 #     0x00123456 MyFunction
 #     # TOC_BASE 0x00F00000
+#     # TOC_RANGE 0x00123000 0x001230FC 0x00F0FFB0   (start, last insn, r2)
+#
+# TOC_RANGE lines come from programs with more than one TOC: each function in
+# another TOC group gets its own r2 over its own body, after TOC_BASE is set
+# everywhere.
 
 import re
 
 LINE = re.compile(r"^\s*(0[xX][0-9a-fA-F]+|[0-9a-fA-F]{6,16})\s+(\S.*?)\s*$")
 TOC = re.compile(r"^#\s*TOC_BASE\s+(0[xX][0-9a-fA-F]+)")
+TOC_RANGE = re.compile(
+    r"^#\s*TOC_RANGE\s+(0[xX][0-9a-fA-F]+)\s+(0[xX][0-9a-fA-F]+)\s+(0[xX][0-9a-fA-F]+)"
+)
 
 
 def main():
@@ -32,6 +40,7 @@ def main():
     space = currentProgram.getAddressFactory().getDefaultAddressSpace()  # noqa: F821
     created = renamed = failed = 0
     toc_base = None
+    toc_ranges = []
 
     fh = open(path, "r")
     try:
@@ -40,6 +49,10 @@ def main():
             m_toc = TOC.match(line)
             if m_toc:
                 toc_base = int(m_toc.group(1), 16)
+                continue
+            m_range = TOC_RANGE.match(line)
+            if m_range:
+                toc_ranges.append(tuple(int(g, 16) for g in m_range.groups()))
                 continue
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
@@ -83,6 +96,18 @@ def main():
                 createLabel(space.getAddress(toc_base), "TOC_BASE", True,  # noqa: F821
                             SourceType.USER_DEFINED)
                 print("cellscope: set r2 = 0x%08X across all blocks" % toc_base)
+                others = {}
+                for start, last, toc in toc_ranges:
+                    try:
+                        ctx.setValue(r2, space.getAddress(start), space.getAddress(last),
+                                     BigInteger(str(toc)))
+                        others[toc] = others.get(toc, 0) + 1
+                    except Exception:
+                        pass
+                for toc in sorted(others):
+                    createLabel(space.getAddress(toc), "TOC_BASE_%08X" % toc, True,  # noqa: F821
+                                SourceType.USER_DEFINED)
+                    print("cellscope: set r2 = 0x%08X on %d functions" % (toc, others[toc]))
         except Exception as exc:
             print("cellscope: could not set r2: %s" % exc)
 

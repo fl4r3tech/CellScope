@@ -98,6 +98,7 @@ class CallSiteScanner:
         self.analyzer = analyzer
         self.toc_base = toc_base if toc_base is not None else analyzer.toc_base
         self.opd = opd
+        self._cur_toc: Optional[int] = self.toc_base
 
     def _string_at(self, addr: int) -> Optional[str]:
         s = self.analyzer.strings.get(addr)
@@ -114,7 +115,11 @@ class CallSiteScanner:
         insns = ppc.decode_stream(data, fn.start)
         targets = {i.target for i in insns if i.target is not None}
 
-        regs = RegisterFile({2: self.toc_base} if self.toc_base else None)
+        # The function's own r2 (its descriptor's, or its callers'), so a
+        # function in a second TOC group reads its own TOC slots.
+        toc = fn.toc if fn.toc is not None else self.toc_base
+        self._cur_toc = toc
+        regs = RegisterFile({2: toc} if toc else None)
         float_written: Set[int] = set()
 
         for ins in insns:
@@ -174,20 +179,32 @@ class CallSiteScanner:
             # `ld r2, N(r1)` restores the TOC pointer after a cross-module call;
             # see the longer note in xrefs._apply. Without this, argument recovery
             # stops working after the first external call in every function.
-            if ins.rt == 2 and ins.ra == 1 and self.toc_base is not None:
-                regs.set(2, self.toc_base)
+            if ins.rt == 2 and ins.ra == 1 and getattr(self, "_cur_toc", None) is not None:
+                regs.set(2, self._cur_toc)
                 return
 
             base = regs.get(ins.ra)
+            value = None
             if base is not None and ins.ra != 1 and ins.width in (4, 8):
                 ea = (base + ins.imm) & 0xFFFFFFFF
                 pointed = self.space.try_u32(ea if ins.width == 4 else ea + 4)
                 if pointed and self.space.is_mapped(pointed):
-                    regs.set(ins.rt, pointed)
-                    return
-            regs.set(ins.rt, None)
+                    value = pointed
+            regs.set(ins.rt, value)
+            if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
+                # lwzu also moves rA onto the address it read (see xrefs).
+                regs.set(ins.ra, None if base is None else base + ins.imm)
             return
         if cat == ppc.CAT_STORE:
+            if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
+                base = regs.get(ins.ra)
+                regs.set(ins.ra, None if base is None else base + ins.imm)
+            return
+        if cat in (ppc.CAT_LOAD_INDEXED, ppc.CAT_STORE_INDEXED):
+            if cat == ppc.CAT_LOAD_INDEXED:
+                regs.set(ins.rt, None)
+            if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
+                regs.set(ins.ra, None)
             return
 
         if cat == ppc.CAT_ROTATE:

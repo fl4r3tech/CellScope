@@ -13,7 +13,7 @@ import os
 import sys
 from typing import List, Optional
 
-from . import Options, analyze
+from . import Options, __version__, analyze
 from .errors import EncryptedFileError, CellScopeError
 
 
@@ -415,8 +415,33 @@ def _cmd_spu(args) -> int:
     return 0
 
 
+def _cmd_ghidra_import(args) -> int:
+    from .extensions import load_extension
+    from .ghidra.importer import ghidra_import
+
+    opts = Options(
+        linear_sweep=not args.no_sweep,
+        nid_dirs=args.nids or (),
+        extensions=[load_extension(spec) for spec in (args.ext or ())])
+    res = ghidra_import(
+        args.file,
+        ghidra_dir=args.ghidra,
+        project_dir=args.project,
+        project_name=args.project_name,
+        options=opts,
+        auto_analyze=not args.no_analysis,
+        overwrite=args.overwrite,
+    )
+    print()
+    print(f"done: {res.program_path} in Ghidra project "
+          f"{os.path.join(res.project_dir, res.project_name)}")
+    print("open it in Ghidra with File > Open Project, then double-click the program.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cellscope", description="PS3 PPU/SPU binary analysis")
+    p.add_argument("--version", action="version", version=f"cellscope {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser("analyze", help="full analysis of a decrypted ELF")
@@ -511,6 +536,26 @@ def build_parser() -> argparse.ArgumentParser:
                      help="how many call levels to follow the pointer into (default 2)")
     stc.add_argument("--header", metavar="OUT.h", help="also write the recovered structs as a C header")
     stc.set_defaults(func=_cmd_struct)
+
+    gi = sub.add_parser(
+        "ghidra-import",
+        help="make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra)")
+    gi.add_argument("file", help="the decrypted ELF, PRX, or SPRX to import")
+    gi.add_argument("--ghidra", metavar="DIR",
+                    help="your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)")
+    gi.add_argument("--project", metavar="DIR",
+                    help="folder for the Ghidra project (default: next to the file)")
+    gi.add_argument("--project-name", metavar="NAME",
+                    help="project name (default: the file name plus _cellscope)")
+    gi.add_argument("--overwrite", action="store_true",
+                    help="replace the program if the project already has it")
+    gi.add_argument("--no-analysis", action="store_true",
+                    help="skip Ghidra's own auto-analysis (faster, less complete)")
+    gi.add_argument("--no-sweep", action="store_true", help="skip the linear function sweep")
+    gi.add_argument("--nids", action="append", help="extra NID database directory")
+    gi.add_argument("--ext", action="append", metavar="SPEC",
+                    help="run an extension, given as FILE.py:OBJECT or MODULE:OBJECT")
+    gi.set_defaults(func=_cmd_ghidra_import)
 
     sp = sub.add_parser("spu", help="find/extract embedded SPU images")
     sp.add_argument("file", help="the PPU binary to search for embedded SPU images")

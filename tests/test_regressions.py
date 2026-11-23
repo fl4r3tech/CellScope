@@ -222,3 +222,78 @@ def test_pipeline_reports_no_overlaps_on_the_synthetic_image(program):
     fns = sorted(program.analyzer.functions.values(), key=lambda f: f.start)
     overlaps = [(a.start, b.start) for a, b in zip(fns, fns[1:]) if b.start < a.end]
     assert not overlaps, f"overlapping functions: {[(hex(a), hex(b)) for a, b in overlaps]}"
+
+
+def test_conditional_return_does_not_end_the_function():
+    """bgtlr returns only when the condition holds. The code after it is still
+    part of the function: only an always-taken blr or bctr ends one."""
+    import synthetic as S
+    from cellscope.analysis.xrefs import CodeAnalyzer
+    from cellscope.elf.elffile import ElfFile
+
+    bld = S.Builder()
+    leaf = S.TEXT_VA
+    words = [0x2B040007,  # cmplwi cr6, r4, 7
+             0x4D990020,  # bgtlr cr6 (word for word from a retail game)
+             S.li(3, 1), S.BLR]
+    bld.functions["leaf"] = leaf
+    main = bld.put_text(leaf, words)
+    bld.emit_caller(main, "main", [leaf])
+    bld.build_metadata()
+    bld.build_nid_tables([], [])
+    elf = S._assemble_elf(bld, bld.add_opd(main))
+    an = CodeAnalyzer(ElfFile(elf).address_space)
+    fn = an.analyze_function(leaf)
+    assert fn.end == leaf + 4 * len(words)
+
+
+def test_branch_to_another_functions_entry_is_a_tail_call():
+    """b to the start of a function with its own descriptor is a tail call.
+    Following it as an internal branch would swallow that function."""
+    import synthetic as S
+    from cellscope.analysis.xrefs import CodeAnalyzer
+    from cellscope.elf.elffile import ElfFile
+
+    bld = S.Builder()
+    a = S.TEXT_VA
+    b_fn = a + 8
+    bld.functions["a"] = a
+    bld.functions["b"] = b_fn
+    end = bld.put_text(a, [S.li(3, 1), S.b(a + 4, b_fn), S.li(3, 2), S.BLR])
+    bld.emit_caller(end, "main", [a])
+    bld.build_metadata()
+    bld.build_nid_tables([], [])
+    elf = S._assemble_elf(bld, bld.add_opd(end))
+    entries = {a: S.TOC_BASE, b_fn: S.TOC_BASE}
+    an = CodeAnalyzer(ElfFile(elf).address_space, toc_base=S.TOC_BASE, toc_of=entries.get)
+    fn = an.analyze_function(a)
+    assert fn.end == b_fn, "a ends at its own b, not at the end of b"
+    assert b_fn in fn.calls
+
+
+def test_function_ends_where_the_next_one_starts():
+    """A function whose last act is a call that never returns (an assert) has
+    no return in front of its neighbour. The walk has to stop at the
+    neighbour's own entry, not run on into it."""
+    import synthetic as S
+    from cellscope.analysis.xrefs import CodeAnalyzer
+    from cellscope.elf.elffile import ElfFile
+
+    bld = S.Builder()
+    noreturn = S.TEXT_VA
+    host = noreturn + 8
+    neighbour = host + 12
+    end = bld.put_text(noreturn, [S.li(3, 0), S.BLR])
+    end = bld.put_text(host, [S.li(3, 1), S.bl(host + 4, noreturn), 0x60000000])  # nop
+    assert end == neighbour
+    end = bld.put_text(neighbour, [S.li(3, 2), S.BLR])
+    bld.emit_caller(end, "main", [host])
+    bld.build_metadata()
+    bld.build_nid_tables([], [])
+    elf = S._assemble_elf(bld, bld.add_opd(end))
+    entries = {noreturn: S.TOC_BASE, host: S.TOC_BASE, neighbour: S.TOC_BASE}
+    an = CodeAnalyzer(ElfFile(elf).address_space, toc_base=S.TOC_BASE, toc_of=entries.get)
+    fn = an.analyze_function(host)
+    assert fn.end == neighbour, "ends at its neighbour's entry"
+    assert neighbour not in fn.calls
+

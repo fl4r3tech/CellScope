@@ -19,7 +19,7 @@ Robustness notes
 from __future__ import annotations
 
 import dataclasses
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from ..elf.elffile import AddressSpace
 from .opd import OpdTable
@@ -87,6 +87,7 @@ class Symbol:
     toc: Optional[int] = None
     is_import: bool = True
     resolved_from: str = ""  # "database" | "brute" | "" (unresolved)
+    prototype: Optional[Any] = None  # cellscope.ps3.prototypes.Prototype, if known
 
     @property
     def display_name(self) -> str:

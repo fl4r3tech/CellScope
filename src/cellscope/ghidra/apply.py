@@ -8,7 +8,9 @@ Ordering matters and is the reason this is its own module:
    the root instead of papering over it.
 2. **Functions before names.** A label on an address with no function is
    invisible in the function list.
-3. **References last.** Injecting the references the analyzer missed is cheap
+3. **Then what hangs off a function.** Library prototypes, switch tables and
+   resolved pointer calls all need the function to exist first.
+4. **References last.** Injecting the references the analyzer missed is cheap
    but noisy; do it after the structural work so a failure there costs nothing.
 
 Every step is independently switchable, because on a 30 MB executable you will
@@ -52,6 +54,9 @@ def apply_program_map(
     apply_missing_refs: bool = True,
     max_refs: int = 200000,
     rebase_delta: int = 0,
+    apply_signatures: bool = True,
+    apply_switches: bool = True,
+    apply_pointer_calls: bool = True,
 ) -> ApplyReport:
     """Apply everything. ``rebase_delta`` is added to every address."""
     rep = ApplyReport()
@@ -71,6 +76,17 @@ def apply_program_map(
             if facade.set_register_everywhere("r2", A(pm.toc_base)):
                 rep.bump("r2 context set")
                 facade.create_label(A(pm.toc_base), "TOC_BASE")
+            # A function in another TOC group gets its own r2 over its body.
+            if pm.analyzer:
+                others = set()
+                for fn in pm.analyzer.functions.values():
+                    if fn.toc is None or fn.toc == pm.toc_base or fn.end <= fn.start:
+                        continue
+                    if facade.set_register_range("r2", A(fn.start), A(fn.end - 4), A(fn.toc)):
+                        rep.bump("functions given another TOC's r2")
+                        others.add(fn.toc)
+                for toc in sorted(others):
+                    facade.create_label(A(toc), "TOC_BASE_%08X" % A(toc))
 
     # -- 2. descriptors -----------------------------------------------------
     if create_functions:
@@ -105,6 +121,30 @@ def apply_program_map(
             if facade.create_function(A(addr), name if apply_names else ""):
                 rep.bump("functions created/named")
 
+    # -- 5b. prototypes on library functions ---------------------------------
+    if apply_signatures and pm.libraries:
+        for sym in pm.libraries.symbols:
+            proto = getattr(sym, "prototype", None)
+            if proto is None or not sym.code_addr:
+                continue
+            if facade.apply_signature(A(sym.code_addr), proto.c_declaration(sym.label)):
+                rep.bump("library functions typed")
+
+    # -- 5c. switch tables ----------------------------------------------------
+    if apply_switches:
+        apply_switch_tables(facade, pm, rebase_delta, rep)
+
+    # -- 5d. calls through function pointers --------------------------------
+    if apply_pointer_calls and pm.analyzer:
+        from ..analysis import ppc
+
+        for fn in pm.analyzer.functions.values():
+            for site, target in fn.indirect_calls.items():
+                raw = pm.elf.address_space.try_u32(site)
+                tail = raw == ppc.BCTR
+                if facade.set_call_target(A(site), A(target), tail=tail):
+                    rep.bump("pointer calls resolved")
+
     # -- 6. extension annotations ------------------------------------------
     for name, result in pm.extensions.items():
         hook = getattr(result, "apply_to_ghidra", None)
@@ -131,6 +171,22 @@ def apply_program_map(
         rep.bump("references injected", n)
 
     rep.errors.extend(facade.errors)
+    return rep
+
+
+def apply_switch_tables(
+    facade: GhidraFacade, pm: ProgramMap, rebase_delta: int = 0,
+    rep: Optional[ApplyReport] = None,
+) -> ApplyReport:
+    """Only the switch tables. Safe to run again after Ghidra's auto-analysis,
+    which rebuilds function bodies: the fix-up then pulls every case back in."""
+    rep = rep if rep is not None else ApplyReport()
+    if pm.analyzer:
+        for fn in pm.analyzer.functions.values():
+            for sw in fn.switches:
+                targets = [t + rebase_delta for t in sw.cases]
+                if facade.set_switch_targets(sw.addr + rebase_delta, targets):
+                    rep.bump("switch tables recovered")
     return rep
 
 

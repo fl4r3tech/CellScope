@@ -22,6 +22,16 @@ Checks, per test binary:
                       --symbols` export: every name lands, r2 is set
   extensions          PS3_Analyze.py --ext loads examples/string_registrars.py
                       and its names and comments land in Ghidra
+
+v0.6 checks, on two more synthetic images:
+  two TOCs            every function's r2 in Ghidra is its own TOC group's, after
+                      PS3_Analyze and after PS3_ImportSymbols
+  switch tables       the bctr has a reference to every case, and every case is
+                      inside the switch's function
+  pointer calls       each resolved bctrl carries a primary call override to
+                      its target
+  import signatures   typed imports have the prototype's parameter count
+  ghidra-import       one call makes a project, imports, applies and analyzes
 """
 
 import argparse
@@ -146,6 +156,21 @@ def test_extension(pyghidra, project, path, data, truth):
                   "cellscope registrar" in plate_comment(program, addr + d))
 
 
+def refs_from(program, address):
+    addr = program.getAddressFactory().getDefaultAddressSpace().getAddress(address)
+    out = []
+    for ref in program.getReferenceManager().getReferencesFrom(addr):
+        out.append((int(ref.getToAddress().getOffset()), str(ref.getReferenceType()),
+                    bool(ref.isPrimary())))
+    return out
+
+
+def function_start(program, address):
+    addr = program.getAddressFactory().getDefaultAddressSpace().getAddress(address)
+    fn = program.getFunctionManager().getFunctionContaining(addr)
+    return None if fn is None else int(fn.getEntryPoint().getOffset())
+
+
 def script_ran_clean(label, out, err):
     bad = [l for l in (out + "\n" + err).splitlines()
            if "Traceback" in l or "Error" in l or "Exception" in l]
@@ -229,6 +254,104 @@ def test_binary(pyghidra, project, path, data, label, sig_target=None):
                   f"r2={hex(got) if got is not None else None}")
 
 
+def test_two_toc(pyghidra, project, path, data, truth):
+    from cellscope import Options, analyze
+    from cellscope.report.exporters import write_symbols
+
+    pm = analyze(data, Options())
+    progpath = load(pyghidra, project, path)
+    with pyghidra.program_context(project, progpath) as program:
+        out, err = run_script(pyghidra, SCRIPTS / "PS3_Analyze.py", project, program)
+        script_ran_clean("TOC2 PS3_Analyze", out, err)
+        d = image_delta(program, pm)
+        wrong = [(n, r2_at(program, truth["functions"][n] + d))
+                 for n, want in truth["expected_toc"].items()
+                 if r2_at(program, truth["functions"][n] + d) != want + d]
+        check("TOC2 PS3_Analyze: every function has its own TOC group's r2", not wrong,
+              f"{len(truth['expected_toc']) - len(wrong)}/{len(truth['expected_toc'])}"
+              + (f", e.g. {wrong[0][0]} r2={hex(wrong[0][1] or 0)}" if wrong else ""))
+        check("TOC2 PS3_Analyze: second TOC labelled",
+              "TOC_BASE_%08X" % (truth["toc_high"] + d) in names_at(program, truth["toc_high"] + d))
+        program.save("cellscope smoke", pyghidra.task_monitor())
+
+    fresh = path.with_name(path.stem + "_import" + path.suffix)
+    shutil.copyfile(path, fresh)
+    syms = path.with_suffix(".syms.txt")
+    write_symbols(pm, str(syms))
+    progpath = load(pyghidra, project, fresh)
+    with pyghidra.program_context(project, progpath) as program:
+        if image_delta(program, pm):
+            check("TOC2 PS3_ImportSymbols: image loaded at the ELF's own base", False)
+            return
+        out, err = run_script(pyghidra, SCRIPTS / "PS3_ImportSymbols.py", project, program,
+                              args=[str(syms)])
+        script_ran_clean("TOC2 PS3_ImportSymbols", out, err)
+        wrong = [n for n, want in truth["expected_toc"].items()
+                 if r2_at(program, truth["functions"][n]) != want]
+        check("TOC2 PS3_ImportSymbols: every function has its own TOC group's r2", not wrong,
+              f"{len(truth['expected_toc']) - len(wrong)}/{len(truth['expected_toc'])}")
+
+
+def test_v06(pyghidra, project, path, data, truth):
+    from cellscope import Options, analyze
+
+    pm = analyze(data, Options())
+    progpath = load(pyghidra, project, path)
+    with pyghidra.program_context(project, progpath) as program:
+        out, err = run_script(pyghidra, SCRIPTS / "PS3_Analyze.py", project, program)
+        script_ran_clean("V06  PS3_Analyze", out, err)
+        d = image_delta(program, pm)
+        for kind in ("abs", "rel", "unbounded"):
+            sw = truth["switches"][kind]
+            got = {to for to, t, _ in refs_from(program, sw["bctr"] + d) if "COMPUTED_JUMP" in t}
+            want = {x + d for x in sw["targets"]}
+            check(f"V06  switch {kind}: a reference to every case", got == want,
+                  f"{len(got & want)}/{len(want)}")
+            outside = [x for x in sw["targets"] if function_start(program, x + d) != sw["start"] + d]
+            check(f"V06  switch {kind}: every case inside the function", not outside,
+                  f"{len(sw['targets']) - len(outside)}/{len(sw['targets'])}")
+        for kind in ("toc", "stub", "vtable"):
+            _, site, target = truth["calls"][kind]
+            refs = refs_from(program, site + d)
+            ok = any(to == target + d and "CALL_OVERRIDE" in t and prim for to, t, prim in refs)
+            check(f"V06  pointer call {kind}: primary call override to the target", ok,
+                  "" if ok else str(refs))
+        _, site, target = truth["calls"]["tail"]
+        ok = any(to == target + d and "COMPUTED_CALL" in t for to, t, _ in refs_from(program, site + d))
+        check("V06  pointer call tail: computed call reference to the target", ok)
+        fm = program.getFunctionManager()
+        af = program.getAddressFactory().getDefaultAddressSpace()
+        typed = [s for s in pm.libraries.symbols if s.prototype and s.code_addr]
+        bad = []
+        for s in typed:
+            fn = fm.getFunctionAt(af.getAddress(s.code_addr + d))
+            if fn is None or fn.getParameterCount() != s.prototype.param_count:
+                bad.append(s.label)
+        check("V06  import signatures: parameter counts match the prototypes",
+              typed and not bad, f"{len(typed) - len(bad)}/{len(typed)}" + (f", e.g. {bad[0]}" if bad else ""))
+
+
+def test_ghidra_import(work, data):
+    """The one-command import, into its own project, in this same Ghidra."""
+    from cellscope.ghidra.importer import ghidra_import
+
+    path = work / "import_me.prx"
+    path.write_bytes(data)
+    res = ghidra_import(str(path), project_dir=str(work / "gi"), project_name="gi",
+                        log=(print if VERBOSE else (lambda *_: None)))
+    check("GI   ghidra-import: relocated copy was imported", res.imported_file.endswith(".relocated.prx"))
+    check("GI   ghidra-import: project saved", (work / "gi" / "gi.gpr").is_file())
+    check("GI   ghidra-import: applied the analysis",
+          "functions from .opd" in res.apply_report and "r2 context set" in res.apply_report,
+          res.apply_report.splitlines()[0] if res.apply_report else "")
+    try:
+        ghidra_import(str(path), project_dir=str(work / "gi"), project_name="gi",
+                      log=lambda *_: None)
+        check("GI   ghidra-import: refuses to overwrite without --overwrite", False)
+    except Exception as exc:
+        check("GI   ghidra-import: refuses to overwrite without --overwrite", "overwrite" in str(exc))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ghidra", default=os.environ.get("GHIDRA_INSTALL_DIR"),
@@ -248,12 +371,15 @@ def main(argv=None):
         import synthetic_prx
         out = Path(args.samples)
         out.mkdir(parents=True, exist_ok=True)
+        import synthetic_v06
         exe, truth = synthetic.build()
         prx, _, _ = synthetic_prx.build_prx(with_symbols=True)
         (out / "synthetic.elf").write_bytes(exe)
         (out / "synthetic.prx").write_bytes(prx)
-        print(f"wrote {out / 'synthetic.elf'} ({len(exe)} bytes)")
-        print(f"wrote {out / 'synthetic.prx'} ({len(prx)} bytes)")
+        (out / "synthetic_two_toc.elf").write_bytes(synthetic.build_two_toc()[0])
+        (out / "synthetic_v06.elf").write_bytes(synthetic_v06.build()[0])
+        for name in ("synthetic.elf", "synthetic.prx", "synthetic_two_toc.elf", "synthetic_v06.elf"):
+            print(f"wrote {out / name} ({(out / name).stat().st_size} bytes)")
         print(f"MakeSig target (FS_ReadFile): {truth['fs_read']:#010x}")
         return 0
     if not args.ghidra or not Path(args.ghidra).is_dir():
@@ -265,6 +391,7 @@ def main(argv=None):
     import pyghidra
     import synthetic
     import synthetic_prx
+    import synthetic_v06
 
     pyghidra.start(install_dir=Path(args.ghidra))
     from ghidra.framework import Application
@@ -296,6 +423,31 @@ def main(argv=None):
                 check("EXT  harness", False, traceback.format_exc().strip().splitlines()[-1])
                 traceback.print_exc()
             print()
+
+            two, two_truth = synthetic.build_two_toc()
+            (work / "synthetic_two_toc.elf").write_bytes(two)
+            v06, v06_truth = synthetic_v06.build()
+            (work / "synthetic_v06.elf").write_bytes(v06)
+            # bin_args, not args: args holds the command line (--keep and so on).
+            for label, fn, bin_args in (
+                ("TOC2", test_two_toc, (work / "synthetic_two_toc.elf", two, two_truth)),
+                ("V06 ", test_v06, (work / "synthetic_v06.elf", v06, v06_truth)),
+            ):
+                print(f"[{label.strip()}] {bin_args[0].name}")
+                try:
+                    fn(pyghidra, project, *bin_args)
+                except Exception:
+                    check(f"{label} harness", False, traceback.format_exc().strip().splitlines()[-1])
+                    traceback.print_exc()
+                print()
+
+        print("[GI  ] cellscope ghidra-import on synthetic.prx")
+        try:
+            test_ghidra_import(work, prx)
+        except Exception:
+            check("GI   harness", False, traceback.format_exc().strip().splitlines()[-1])
+            traceback.print_exc()
+        print()
     finally:
         if args.keep:
             print(f"project kept at {work}")

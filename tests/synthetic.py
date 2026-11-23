@@ -790,3 +790,171 @@ def _assemble_elf(bld: Builder, entry_descriptor: int) -> bytes:
     out[rodata_off : rodata_off + len(bld.rodata)] = bld.rodata
     out[data_off : data_off + len(bld.data)] = bld.data
     return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# A second image with two TOCs
+# ---------------------------------------------------------------------------
+#
+# A large PS3 program can outgrow one TOC, and then the linker starts a second.
+# Every descriptor carries the r2 its function expects, and a call from one
+# group to the other goes through a stub that moves r2 by the distance
+# between the two TOCs, here +/-0xFFB0 (addis 1 then addi -80, or the reverse).
+#
+# Both TOCs hold a slot at the same offsets (0x100, 0x108, 0x110, 0x118) with a
+# different pointer in each, so which slot a load reaches shows which r2 the
+# analysis used.
+
+TOC_HIGH = TOC_BASE + 0xFFB0
+TWO_TOC_DATA_SIZE = 0x12000  # the data segment has to reach the second TOC
+
+
+class TwoTocBuilder(Builder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.data = bytearray(TWO_TOC_DATA_SIZE)
+
+    def add_opd_toc(self, code: int, toc: int) -> int:
+        descriptor = OPD_VA + len(self.opd_entries) * 8
+        self.opd_entries.append((descriptor, code))
+        self.put_ro32(descriptor, [code, toc])
+        return descriptor
+
+    def put_slot(self, toc: int, offset: int, value: int) -> int:
+        addr = toc + offset
+        off = addr - DATA_VA
+        struct.pack_into(">I", self.data, off, 0)
+        struct.pack_into(">I", self.data, off + 4, _u32(value))
+        return addr
+
+    def emit_words(self, addr: int, name: str, words: List[int]) -> int:
+        self.functions[name] = addr
+        return self.put_text(addr, words)
+
+
+def build_two_toc() -> Tuple[bytes, Dict]:
+    """Return ``(elf_bytes, ground_truth)`` for the two-TOC image."""
+    bld = TwoTocBuilder()
+    pro = [mflr(0), std(0, 1, 16), stdu(1, 1, -0x80)]
+    epi = [addi(1, 1, 0x80), ld(0, 1, 16), mtlr(0), BLR]
+
+    # The same four offsets in each TOC point at different strings.
+    offsets = (0x100, 0x108, 0x110, 0x118)
+    slots = {}
+    for toc, tag in ((TOC_BASE, "base"), (TOC_HIGH, "high")):
+        for off in offsets:
+            s = bld.add_string("%s slot +0x%X" % (tag, off))
+            slots[(tag, off)] = bld.put_slot(toc, off, s)
+
+    def reads(off):  # ld r9, off(r2)
+        return ld(9, 2, off)
+
+    cursor = TEXT_VA
+    f = {}
+
+    # Leaf functions that each read one slot through r2.
+    f["base_leaf"] = cursor
+    cursor = bld.emit_words(cursor, "base_leaf", pro + [reads(0x100)] + epi)
+    f["high_leaf"] = cursor
+    cursor = bld.emit_words(cursor, "high_leaf", pro + [reads(0x100)] + epi)
+
+    # No descriptor; only ever called from HIGH code, so it inherits HIGH.
+    f["high_helper"] = cursor
+    cursor = bld.emit_words(cursor, "high_helper", pro + [reads(0x108)] + epi)
+    f["high_calls_helper"] = cursor
+    w = pro + [std(2, 1, 40)]
+    w.append(bl(cursor + len(w) * 4, f["high_helper"]))
+    w += [ld(2, 1, 40)] + epi
+    cursor = bld.emit_words(cursor, "high_calls_helper", w)
+
+    # Targets behind the stubs, with no descriptor of their own.
+    f["high_target"] = cursor
+    cursor = bld.emit_words(cursor, "high_target", pro + [reads(0x108)] + epi)
+    f["base_target"] = cursor
+    cursor = bld.emit_words(cursor, "base_target", pro + [reads(0x118)] + epi)
+
+    # BASE -> HIGH stub: +0x10000 - 0x50 = +0xFFB0.
+    f["stub_up"] = cursor
+    w = [std(2, 1, 40), addis(2, 2, 1), addi(2, 2, -80)]
+    w.append(b(cursor + len(w) * 4, f["high_target"]))
+    cursor = bld.emit_words(cursor, "stub_up", w)
+    # HIGH -> BASE stub: -0x10000 + 0x50 = -0xFFB0.
+    f["stub_down"] = cursor
+    w = [std(2, 1, 40), addis(2, 2, -1), addi(2, 2, 80)]
+    w.append(b(cursor + len(w) * 4, f["base_target"]))
+    cursor = bld.emit_words(cursor, "stub_down", w)
+
+    # Callers that cross through a stub, restore r2, then read a slot.
+    sites = {}
+    for name, stub in (("base_caller", "stub_up"), ("high_caller", "stub_down")):
+        f[name] = cursor
+        w = pro + [std(2, 1, 40)]
+        w.append(bl(cursor + len(w) * 4, f[stub]))
+        w.append(ld(2, 1, 40))
+        sites[name] = cursor + len(w) * 4  # the slot read after the restore
+        w += [reads(0x110)] + epi
+        cursor = bld.emit_words(cursor, name, w)
+
+    f["main"] = cursor
+    cursor = bld.emit_caller(cursor, "main", [f["base_leaf"], f["base_caller"]])
+
+    # A dispatcher with no descriptor, only called from HIGH code. It calls
+    # through a function pointer kept in HIGH's slot +0x120. BASE's slot +0x120
+    # is empty, so with the main TOC's r2 the call goes nowhere and dyn_target
+    # is never found: only a walk with the right r2 reaches it. dyn_target has
+    # no .opd entry either, so its r2 has to come from the pointer call.
+    f["dyn_target"] = cursor
+    cursor = bld.emit_words(cursor, "dyn_target", pro + [reads(0x100)] + epi)
+    dyn_descriptor = TOC_HIGH + 0x200  # {code, toc}, outside .opd
+    struct.pack_into(">II", bld.data, dyn_descriptor - DATA_VA, f["dyn_target"], TOC_HIGH)
+    slots[("high", 0x120)] = bld.put_slot(TOC_HIGH, 0x120, dyn_descriptor)
+    f["high_dispatch"] = cursor
+    w = pro + [std(2, 1, 40), ld(9, 2, 0x120), lwz(0, 9, 0), lwz(2, 9, 4),
+               0x7C0903A6,  # mtctr r0
+               0x4E800421]  # bctrl
+    dispatch_site = cursor + (len(w) - 1) * 4
+    w += [ld(2, 1, 40)] + epi
+    cursor = bld.emit_words(cursor, "high_dispatch", w)
+    f["high_calls_dispatch"] = cursor
+    w = pro + [std(2, 1, 40)]
+    w.append(bl(cursor + len(w) * 4, f["high_dispatch"]))
+    w += [ld(2, 1, 40)] + epi
+    cursor = bld.emit_words(cursor, "high_calls_dispatch", w)
+    # One more BASE function with a descriptor, so the two groups stay the
+    # same size and BASE (the lower address) stays the main TOC.
+    f["base_extra"] = cursor
+    cursor = bld.emit_words(cursor, "base_extra", pro + [reads(0x110)] + epi)
+
+    base_with_desc = ("base_leaf", "base_caller", "base_extra", "main")
+    high_with_desc = ("high_leaf", "high_calls_helper", "high_caller", "high_calls_dispatch")
+    for name in base_with_desc[:-1]:
+        bld.add_opd_toc(f[name], TOC_BASE)
+    for name in high_with_desc:
+        bld.add_opd_toc(f[name], TOC_HIGH)
+    bld.build_metadata()
+    bld.build_nid_tables([], [])
+    entry_descriptor = bld.add_opd_toc(f["main"], TOC_BASE)
+    elf = _assemble_elf(bld, entry_descriptor)
+
+    def slot_read(name):
+        return f[name] + 3 * 4  # the instruction right after the prologue
+
+    return elf, {
+        "functions": f,
+        "slots": slots,
+        "slot_reads": {n: slot_read(n) for n in (
+            "base_leaf", "high_leaf", "high_helper", "high_target", "base_target")},
+        "after_restore": sites,
+        "dispatch_site": dispatch_site,
+        "toc_base": TOC_BASE,
+        "toc_high": TOC_HIGH,
+        "descriptors": {"base": len(base_with_desc), "high": len(high_with_desc)},
+        "expected_toc": {
+            "base_leaf": TOC_BASE, "base_caller": TOC_BASE, "main": TOC_BASE,
+            "stub_up": TOC_BASE, "base_target": TOC_BASE,
+            "high_leaf": TOC_HIGH, "high_calls_helper": TOC_HIGH, "high_caller": TOC_HIGH,
+            "high_helper": TOC_HIGH, "stub_down": TOC_HIGH, "high_target": TOC_HIGH,
+            "high_calls_dispatch": TOC_HIGH, "high_dispatch": TOC_HIGH, "dyn_target": TOC_HIGH,
+            "base_extra": TOC_BASE,
+        },
+    }

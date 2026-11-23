@@ -44,6 +44,10 @@ def program_to_dict(pm: ProgramMap, include_strings: bool = False) -> Dict:
             "base": f"0x{pm.toc_base:08X}" if pm.toc_base is not None else None,
             "source": pm.toc_source,
             "confidence": round(pm.toc_confidence, 3),
+            "groups": [
+                {"toc": f"0x{t:08X}", "descriptors": d, "functions": n}
+                for t, d, n in pm.toc_groups()
+            ],
         },
         "opd": {
             "source": pm.opd.source,
@@ -169,6 +173,10 @@ def program_to_dict(pm: ProgramMap, include_strings: bool = False) -> Dict:
                 "strings": [s for _, s in f.string_refs[:6]],
                 "source": f.source,
                 "syscall": f.syscall,
+                # r2 on entry, and where it came from: "descriptor",
+                # "caller" or "default" (the main TOC).
+                "toc": f"0x{f.toc:08X}" if f.toc is not None else None,
+                "toc_from": f.toc_from or None,
             }
             for f in sorted(pm.analyzer.functions.values(), key=lambda f: f.start)
         ]
@@ -196,6 +204,11 @@ def write_symbols(pm: ProgramMap, path: str) -> int:
         fh.write("# cellscope symbol export: <address> <name>\n")
         if pm.toc_base is not None:
             fh.write(f"# TOC_BASE 0x{pm.toc_base:08X} ({pm.toc_confidence:.0%} confidence)\n")
+            # Functions in another TOC group: their own r2 over their own body.
+            if pm.analyzer:
+                for fn in sorted(pm.analyzer.functions.values(), key=lambda f: f.start):
+                    if fn.toc is not None and fn.toc != pm.toc_base and fn.end > fn.start:
+                        fh.write(f"# TOC_RANGE 0x{fn.start:08X} 0x{fn.end - 4:08X} 0x{fn.toc:08X}\n")
         for addr in sorted(names):
             fh.write(f"0x{addr:08X} {names[addr]}\n")
     return len(names)
