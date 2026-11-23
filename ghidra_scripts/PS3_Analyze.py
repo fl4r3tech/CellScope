@@ -166,7 +166,7 @@ def main():
         print("cellscope: Ghidra placed the program %+#x from the file's addresses; "
               "shifting annotations to match." % delta)
 
-    report = apply_program_map(facade, pm, rebase_delta=delta)
+    report = apply_program_map(facade, pm, rebase_delta=delta, log=print)
     print(str(report))
     print("cellscope: done. Run Ghidra auto-analysis now if you have not already.")
 

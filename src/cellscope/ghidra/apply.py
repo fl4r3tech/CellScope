@@ -57,14 +57,34 @@ def apply_program_map(
     apply_signatures: bool = True,
     apply_switches: bool = True,
     apply_pointer_calls: bool = True,
+    log=None,
 ) -> ApplyReport:
-    """Apply everything. ``rebase_delta`` is added to every address."""
+    """Apply everything. ``rebase_delta`` is added to every address.
+
+    *log*, when given, is called with one line as each step starts and ends,
+    with its time. On a large game some steps take minutes, and Ghidra shows
+    nothing meanwhile.
+    """
+    import time
+
     rep = ApplyReport()
 
     def A(addr: int) -> int:
         return addr + rebase_delta
 
+    clock = {"t": time.time(), "name": ""}
+
+    def step(name: str) -> None:
+        if log is None:
+            return
+        if clock["name"]:
+            log("cellscope:   %s done in %.1fs" % (clock["name"], time.time() - clock["t"]))
+        if name:
+            log("cellscope: applying %s ..." % name)
+        clock["t"], clock["name"] = time.time(), name
+
     # -- 1. TOC / r2 --------------------------------------------------------
+    step("r2 (TOC) context")
     if set_toc and pm.toc_base is not None:
         if pm.toc_confidence < 0.5:
             rep.errors.append(
@@ -77,18 +97,21 @@ def apply_program_map(
                 rep.bump("r2 context set")
                 facade.create_label(A(pm.toc_base), "TOC_BASE")
             # A function in another TOC group gets its own r2 over its body.
+            # Neighbors in the same group share one range when only padding
+            # lies between them: one write instead of thousands on a big game,
+            # and code nobody analyzed never inherits another TOC's r2.
             if pm.analyzer:
                 others = set()
-                for fn in pm.analyzer.functions.values():
-                    if fn.toc is None or fn.toc == pm.toc_base or fn.end <= fn.start:
-                        continue
-                    if facade.set_register_range("r2", A(fn.start), A(fn.end - 4), A(fn.toc)):
-                        rep.bump("functions given another TOC's r2")
-                        others.add(fn.toc)
+                for start, end, toc, count in toc_ranges(pm):
+                    if facade.set_register_range("r2", A(start), A(end - 4), A(toc)):
+                        rep.bump("functions given another TOC's r2", count)
+                        rep.bump("r2 ranges set")
+                        others.add(toc)
                 for toc in sorted(others):
                     facade.create_label(A(toc), "TOC_BASE_%08X" % A(toc))
 
     # -- 2. descriptors -----------------------------------------------------
+    step("functions from descriptors")
     if create_functions:
         for e in pm.opd.entries:
             if facade.create_function(A(e.code)):
@@ -96,6 +119,7 @@ def apply_program_map(
             facade.create_label(A(e.descriptor), "OPD_%08X" % e.code, primary=False)
 
     # -- 3. imports / exports ----------------------------------------------
+    step("import and export names")
     if pm.libraries and apply_names:
         for sym in pm.libraries.symbols:
             if sym.code_addr:
@@ -107,6 +131,7 @@ def apply_program_map(
             facade.create_label(A(sym.table_addr), "%s_slot" % sym.label, primary=False)
 
     # -- 4. syscalls --------------------------------------------------------
+    step("syscall stubs")
     for stub in pm.syscalls:
         if facade.create_function(A(stub.addr), stub.display_name):
             rep.bump("syscall stubs named")
@@ -114,6 +139,7 @@ def apply_program_map(
             facade.set_comment(A(stub.addr), "PS3 syscall %d" % stub.number)
 
     # -- 5. discovered functions -------------------------------------------
+    step("discovered functions")
     if pm.analyzer and create_functions:
         names = pm.function_names()
         for addr, fn in pm.analyzer.functions.items():
@@ -122,6 +148,7 @@ def apply_program_map(
                 rep.bump("functions created/named")
 
     # -- 5b. prototypes on library functions ---------------------------------
+    step("import signatures")
     if apply_signatures and pm.libraries:
         for sym in pm.libraries.symbols:
             proto = getattr(sym, "prototype", None)
@@ -131,10 +158,12 @@ def apply_program_map(
                 rep.bump("library functions typed")
 
     # -- 5c. switch tables ----------------------------------------------------
+    step("switch tables")
     if apply_switches:
         apply_switch_tables(facade, pm, rebase_delta, rep)
 
     # -- 5d. calls through function pointers --------------------------------
+    step("pointer calls")
     if apply_pointer_calls and pm.analyzer:
         from ..analysis import ppc
 
@@ -146,6 +175,7 @@ def apply_program_map(
                     rep.bump("pointer calls resolved")
 
     # -- 6. extension annotations ------------------------------------------
+    step("extensions")
     for name, result in pm.extensions.items():
         hook = getattr(result, "apply_to_ghidra", None)
         if callable(hook):
@@ -155,6 +185,7 @@ def apply_program_map(
                 rep.errors.append("extension %s: %s" % (name, exc))
 
     # -- 7. missing references ---------------------------------------------
+    step("references")
     if apply_missing_refs and pm.analyzer:
         from ..analysis.xrefs import REF_INDIRECT, REF_STRING, REF_TOC_SLOT
 
@@ -170,8 +201,44 @@ def apply_program_map(
                 break
         rep.bump("references injected", n)
 
+    step("")
     rep.errors.extend(facade.errors)
     return rep
+
+
+def toc_ranges(pm: ProgramMap, max_gap: int = 0x100):
+    """``[(start, end, toc, functions)]`` for code that needs an r2 other than
+    the main TOC, merging neighbors in the same TOC group when only padding
+    (zero words or nops) separates them."""
+    space = pm.elf.address_space
+
+    def padding_only(a: int, b: int) -> bool:
+        if b < a or b - a > max_gap:
+            return False
+        raw = space.try_read(a, b - a) if b > a else b""
+        if raw is None:
+            return False
+        return all(raw[i:i + 4] in (b"\0\0\0\0", b"\x60\0\0\0") for i in range(0, len(raw), 4))
+
+    out = []
+    cur = None
+    for fn in sorted(pm.analyzer.functions.values(), key=lambda f: f.start):
+        if fn.end <= fn.start:
+            continue
+        if fn.toc is not None and fn.toc != pm.toc_base:
+            if cur is not None and cur[2] == fn.toc and padding_only(cur[1], fn.start):
+                cur[1] = fn.end
+                cur[3] += 1
+            else:
+                if cur is not None:
+                    out.append(tuple(cur))
+                cur = [fn.start, fn.end, fn.toc, 1]
+        elif cur is not None:
+            out.append(tuple(cur))
+            cur = None
+    if cur is not None:
+        out.append(tuple(cur))
+    return out
 
 
 def apply_switch_tables(

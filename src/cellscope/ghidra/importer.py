@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -107,12 +108,14 @@ def ghidra_import(
             existing.delete()
             log("cellscope: replaced the existing %s" % program_path)
 
-        log("cellscope: importing into Ghidra project %s ..."
+        log("cellscope: importing into Ghidra project %s (a big file takes minutes) ..."
             % os.path.join(project_dir, project_name))
+        t_import = time.time()
         loader = (pyghidra.program_loader().project(project).source(to_load)
                   .name(program_name).language(PPU_LANGUAGE))
         with loader.load() as results:
             results.save(pyghidra.task_monitor())
+        log("cellscope:   imported in %.0fs" % (time.time() - t_import))
 
         with pyghidra.program_context(project, program_path) as program:
             monitor = pyghidra.task_monitor()
@@ -124,20 +127,28 @@ def ghidra_import(
                 log("cellscope: Ghidra placed the program %+#x from the file's addresses; "
                     "shifting annotations to match." % delta)
 
+            log("cellscope: the program is where the file says (shift 0)." if not delta else
+                "cellscope: shift proven from the bytes: %+#x." % delta)
             with pyghidra.transaction(program, "cellscope: apply analysis"):
-                report = apply_program_map(facade, pm, rebase_delta=delta)
+                report = apply_program_map(facade, pm, rebase_delta=delta, log=log)
             log(str(report))
 
             if auto_analyze:
-                log("cellscope: running Ghidra auto-analysis (this is the slow part) ...")
+                t0 = time.time()
+                log("cellscope: running Ghidra auto-analysis (this is the slow part, and "
+                    "Ghidra prints nothing until it ends) ...")
                 pyghidra.analyze(program, monitor)
+                log("cellscope:   auto-analysis done in %.0fs" % (time.time() - t0))
                 with pyghidra.transaction(program, "cellscope: switch tables after analysis"):
                     facade.errors.clear()
                     redone = apply_switch_tables(facade, pm, rebase_delta=delta)
                     redone.errors.extend(facade.errors)
                 if redone.errors:
                     log(str(redone))
+            t0 = time.time()
+            log("cellscope: saving the project ...")
             program.save("cellscope ghidra-import", monitor)
+            log("cellscope:   saved in %.0fs" % (time.time() - t0))
 
     return ImportResult(
         project_dir=project_dir,

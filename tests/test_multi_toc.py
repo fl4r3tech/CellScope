@@ -156,26 +156,63 @@ class _Rec:
 
 
 def test_ghidra_gets_each_functions_r2(two_toc_program, two_toc_image):
+    """Every function in another TOC group lies inside an r2 range with its own
+    TOC, and no main-TOC function lies inside one. Neighbors share a range."""
     truth = two_toc_image[1]
     facade = _Rec()
     rep = apply_program_map(facade, two_toc_program)
     everywhere = [a for n, a in facade.calls if n == "set_register_everywhere"]
     assert everywhere == [("r2", truth["toc_base"])]
-    ranges = {a[1]: a[3] for n, a in facade.calls if n == "set_register_range"}
+    ranges = [a for n, a in facade.calls if n == "set_register_range"]
     an = two_toc_program.analyzer
+
+    def covering(addr):
+        return [value for _, lo, hi, value in ranges if lo <= addr <= hi]
+
     for name, want in truth["expected_toc"].items():
-        start = truth["functions"][name]
+        fn = an.functions[truth["functions"][name]]
         if want == truth["toc_base"]:
-            assert start not in ranges, name
+            assert covering(fn.start) == [], name
         else:
-            assert ranges[start] == want, name
-            assert ("r2", start, an.functions[start].end - 4, want) in [
-                a for n, a in facade.calls if n == "set_register_range"
-            ]
+            assert covering(fn.start) == [want], name
+            assert covering(fn.end - 4) == [want], name
     high = sum(1 for v in truth["expected_toc"].values() if v == truth["toc_high"])
     assert rep.counts["functions given another TOC's r2"] == high
+    assert rep.counts["r2 ranges set"] == len(ranges) <= high
     labels = [a for n, a in facade.calls if n == "create_label"]
     assert (truth["toc_high"], "TOC_BASE_%08X" % truth["toc_high"]) in labels
+
+
+def test_toc_ranges_merge_only_across_padding(two_toc_program):
+    """Neighbors in one TOC group merge when only zero words or nops lie
+    between them; anything else between them keeps the ranges apart."""
+    from cellscope.ghidra.apply import toc_ranges
+
+    pm = two_toc_program
+    ranges = toc_ranges(pm)
+    covered = sum(n for _, _, _, n in ranges)
+    others = [f for f in pm.analyzer.functions.values()
+              if f.toc is not None and f.toc != pm.toc_base and f.end > f.start]
+    assert covered == len(others)
+    space = pm.elf.address_space
+    for start, end, toc, _ in ranges:
+        inside = [f for f in pm.analyzer.functions.values() if start <= f.start < end]
+        assert all(f.toc == toc for f in inside), "a range never covers another TOC's function"
+        gaps = sorted((f.start, f.end) for f in inside)
+        for (_, a_end), (b_start, _) in zip(gaps, gaps[1:]):
+            raw = space.try_read(a_end, b_start - a_end) or b""
+            assert all(raw[i:i + 4] in (b"\0\0\0\0", b"\x60\0\0\0")
+                       for i in range(0, len(raw), 4)), "only padding between merged neighbors"
+
+
+def test_apply_reports_each_step(two_toc_program):
+    """ghidra-import shows progress: one line as each step starts and ends."""
+    lines = []
+    apply_program_map(_Rec(), two_toc_program, log=lines.append)
+    starts = [l for l in lines if l.startswith("cellscope: applying ")]
+    ends = [l for l in lines if l.endswith("s") and " done in " in l]
+    assert len(starts) == len(ends) >= 10
+    assert starts[0] == "cellscope: applying r2 (TOC) context ..."
 
 
 def test_symbol_export_carries_each_toc_range(two_toc_program, two_toc_image, program, tmp_path):
@@ -235,3 +272,44 @@ def test_pointer_call_passes_the_descriptors_r2(two_toc_program, two_toc_image):
     fn = two_toc_program.analyzer.functions[truth["functions"]["dyn_target"]]
     assert (fn.toc, fn.toc_from) == (truth["toc_high"], "caller")
 
+
+
+def test_toc_ranges_rules_one_at_a_time():
+    """Each merge rule on its own: data between same-TOC neighbors keeps them
+    apart, padding joins them, a main-TOC function between them always splits,
+    even when its own bytes look like padding, and a gap past the limit splits."""
+    from types import SimpleNamespace as NS
+    from cellscope.ghidra.apply import toc_ranges
+
+    MAIN, HIGH = 0x8000, 0x9000
+    NOP, ZERO, DATA = b"\x60\0\0\0", b"\0\0\0\0", b"\x12\x34\x56\x78"
+    mem = {}
+
+    def fill(lo, hi, word):
+        for a in range(lo, hi, 4):
+            mem[a] = word
+
+    fns = []
+
+    def fn(lo, hi, toc):
+        fill(lo, hi, b"\x4e\x80\x00\x20")
+        fns.append(NS(start=lo, end=hi, toc=toc))
+
+    fn(0x100, 0x110, HIGH); fill(0x110, 0x120, DATA)   # data gap: split
+    fn(0x120, 0x130, HIGH); fill(0x130, 0x140, NOP)    # nop gap: join
+    fn(0x140, 0x150, HIGH); fill(0x150, 0x158, ZERO)   # zero gap: join
+    fn(0x158, 0x160, HIGH)
+    fn(0x160, 0x170, MAIN); fill(0x160, 0x170, NOP)    # main-TOC fn of nops: split
+    fn(0x170, 0x180, HIGH); fill(0x180, 0x400, ZERO)   # gap past the limit: split
+    fn(0x400, 0x410, HIGH)
+
+    class Space:
+        def try_read(self, a, n):
+            out = b"".join(mem.get(x, b"") for x in range(a, a + n, 4))
+            return out if len(out) == n else None
+
+    pm = NS(toc_base=MAIN, elf=NS(address_space=Space()),
+            analyzer=NS(functions={f.start: f for f in fns}))
+    got = [(a, b, n) for a, b, _, n in toc_ranges(pm)]
+    assert got == [(0x100, 0x110, 1), (0x120, 0x160, 3),
+                   (0x170, 0x180, 1), (0x400, 0x410, 1)], [tuple(map(hex, g)) for g in got]
