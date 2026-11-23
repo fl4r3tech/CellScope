@@ -110,11 +110,27 @@ def apply_program_map(
                 for toc in sorted(others):
                     facade.create_label(A(toc), "TOC_BASE_%08X" % A(toc))
 
+    # Every function CellScope found, with its exact end. Ghidra gets the
+    # bodies handed to it instead of tracing each one itself.
+    ends = {}
+    if pm.analyzer:
+        ends = {a: fn.end for a, fn in pm.analyzer.functions.items() if fn.end > fn.start}
+
+    def make(addr: int, name: str = "") -> bool:
+        end = ends.get(addr)
+        if end is None:
+            return facade.create_function(A(addr), name)
+        return facade.create_function(A(addr), name, end=A(end))
+
+    if create_functions and ends:
+        step("disassembly")
+        facade.disassemble_bodies([(A(s), A(e)) for s, e in sorted(ends.items())])
+
     # -- 2. descriptors -----------------------------------------------------
     step("functions from descriptors")
     if create_functions:
         for e in pm.opd.entries:
-            if facade.create_function(A(e.code)):
+            if make(e.code):
                 rep.bump("functions from .opd")
             facade.create_label(A(e.descriptor), "OPD_%08X" % e.code, primary=False)
 
@@ -123,7 +139,7 @@ def apply_program_map(
     if pm.libraries and apply_names:
         for sym in pm.libraries.symbols:
             if sym.code_addr:
-                if facade.create_function(A(sym.code_addr), sym.label):
+                if make(sym.code_addr, sym.label):
                     rep.bump("library functions named")
             elif sym.target:
                 if facade.create_label(A(sym.target), sym.label):
@@ -133,7 +149,7 @@ def apply_program_map(
     # -- 4. syscalls --------------------------------------------------------
     step("syscall stubs")
     for stub in pm.syscalls:
-        if facade.create_function(A(stub.addr), stub.display_name):
+        if make(stub.addr, stub.display_name):
             rep.bump("syscall stubs named")
         if apply_comments:
             facade.set_comment(A(stub.addr), "PS3 syscall %d" % stub.number)
@@ -144,7 +160,7 @@ def apply_program_map(
         names = pm.function_names()
         for addr, fn in pm.analyzer.functions.items():
             name = names.get(addr, "")
-            if facade.create_function(A(addr), name if apply_names else ""):
+            if make(addr, name if apply_names else ""):
                 rep.bump("functions created/named")
 
     # -- 5b. prototypes on library functions ---------------------------------

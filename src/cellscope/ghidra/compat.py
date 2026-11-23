@@ -86,10 +86,15 @@ class GhidraFacade:
             self.errors.append("label 0x%08X %s: %s" % (address, name, exc))
             return False
 
-    def create_function(self, address: int, name: str = "") -> bool:
+    def create_function(self, address: int, name: str = "", end: Optional[int] = None) -> bool:
+        """Make a function at *address*. With *end*, its body is exactly
+        ``[address, end)`` as CellScope found it, and Ghidra skips tracing the
+        code to find the body itself, which on a big game takes most of an hour."""
         try:
             a = self.addr(address)
             fn = self.flat.getFunctionAt(a)
+            if fn is None and end is not None and end > address:
+                fn = self._create_with_body(a, address, end, name)
             if fn is None:
                 self.flat.disassemble(a)
                 fn = self.flat.createFunction(a, name or None)
@@ -100,6 +105,45 @@ class GhidraFacade:
             return fn is not None
         except Exception as exc:
             self.errors.append("function 0x%08X %s: %s" % (address, name, exc))
+            return False
+
+    def _create_with_body(self, a, address: int, end: int, name: str):
+        """The function with body ``[address, end)``, or ``None`` if Ghidra
+        refuses it (the caller then lets Ghidra find the body itself)."""
+        try:
+            from ghidra.program.model.address import AddressSet  # type: ignore
+            from ghidra.program.model.symbol import SourceType  # type: ignore
+
+            body = AddressSet(a, self.addr(end - 1))
+            if self.program.getListing().getInstructionAt(a) is None:
+                # Only inside this body: Ghidra's own disassemble follows the
+                # code everywhere it leads, and that is what took the hour.
+                from ghidra.app.cmd.disassemble import DisassembleCommand  # type: ignore
+
+                DisassembleCommand(AddressSet(a), body, True).applyTo(self.program, self._monitor())
+            source = SourceType.USER_DEFINED if name else SourceType.DEFAULT
+            return self.program.getFunctionManager().createFunction(name or None, a, body, source)
+        except Exception:
+            return None
+
+    def disassemble_bodies(self, bodies) -> bool:
+        """Disassemble every ``(start, end)`` in one pass, following the code
+        only inside those ranges, so switch tables and data between functions
+        stay data."""
+        try:
+            from ghidra.app.cmd.disassemble import DisassembleCommand  # type: ignore
+            from ghidra.program.model.address import AddressSet  # type: ignore
+
+            starts, within = AddressSet(), AddressSet()
+            for start, end in bodies:
+                if end <= start:
+                    continue
+                starts.add(self.addr(start))
+                within.add(self.addr(start), self.addr(end - 1))
+            DisassembleCommand(starts, within, True).applyTo(self.program, self._monitor())
+            return True
+        except Exception as exc:
+            self.errors.append("disassembly: %s" % exc)
             return False
 
     def set_comment(self, address: int, text: str, kind: str = "plate") -> bool:

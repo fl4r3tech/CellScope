@@ -371,9 +371,22 @@ def test_ghidra_import(work, data):
             here = [a for a in starts if fm.getFunctionAt(space.getAddress(a)) is not None]
             low = [a for a in starts if a >= 0x10000
                    and fm.getFunctionAt(space.getAddress(a - 0x10000)) is not None]
+            # Each function's body is the one CellScope found, handed to Ghidra
+            # rather than traced again (tracing took 27 minutes on a retail game).
+            wrong = []
+            for a, f in res.analysis.analyzer.functions.items():
+                if f.end <= f.start:
+                    continue
+                g = fm.getFunctionAt(space.getAddress(a))
+                if g is None or not g.getBody().contains(space.getAddress(a), space.getAddress(f.end - 4)):
+                    wrong.append(a)
+            n_bodies = len(res.analysis.analyzer.functions)
     check("GI   ghidra-import: functions sit at CellScope's addresses",
           len(here) == len(starts) and not low,
           "%d/%d in place, %d moved 0x10000 down" % (len(here), len(starts), len(low)))
+    check("GI   ghidra-import: every function's body is CellScope's [start, end)",
+          not wrong, "%d of %d wrong%s" % (len(wrong), n_bodies,
+                                           ", first 0x%08X" % wrong[0] if wrong else ""))
 
 
 def main(argv=None):

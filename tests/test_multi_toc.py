@@ -313,3 +313,30 @@ def test_toc_ranges_rules_one_at_a_time():
     got = [(a, b, n) for a, b, _, n in toc_ranges(pm)]
     assert got == [(0x100, 0x110, 1), (0x120, 0x160, 3),
                    (0x170, 0x180, 1), (0x400, 0x410, 1)], [tuple(map(hex, g)) for g in got]
+
+
+def test_ghidra_gets_function_bodies_not_a_trace(two_toc_program):
+    """Ghidra disassembles every body in one pass, before any function is made,
+    and each function is made with CellScope's end. Letting Ghidra trace each
+    descriptor's code itself took 27 minutes on a retail game."""
+    pm = two_toc_program
+    calls = []
+
+    class Fake(_Rec):
+        def disassemble_bodies(self, bodies):
+            calls.append(("disassemble_bodies", list(bodies)))
+            return True
+
+        def create_function(self, address, name="", end=None):
+            calls.append(("create_function", address, end))
+            return True
+
+    apply_program_map(Fake(), pm)
+    kinds = [c[0] for c in calls]
+    assert kinds.count("disassemble_bodies") == 1
+    assert kinds.index("disassemble_bodies") < kinds.index("create_function")
+    want = {a: f.end for a, f in pm.analyzer.functions.items() if f.end > f.start}
+    assert sorted(calls[kinds.index("disassemble_bodies")][1]) == sorted(want.items())
+    made = [c for c in calls if c[0] == "create_function"]
+    assert made and all(end == want[a] for _, a, end in made if a in want)
+    assert all(end is not None for _, a, end in made if a in want)
