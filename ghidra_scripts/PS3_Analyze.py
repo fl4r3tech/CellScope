@@ -149,6 +149,15 @@ def main():
     options = Options(analyze_code=True, linear_sweep=_want_sweep(),
                       extensions=_load_extensions())
 
+    try:
+        from cellscope.ghidra.compat import language_warning
+
+        warning = language_warning(currentProgram.getLanguageID())  # noqa: F821
+        if warning:
+            print("cellscope: WARNING: " + warning)
+    except Exception:
+        pass
+
     print("cellscope: analyzing ...")
     pm = analyze(source, options)
     print(pm.report())

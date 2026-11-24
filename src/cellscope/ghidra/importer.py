@@ -29,8 +29,7 @@ from typing import Callable, Optional
 from ..elf.elffile import KIND_SPU
 from ..errors import CellScopeError
 from ..pipeline import Options, ProgramMap, analyze
-
-PPU_LANGUAGE = "PowerPC:BE:64:default"
+from .compat import PPU_LANGUAGE  # noqa: F401  (why this language: see compat.py)
 
 
 @dataclasses.dataclass

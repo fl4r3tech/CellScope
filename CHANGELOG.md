@@ -12,7 +12,7 @@ went from finding 0 switch tables to 204, every one with an exact case count.
 
 - **`cellscope ghidra-import`.** One command goes from a decrypted ELF or PRX to a
   saved Ghidra project. It relocates a PRX and imports the relocated copy, loads the
-  program as `PowerPC:BE:64:default`, sets `r2`, applies the analysis, runs Ghidra's
+  program as `PowerPC:BE:64:64-32addr`, sets `r2`, applies the analysis, runs Ghidra's
   auto-analysis, applies the switch tables again afterward, and saves. It needs
   PyGhidra. Options: `--ghidra`, `--project`, `--project-name`, `--overwrite`,
   `--no-analysis`, `--no-sweep`, `--nids` and `--ext`. It refuses SPU programs and
@@ -54,6 +54,14 @@ went from finding 0 switch tables to 204, every one with an exact case count.
 
 ### Fixed
 
+- **`ghidra-import` used a language that made Ghidra about 500 times slower.**
+  `PowerPC:BE:64:default` has 64-bit addresses. On a retail game Ghidra imported it
+  in about 105 seconds and disassembled about 75 instructions a second, so an import
+  ran all night. `PowerPC:BE:64:64-32addr` matches the PS3 (64-bit registers,
+  32-bit addresses): the import takes 2 seconds, the whole game disassembles in
+  about 30, pointers are 4 bytes, and every AltiVec and float instruction checked
+  decodes. `PS3_Analyze.py` now warns when a program uses a 64-bit-address language.
+  [CHECK: real-game ghidra-import time, once Sean has run it]
 - **A conditional return ended the function.** After `bgtlr` or `beqlr` the walk
   stopped, even though the code after it still runs. On a retail game 261
   functions were cut short this way.

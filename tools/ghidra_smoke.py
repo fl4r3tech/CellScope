@@ -44,7 +44,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "ghidra_scripts"
-LANG = "PowerPC:BE:64:default"
+LANG = "PowerPC:BE:64:64-32addr"  # must equal cellscope.ghidra.compat.PPU_LANGUAGE
 
 RESULTS = []
 VERBOSE = False

@@ -35,6 +35,29 @@ def runtime() -> str:
     return "pyghidra"
 
 
+# The PS3 PPU has 64-bit registers and 32-bit addresses. Measured on a retail
+# game (Nov 23, 2026): the 64-bit-address PowerPC languages import in about
+# 105 s and disassemble about 75 instructions a second, so analysis takes many
+# hours; the 32-bit-address ones import in 2 s and disassemble about 40,000 a
+# second. Of those, 64-32addr and A2ALT-32addr decoded every AltiVec and float
+# instruction checked (A2 and VLE missed over half of the AltiVec ones), and
+# 64-32addr is the classic PowerPC with AltiVec, the Cell PPU's own family.
+PPU_LANGUAGE = "PowerPC:BE:64:64-32addr"
+
+
+def language_warning(language_id) -> Optional[str]:
+    """A warning when a program's language has 64-bit addresses, else None."""
+    lid = str(language_id)
+    if not lid.startswith("PowerPC:BE:64:") or lid.endswith("32addr"):
+        return None
+    return (
+        "this program is loaded as %s, which has 64-bit addresses. On a big PS3 "
+        "game Ghidra disassembles that about 500 times slower than %s, and pointers "
+        "come out 8 bytes instead of the PS3's 4. Re-import with %s (or use "
+        "cellscope ghidra-import, which does)." % (lid, PPU_LANGUAGE, PPU_LANGUAGE)
+    )
+
+
 def in_ghidra() -> bool:
     return runtime() != "standalone"
 
