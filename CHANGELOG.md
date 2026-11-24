@@ -61,7 +61,9 @@ went from finding 0 switch tables to 204, every one with an exact case count.
   32-bit addresses): the import takes 2 seconds, the whole game disassembles in
   about 30, pointers are 4 bytes, and every AltiVec and float instruction checked
   decodes. `PS3_Analyze.py` now warns when a program uses a 64-bit-address language.
-  [CHECK: real-game ghidra-import time, once Sean has run it]
+  A full `ghidra-import` of a retail game now takes about 2 minutes: import 6
+  seconds, disassembly 26, applying the analysis under 10, Ghidra's auto-analysis
+  about 60.
 - **A conditional return ended the function.** After `bgtlr` or `beqlr` the walk
   stopped, even though the code after it still runs. On a retail game 261
   functions were cut short this way.
@@ -97,13 +99,13 @@ went from finding 0 switch tables to 204, every one with an exact case count.
 
 ### Tested
 
-- 188 tests, none of which need Ghidra. Every fix above has a test that fails
+- 203 tests, none of which need Ghidra. Every fix above has a test that fails
   without it.
-- [CHECK: Ghidra 12.2 smoke test, including the new two TOC, v0.6 and
-  ghidra-import checks. Confirm the final line said GHIDRA SMOKE TEST: PASS before
-  keeping this line.]
-- [CHECK: a full `cellscope ghidra-import` of a retail game. Keep this line only
-  after you have run it and looked at the result in Ghidra.]
+- Ghidra 12.2 smoke test: PASS, including the two TOC, v0.6 and ghidra-import checks.
+- A full `cellscope ghidra-import` of a retail game, checked in Ghidra: 18,349
+  functions, 204 of 204 switch tables applied, both TOC groups labeled and
+  referenced, `r2` assumed in every function, and `cellFsOpen` decompiling with its
+  real prototype.
 
 ### Known limits
 
