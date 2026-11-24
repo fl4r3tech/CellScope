@@ -116,6 +116,11 @@ class GhidraFacade:
         try:
             a = self.addr(address)
             fn = self.flat.getFunctionAt(a)
+            if fn is not None and end is not None and end > address:
+                # Ghidra's ELF loader makes a function at every .opd entry with
+                # a body of one address. Left like that, nothing is inside any
+                # function until auto-analysis, and every switch fails.
+                self._grow_body(fn, a, end)
             if fn is None and end is not None and end > address:
                 fn = self._create_with_body(a, address, end, name)
             if fn is None:
@@ -148,6 +153,19 @@ class GhidraFacade:
             return self.program.getFunctionManager().createFunction(name or None, a, body, source)
         except Exception:
             return None
+
+    def _grow_body(self, fn, a, end: int) -> None:
+        """Give an existing function the body ``[a, end)`` when its own is
+        smaller. A body Ghidra refuses (it would overlap another function)
+        leaves the function as it was."""
+        try:
+            from ghidra.program.model.address import AddressSet  # type: ignore
+
+            body = AddressSet(a, self.addr(end - 1))
+            if fn.getBody().getNumAddresses() < body.getNumAddresses():
+                fn.setBody(body)
+        except Exception as exc:
+            self.errors.append("body 0x%08X: %s" % (a.getOffset(), exc))
 
     def disassemble_bodies(self, bodies) -> bool:
         """Disassemble every ``(start, end)`` in one pass, following the code

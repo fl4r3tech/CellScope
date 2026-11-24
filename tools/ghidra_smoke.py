@@ -388,6 +388,32 @@ def test_ghidra_import(work, data):
           not wrong, "%d of %d wrong%s" % (len(wrong), n_bodies,
                                            ", first 0x%08X" % wrong[0] if wrong else ""))
 
+    # On a retail game Ghidra's loader makes a function at every .opd entry
+    # with a body of one address, before CellScope runs. The synthetic file
+    # does not trigger that, so make one by hand: CellScope must grow it.
+    from ghidra.program.flatapi import FlatProgramAPI  # type: ignore
+    from ghidra.program.model.address import AddressSet  # type: ignore
+    from cellscope.ghidra.compat import GhidraFacade
+
+    fn0 = max((f for f in res.analysis.analyzer.functions.values() if f.end > f.start),
+              key=lambda f: f.end - f.start)
+    with pyghidra.open_project(res.project_dir, res.project_name) as project:
+        with pyghidra.program_context(project, res.program_path) as program:
+            space = program.getAddressFactory().getDefaultAddressSpace()
+            a = space.getAddress(fn0.start)
+            tx = program.startTransaction("smoke (thrown away)")
+            try:
+                g = program.getFunctionManager().getFunctionAt(a)
+                g.setBody(AddressSet(a, a))
+                facade = GhidraFacade(FlatProgramAPI(program), program)
+                facade.create_function(fn0.start, "", end=fn0.end)
+                grown = g.getBody().contains(a, space.getAddress(fn0.end - 4))
+                size = g.getBody().getNumAddresses()
+            finally:
+                program.endTransaction(tx, False)
+    check("GI   a one-address function from Ghidra's loader grows to CellScope's body",
+          grown, "body now %d bytes, CellScope's is %d" % (size, fn0.end - fn0.start))
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
