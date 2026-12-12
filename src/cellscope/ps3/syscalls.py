@@ -33,28 +33,40 @@ LI_R11_OP = 0x39600000  # li r11, imm
 # Extend by dropping a JSON file of {"number": "name"} into the data dir or by
 # pointing CELLSCOPE_SYSCALL_PATH at one. The shipped table is deliberately small
 # rather than pretending to be authoritative.
+#
+# Every entry is checked against two independent references: the names are
+# psdevwiki's (https://www.psdevwiki.com/ps3/LV2_Functions_and_Syscalls), and
+# each number is one RPCS3's syscall table (rpcs3/Emu/Cell/lv2/lv2.cpp) gives
+# the same call. A number the two disagree on is left out rather than guessed.
+# tools/check_syscalls.py repeats the RPCS3 check against any copy of lv2.cpp.
+# Last checked Dec 12, 2026 (RPCS3 33afa21). Tables before v1.0 had 13 numbers
+# wrong (90 was named sys_timer_usleep, which is 141; 90 is sys_semaphore_create).
 SEED_SYSCALLS: Dict[int, str] = {
-    0: "sys_null",
     1: "sys_process_getpid",
     2: "sys_process_wait_for_child",
     3: "sys_process_exit",
-    22: "sys_process_exit2",
-    24: "sys_process_getppid",
-    25: "sys_process_kill",
+    18: "sys_process_getppid",
+    19: "sys_process_kill",
+    25: "sys_process_get_sdk_version",
     41: "sys_ppu_thread_exit",
     43: "sys_ppu_thread_yield",
     44: "sys_ppu_thread_join",
-    46: "sys_ppu_thread_set_priority",
-    49: "sys_ppu_thread_stack_t",
+    46: "sys_ppu_thread_get_join_state",
+    47: "sys_ppu_thread_set_priority",
+    49: "sys_ppu_thread_get_stack_information",
     52: "sys_ppu_thread_create",
     56: "sys_ppu_thread_rename",
-    90: "sys_timer_usleep",
-    141: "sys_timer_sleep",
+    90: "sys_semaphore_create",
+    141: "sys_timer_usleep",
+    142: "sys_timer_sleep",
     145: "sys_time_get_current_time",
     147: "sys_time_get_timebase_frequency",
-    182: "sys_mmapper_allocate_address",
-    193: "sys_mmapper_search_and_map",
-    228: "sys_memory_container_create",
+    182: "sys_spu_thread_read_ls",
+    193: "sys_spu_thread_bind_queue",
+    330: "sys_mmapper_allocate_address",
+    332: "sys_mmapper_allocate_shared_memory",
+    337: "sys_mmapper_search_and_map",
+    341: "_sys_memory_container_create",
     348: "sys_memory_allocate",
     349: "sys_memory_free",
     352: "sys_memory_get_user_memory_size",
@@ -63,9 +75,11 @@ SEED_SYSCALLS: Dict[int, str] = {
     481: "sys_prx_start_module",
     482: "sys_prx_stop_module",
     483: "sys_prx_unload_module",
-    484: "sys_prx_get_module_list",
-    486: "sys_prx_get_module_info",
-    494: "sys_prx_get_module_id_by_name",
+    484: "sys_prx_register_module",
+    486: "sys_prx_register_library",
+    494: "sys_prx_get_module_list",
+    495: "sys_prx_get_module_info",
+    496: "sys_prx_get_module_id_by_name",
     801: "sys_fs_open",
     802: "sys_fs_read",
     803: "sys_fs_write",
@@ -79,10 +93,30 @@ SEED_SYSCALLS: Dict[int, str] = {
     812: "sys_fs_rename",
     813: "sys_fs_rmdir",
     814: "sys_fs_unlink",
+    817: "sys_fs_fcntl",
     818: "sys_fs_lseek",
     831: "sys_fs_truncate",
-    834: "sys_fs_fcntl",
-    872: "sys_ss_access_control_engine",
+    834: "sys_fs_chmod",
+    871: "sys_ss_access_control_engine",
+    872: "sys_ss_get_open_psid",
+}
+
+# Where RPCS3's name for the same call differs only in spelling: RPCS3 names
+# the raw kernel entry (leading underscore, version suffix), psdevwiki the call.
+RPCS3_SPELLINGS: Dict[int, str] = {
+    3: "sys_process_exit3",
+    41: "_sys_ppu_thread_exit",
+    52: "_sys_ppu_thread_create",
+    341: "sys_memory_container_create",
+    480: "_sys_prx_load_module",
+    481: "_sys_prx_start_module",
+    482: "_sys_prx_stop_module",
+    483: "_sys_prx_unload_module",
+    484: "_sys_prx_register_module",
+    486: "_sys_prx_register_library",
+    494: "_sys_prx_get_module_list",
+    495: "_sys_prx_get_module_info",
+    496: "_sys_prx_get_module_id_by_name",
 }
 
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.6.1 (2026-12-12): correct syscall names
+
+### Fixed
+
+- **The built-in syscall names were wrong for 13 numbers.** Since v0.5.0 the
+  table named syscall 90 `sys_timer_usleep`, but 90 is `sys_semaphore_create`
+  and usleep is 141. 12 more numbers had the wrong call, for example 182, 193,
+  484 and 834. The syscall numbers CellScope reads from a program were always
+  right: only the names it put on them were wrong. Every entry is now checked
+  against two independent references, psdevwiki's syscall list for the names
+  and RPCS3's syscall table for the numbers, and the few they disagree on are
+  left out (shown by number instead). The table grew from 49 to 57 entries.
+  `tools/check_syscalls.py` repeats the RPCS3 check against any copy of
+  RPCS3's `lv2.cpp`.
+
 ## v0.6.0 (2026-11-22): readable Ghidra output for PS3 code
 
 v0.6 is about what you see in Ghidra after the import. One command now makes the
