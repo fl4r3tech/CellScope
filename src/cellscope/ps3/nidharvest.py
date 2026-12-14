@@ -6,10 +6,14 @@ tell you. Four sources, in descending order of trust.
 **1. Symbol-table join (exact).**
 A module that retained ``.symtab``/``.dynsym`` gives name↔address. Its libent
 export table gives NID↔address. Join them on address, resolving ELFv1
-descriptors through ``.opd`` first, and you have NID↔name pairs that are
-*ground truth*, not inference. Most retail modules are stripped, but SDK modules,
-debug builds and plenty of third-party ``.sprx`` files are not, and one unstripped
-module seeds a database that resolves every other module using the same library.
+descriptors through ``.opd`` first. For an export the symbol is the function's
+own name, so the pair is ground truth. For an import the symbol only names the
+stub the linker made, which need not be the function's name (PSL1GHT calls the
+stub for ``cellPadGetData`` ``ioPadGetData_stub``), so an import pair is kept
+only when the name, or the name without the stub's decorations, hashes to the
+NID. Most retail modules are stripped, but SDK modules, debug builds and plenty
+of third-party ``.sprx`` files are not, and one unstripped module seeds a
+database that resolves every other module using the same library.
 
 **2. Corpus cross-join (exact).**
 Module A imports NID X from library ``cellFs``. Module B exports NID X from
@@ -158,6 +162,29 @@ def _address_candidates(sym_addr: int, opd: Optional[OpdTable]) -> Set[int]:
     return out
 
 
+def _import_name_matching(stub_name: str, nid: int) -> Optional[str]:
+    """The name an import stub's symbol stands for, if it hashes to *nid*.
+
+    Tries the symbol as it is, then without the decorations toolchains put on
+    stubs (a leading ``.`` or ``__``, a trailing ``_stub``), under every known
+    hash variant. ``None`` when none of them is the name the NID was made from.
+    """
+    candidates = [stub_name]
+    bare = stub_name.lstrip(".")
+    if bare.startswith("__"):
+        bare = bare[2:]
+    if bare.endswith("_stub"):
+        bare = bare[: -len("_stub")]
+    candidates.append(bare)
+    # Any known hash variant counts: the pairs are what discover_hash_variant
+    # grades the variants against, so they must not assume one.
+    for cand in candidates:
+        for variant in HASH_VARIANTS:
+            if variant.compute(cand) == nid:
+                return cand
+    return None
+
+
 def harvest_from_symbols(
     symbols: SymbolTable, tables: LibraryTables, opd: Optional[OpdTable] = None
 ) -> List[HarvestedPair]:
@@ -165,18 +192,25 @@ def harvest_from_symbols(
     if not symbols.symbols:
         return []
 
-    # Index every address a symbol claims, both descriptor and code forms.
+    # Index every address a function symbol claims, both descriptor and code
+    # forms. Only function symbols: other symbols can share an address with a
+    # function (a section-relative local label in a PRX does), and the first
+    # one seen would win. ELFv1's code symbol is the function's name with a
+    # leading dot (``.cellFsOpen``); the dot is not part of the name.
     by_addr: Dict[int, str] = {}
     for sym in symbols.symbols:
-        if not sym.name or not sym.is_defined:
+        if not sym.name or not sym.is_defined or not sym.is_function:
             continue
+        name = sym.name[1:] if sym.name.startswith(".") and len(sym.name) > 1 else sym.name
         for addr in _address_candidates(sym.value, opd):
-            by_addr.setdefault(addr, sym.name)
+            by_addr.setdefault(addr, name)
 
     pairs: List[HarvestedPair] = []
     for entry in tables.symbols:
         for addr in filter(None, (entry.code_addr, entry.target)):
             name = by_addr.get(addr)
+            if name and entry.is_import:
+                name = _import_name_matching(name, entry.nid)
             if name:
                 pairs.append(
                     HarvestedPair(
