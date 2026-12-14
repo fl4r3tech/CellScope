@@ -26,16 +26,32 @@ it.**
      matrix, with Java 21. Ghidra 11.4.2's `TaskMonitor` still has
      `checkCanceled()`, and Ghidra 12.2's does not (checked in both `Utility.jar`
      files).
-3. **History and issues.** All 97 commits on every branch were checked for older
-   versions of each claim. The issue tracker could not be read from here: GitHub's
-   issue pages refuse automated readers and its API needs access this session does
-   not have, and the ecosyste.ms issue mirror returned an error. Any statement that
-   could only rest on issue reports was therefore treated as unproven.
+3. **History, pull requests and issues.** All 97 commits on every branch were
+   checked for older versions of each claim. All 38 pull requests (numbers 2 to 62)
+   were read from the repository itself (`refs/pull`): 32 landed on `master`, some
+   by rebase, so they were matched by content, and 6 did not (2, 30, 38, 40, 53,
+   60). The issues page, read on Dec 14, 2026 with the Open filter, lists no open
+   issues. The other 24 numbers from 1 to 62 (1, 4, 5, 7, 10, 12, 17, 19 to 25, 28,
+   29, 41, 42, 46, 47, 52, 54, 55, 59) are closed issues or discussions, and their
+   text could not be read here. Any statement that could only rest on issue reports
+   was therefore treated as unproven. What the tracker shows for each row is in
+   "The tracker, row by row" at the end.
+4. **The version before the 2026 changes.** Two pull requests changed how the
+   scripts behave in 2026: 56 (on `master` Apr 9) catches a failed `createData`
+   and prints a warning where the script used to stop, and 62 (Nov 15) lets the
+   scripts find `nids.txt` and `syscall.txt` next to the scripts folder, adds
+   `Ps3DisableNoReturnDiscovery.java`, and adds the README's "Headless mode"
+   section. Commit `d8893f6` (Apr 8, 2026), from before both, was run unmodified on
+   the same three real binaries the way its README said then, installed as an
+   extension (before 62 it found its data files only that way).
 
 Verdicts: **confirmed**, **wrong**, **unproven** (no evidence either way, so it was
 removed), **true for an older version only**. No statement turned out to be true
-only for an older version: the parts of the project they concern (README, data
-files, syscall and NID scripts) work the same way in every commit checked.
+only for an older version. The data files and the way syscalls and NIDs are found
+are the same in every commit checked. `d8893f6` ran to the end on all three real
+binaries and gave the same symbols, NID names and syscall numbers as `ea29835`.
+The only difference was one retail game `sc` that fell outside every function
+without the newer pre script, so it was not named.
 
 ## Statements about Ps3GhidraScripts
 
@@ -44,7 +60,7 @@ files, syscall and NID scripts) work the same way in every commit checked.
 | 1 | README.md:9 | "CellScope is a ground-up replacement for the `Ps3GhidraScripts` family." | wrong | On the retail game it named all 203 imports to CellScope's 57, and before v0.6.2 it found syscalls CellScope did not (VERIFICATION, sections 3 and 4). | Removed. |
 | 2 | README.md:9 to 10 | "a Java Ghidra extension, so every Ghidra release needs a matching `.zip`" | confirmed | Its README line 17: "grab the .zip in release corresponding to your Ghidra version". Its CI (`.github/workflows/main.yml`) builds one per Ghidra version, 18 versions from 11.2 to 12.2. | Kept, reworded. |
 | 3 | README.md:11 | "every internal API change breaks them" | partly: one case shown, "every" not | On Ghidra 12.2, `DefinePS3Syscalls.java` line 250 calls `tMonitor.checkCanceled()`, which Ghidra 12.2 no longer has: the run fails with `error: cannot find symbol ... method checkCanceled()`. Its CI builds the extension with `./gradlew`, which packs the scripts without compiling them, so the CI passes anyway. | Replaced by this one case. |
-| 4 | README.md:11 to 13 | "a stack trace from inside Ghidra that you cannot reproduce outside the GUI" | wrong | Its README lines 45 to 56 document headless mode, and every run here was headless. | Removed. |
+| 4 | README.md:11 to 13 | "a stack trace from inside Ghidra that you cannot reproduce outside the GUI" | wrong | Its README lines 45 to 54 document headless mode (added Nov 15, 2026, pull request 62), and every run here was headless, `d8893f6` from before that included. | Removed. |
 | 5 | README.md:13 to 15 | When the analyzer fails to infer `r2`, every TOC reference silently disappears. | wrong | `AnalyzePs3Binary.setR2` (lines 308 to 317) sets `r2` on every memory block before analysis. On the retail game every memory block held the same `r2` value afterwards (see the note below the table). `AssignPs3R2FromOpd` (lines 116 to 140) sets it per function from the descriptors. | Removed. |
 | 6 | README.md:146 | Signatures are "the successor to `MakePpcSig.py`". | wrong as a statement about Ps3GhidraScripts | No file named `MakePpcSig.py`, and no signature script, is in any of its 97 commits on any branch. Where that script comes from is not known here. | Removed. |
 | 7 | README.md:440 | "CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`." | "replaces" wrong (see row 1) | | Reworded: started after working with it, which does not replace it, with the import counts. |
@@ -57,7 +73,7 @@ files, syscall and NID scripts) work the same way in every commit checked.
 | 14 | src/cellscope/pipeline.py:16 to 17 | "Silent guessing is what made the old toolkit hard to trust" | wrong | Unknown NIDs are printed (row 12). A syscall whose number cannot be worked out is printed and bookmarked (`DefinePS3Syscalls` lines 291 to 293). The retail game run printed and bookmarked 2. | Removed. |
 | 15 | src/cellscope/ps3/libraries.py:11 to 13 | "Sony shipped 0x1C, 0x20 and 0x2C variants. Hardcoding one is why the old scripts desynced and produced garbage on unusual modules." | partly | It does use fixed sizes: the entry count is the table size divided by 0x2C for imports and 0x1C for exports (`AnalyzePs3Binary` lines 322, 338, 356, 367, and the same for exports). But 0x20 has no source, every entry in every test binary is 0x2C or 0x1C, and no case of it going wrong was found. | Removed. The docstring now cites psdevwiki and RPCS3 for the sizes. |
 | 16 | src/cellscope/ps3/moduleinfo.py:5 to 8 | It "located these structures by trusting one thing: a segment type, or a fixed arithmetic trick on program header 0", and "the whole run failed" on unusual binaries. | partly | It does find them by program header type (`AnalyzePs3Binary` lines 111 to 133), as RPCS3's loader does. No failure was found: it ran on all three real test binaries. It stopped only on the synthetic test image, which has no section headers (it looks for `.opd` by name). | Removed. |
-| 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | unproven | This could only rest on its issue reports, which could not be read (see "How each statement was checked"). | Removed. |
+| 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | unproven | This could only rest on its issue reports. None is open, and the closed ones could not be read (see "How each statement was checked"). No pull request mentions `EBOOT` or `SELF`. | Removed. |
 | 18 | src/cellscope/errors.py:6 to 7 | The parser's error design is "the whole reason the old toolkit was painful to debug". | unproven | No evidence. An opinion stated as fact. | Removed. |
 
 Note on row 5: the claim is wrong as written. What is true, and what the
@@ -78,3 +94,30 @@ against real data. These were.
 | A | README.md:79 to 80, syscalls.py docstring | "Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result cannot go stale" | wrong | That shape matched 0 `sc` sites in every real test binary (0 of 453 in the retail game, 0 of 53 in the PSL1GHT sample, 0 of 7 in the PRX). | Fixed in v0.6.2. The README now says how syscalls are found. |
 | B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after unrelated local symbols at the same address. | Fixed in v0.6.2. |
 | C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one agreed on by psdevwiki and RPCS3. | Kept, reworded. |
+
+## The tracker, row by row
+
+What Ps3GhidraScripts' pull requests and issues say about each row. Pull requests
+are linked. "Landed" means the change is on `master` at `ea29835`.
+
+| # | Tracker evidence |
+|---|---|
+| 1 | Nothing relevant. |
+| 2 | Backs it. Pull requests [44](https://github.com/clienthax/Ps3GhidraScripts/pull/44), [45](https://github.com/clienthax/Ps3GhidraScripts/pull/45), [49](https://github.com/clienthax/Ps3GhidraScripts/pull/49), [50](https://github.com/clienthax/Ps3GhidraScripts/pull/50), [51](https://github.com/clienthax/Ps3GhidraScripts/pull/51), [57](https://github.com/clienthax/Ps3GhidraScripts/pull/57) and [58](https://github.com/clienthax/Ps3GhidraScripts/pull/58) (landed) each add Ghidra versions to the build matrix, one `.zip` per version. |
+| 3 | Backs the "partly". The API has broken the scripts before: [2](https://github.com/clienthax/Ps3GhidraScripts/pull/2) (Nov 2020, not merged) changes which ELF header fields the script reads for Ghidra 9.2, [26](https://github.com/clienthax/Ps3GhidraScripts/pull/26) (Jun 2023, landed) is titled "Drop pre 10.3 builds as the API has changed", and [40](https://github.com/clienthax/Ps3GhidraScripts/pull/40) (Nov 2024, not merged) is titled "bump ghidra APIs". No pull request touches `checkCanceled`, and no open issue reports it. |
+| 4 | Verdict holds, evidence corrected. The "Headless mode" section came with [62](https://github.com/clienthax/Ps3GhidraScripts/pull/62) (landed Nov 15, 2026). Its commit message says headless runs without the extension installed used to stop at the first import stub (reproduced here at `d8893f6`), and that runs with the extension installed already worked (the baseline it compares against). The README line numbers were given as 45 to 56. The file has 54 lines. |
+| 5 | Nothing relevant. |
+| 6 | Backs it. No pull request or branch mentions `MakePpcSig`. |
+| 7 | Nothing relevant. |
+| 8 | Backs the relocations part. No pull request mentions relocations, and README line 5 is the same in every commit. |
+| 9 | Backs it (see row 6). |
+| 10 | Backs it (see row 6). |
+| 11 | Backs it. [48](https://github.com/clienthax/Ps3GhidraScripts/pull/48) (landed) changes only comment typos in `data/syscall.txt` and `DefinePS3Syscalls.java`, and 62 only changes where `syscall.txt` is found. `d8893f6` numbered every `sc` it reached the same way. |
+| 12 | Backs it. The commit message of 62 reports its own test printing the same 76 unknown NIDs with and without the change. [53](https://github.com/clienthax/Ps3GhidraScripts/pull/53) (Oct 2025, not merged) would rewrite 1,663 names in `nids.txt` as demangled C++ names. It is not part of the published file. |
+| 13 | Nothing that changes it. The count of 9,091 is for the published `nids.txt`. If 53 were merged, its 1,663 demangled names would no longer hash to their NIDs as written. |
+| 14 | Backs it. [56](https://github.com/clienthax/Ps3GhidraScripts/pull/56) (landed Apr 9, 2026) prints "Could not create data at" where a failed `createData` used to stop the script, and 62 shows unknown NIDs being printed. |
+| 15 | Nothing relevant. No pull request changes an entry size. |
+| 16 | Verdict holds. Before 56 a failed `createData` stopped the whole run, so "the whole run failed" could have been true for some file. `d8893f6`, from before 56, ran to the end on all three real binaries. The synthetic image stops both versions at the same call (`applyDataForce` from `handleExec`, line 71), which 56 did not change. |
+| 17 | Still unproven. No open issues, closed issues not readable, and no pull request mentions `EBOOT` or `SELF`. |
+| 18 | Nothing relevant. |
+| A to C | Nothing relevant. These are about CellScope. |

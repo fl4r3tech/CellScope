@@ -57,6 +57,14 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **Syscall sites in Ghidra get a comment** at the `sc` saying which call it
   makes. A function that only wraps one syscall is named after it.
 
+### Known limitations
+
+- **PSL1GHT programs still get the wrong `r2`.** CellScope v0.6.x reads PSL1GHT's
+  64 bit function descriptors as 32 bit ones, so on the PSL1GHT test program it
+  sets `r2` to 0x103F4, which is not a TOC. Ps3GhidraScripts sets the same value.
+  The syscall and NID results above do not depend on it. It is not fixed in this
+  release ([docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), section 7).
+
 ## v0.6.1 (2026-12-12): correct syscall names
 
 ### Fixed
