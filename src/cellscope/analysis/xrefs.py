@@ -396,6 +396,9 @@ class Function:
     has_prologue: bool = False
     is_thunk: bool = False
     syscall: Optional[int] = None
+    # every `sc` in the body -> the syscall number in r11 there, or None when
+    # r11 is not a known constant at that point
+    syscall_sites: Dict[int, Optional[int]] = dataclasses.field(default_factory=dict)
     source: str = ""
     switches: List[SwitchTable] = dataclasses.field(default_factory=list)
     # call-site address -> target, for calls made through a function pointer
@@ -826,8 +829,14 @@ class CodeAnalyzer:
                         branch_targets.add(ins.target)
                         max_internal = max(max_internal, ins.target)
                 elif ins.category == ppc.CAT_SYSCALL:
+                    # The number is whatever r11 holds here, however it got
+                    # there: real code sets it several instructions earlier,
+                    # with argument setup and branches in between.
                     num = regs.get(11)
                     if num is not None:
+                        num &= 0xFFFFFFFF
+                    fn.syscall_sites[ins.addr] = num
+                    if num is not None and fn.syscall is None:
                         fn.syscall = num
 
                 # Terminators: stop once we're past every internal branch target.

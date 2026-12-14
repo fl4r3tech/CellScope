@@ -7,14 +7,14 @@ independently tested. The stages, and what each one buys you:
     metadata    PROC_PARAM / PROC_PRX / sceModuleInfo
     opd         descriptor table + TOC base
     libraries   imports/exports, NID-resolved
-    syscalls    structural syscall stub discovery
     code        function discovery + TOC-aware xrefs
+    syscalls    every sc in the analyzed code, numbered from r11
     callsites   argument recovery at every call
     extensions  game/engine-specific analyses (see cellscope.extensions)
 
 Each stage records how it reached its conclusion, so ``ProgramMap.report()``
-tells you what was found *and how confident it is*. Silent guessing is what made
-the old toolkit hard to trust; here every derived value carries its evidence.
+tells you what was found *and how confident it is*: every derived value carries
+its evidence.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from .ps3.nidharvest import HarvestResult, apply_to_tables, harvest_corpus, harv
 from .ps3.opd import OpdTable, find_opd_table, resolve_toc_base
 from .ps3.prototypes import PrototypeDatabase, attach as _attach_prototypes
 from .ps3.relocs import RelocationResult, needs_relocation, relocate_file
-from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscall_stubs
+from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscalls
 
 
 @dataclasses.dataclass
@@ -114,8 +114,6 @@ class ProgramMap:
         if self.libraries:
             for addr, sym in self.libraries.by_address().items():
                 out[addr] = sym.label
-        for stub in self.syscalls:
-            out.setdefault(stub.addr, stub.display_name)
         out.update(_ext_suggested_names(self.extensions))
         if self.analyzer:
             for addr, fn in self.analyzer.functions.items():
@@ -207,8 +205,7 @@ class ProgramMap:
             typed = sum(1 for s in funcs if s.prototype)
             lines.append(f"prototypes      : {typed} of {len(funcs)} library functions typed")
         if self.syscalls:
-            named = sum(1 for s in self.syscalls if s.name)
-            lines.append(f"syscall stubs   : {len(self.syscalls)} ({named} named)")
+            lines.append(f"syscalls        : {_syscall_summary(self.syscalls)}")
         if self.embedded_spu:
             total = sum(sz for _, sz in self.embedded_spu)
             lines.append(
@@ -385,10 +382,6 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             funcs = sum(1 for s in pmap.libraries.symbols if s.kind == "func")
             st.detail = f"{typed} of {funcs} library functions typed from {len(proto_db)} prototypes"
 
-    with stage("syscalls") as st:
-        pmap.syscalls = find_syscall_stubs(space, SyscallTable.load_default())
-        st.detail = f"{len(pmap.syscalls)} stubs"
-
     if kind != KIND_SPU:
         with stage("spu-scan") as st:
             pmap.embedded_spu = find_embedded_spu_elfs(elf.data)
@@ -438,10 +431,14 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
         if symbol_table is not None and len(symbol_table):
             named = apply_to_analyzer(symbol_table, analyzer, opd)
             detail += f", {named} named from symbols"
-        annotate_functions(pmap.syscalls, analyzer)
         pmap.analyzer = analyzer
         warnings.extend(analyzer.warnings)
         st.detail = detail
+
+    with stage("syscalls") as st:
+        pmap.syscalls = find_syscalls(analyzer, SyscallTable.load_default())
+        wrappers = annotate_functions(pmap.syscalls, analyzer)
+        st.detail = _syscall_summary(pmap.syscalls) + f", {wrappers} wrappers named"
 
     with stage("callsites") as st:
         scanner = CallSiteScanner(space, analyzer, toc_base=toc_base, opd=opd)
@@ -468,3 +465,14 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
                 st.detail = "no result"
 
     return pmap
+
+
+def _syscall_summary(sites: List[SyscallStub]) -> str:
+    """``453 sc sites in 120 functions, 440 numbered (300 named), 13 unknown``."""
+    funcs = {s.function for s in sites}
+    numbered = sum(1 for s in sites if s.number is not None)
+    named = sum(1 for s in sites if s.name)
+    return (
+        f"{len(sites)} sc sites in {len(funcs)} functions, {numbered} numbered "
+        f"({named} named), {len(sites) - numbered} unknown"
+    )

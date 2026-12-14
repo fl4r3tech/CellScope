@@ -2,7 +2,7 @@
 
 The table is checked against RPCS3's by the tool (which needs a copy of
 lv2.cpp, not shipped). These tests check the tool on a small stand-in and pin
-the entries that were wrong before v1.0, so they cannot drift back.
+the entries that were wrong before v0.6.1, so they cannot drift back.
 """
 
 import importlib.util
@@ -21,7 +21,7 @@ def _tool():
     return mod
 
 
-def test_the_entries_wrong_before_v1_0_stay_right():
+def test_the_entries_wrong_before_v0_6_1_stay_right():
     # psdevwiki and RPCS3 agree on each of these.
     assert SEED_SYSCALLS[90] == "sys_semaphore_create"  # was sys_timer_usleep
     assert SEED_SYSCALLS[141] == "sys_timer_usleep"  # was sys_timer_sleep
@@ -33,6 +33,21 @@ def test_the_entries_wrong_before_v1_0_stay_right():
     assert SEED_SYSCALLS[834] == "sys_fs_chmod" and SEED_SYSCALLS[817] == "sys_fs_fcntl"
     assert 0 not in SEED_SYSCALLS and 22 not in SEED_SYSCALLS  # not confirmed: left out
     assert set(RPCS3_SPELLINGS) <= set(SEED_SYSCALLS)
+
+
+def test_numbers_psl1ght_programs_use_are_named():
+    # Added in v0.6.2; psdevwiki and RPCS3 agree on each. Seen in the PSL1GHT
+    # test programs: __librt_read_r (402), socket (713), __librt_fsync_r (820).
+    assert SEED_SYSCALLS[402] == "sys_tty_read"
+    assert SEED_SYSCALLS[713] == "sys_net_bnet_socket"
+    assert SEED_SYSCALLS[700] == "sys_net_bnet_accept"
+    assert SEED_SYSCALLS[820] == "sys_fs_fsync"
+    assert SEED_SYSCALLS[331] == "sys_mmapper_free_address"
+    # ... and the retail game (mutexes, event queues, SPU thread groups)
+    assert SEED_SYSCALLS[104] == "sys_mutex_unlock"
+    assert SEED_SYSCALLS[130] == "sys_event_queue_receive"
+    assert SEED_SYSCALLS[190] == "sys_spu_thread_write_spu_mb"
+    assert len(SEED_SYSCALLS) == 112
 
 
 def test_an_unknown_number_is_named_by_number():

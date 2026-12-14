@@ -151,7 +151,12 @@ def program_to_dict(pm: ProgramMap, include_strings: bool = False) -> Dict:
 
     if pm.syscalls:
         doc["syscalls"] = [
-            {"addr": f"0x{s.addr:08X}", "number": s.number, "name": s.display_name}
+            {
+                "addr": f"0x{s.addr:08X}",
+                "number": s.number,
+                "name": s.display_name,
+                "function": f"0x{s.function:08X}" if s.function is not None else None,
+            }
             for s in pm.syscalls
         ]
 

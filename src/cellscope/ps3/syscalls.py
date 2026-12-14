@@ -1,46 +1,61 @@
 """PS3 syscall identification.
 
-The old toolkit resolved syscalls from a library table. This module does that
-*and* finds them structurally, because the structural method cannot go stale.
+A PPU program enters the kernel with the ``sc`` instruction (0x44000002), after
+loading the syscall number into ``r11``. In real code the load is rarely right
+before the ``sc``: compilers set ``r11`` several instructions earlier, with the
+argument setup in between, and the ``sc`` is often followed by error handling
+or a branch rather than ``blr``. Measured on a retail game and on PSL1GHT and
+Rust builds, none of the ``sc`` sites had the textbook ``li r11, N`` / ``sc`` /
+``blr`` shape.
 
-A PS3 PPU syscall stub is three instructions::
+So syscalls are found during code analysis: every ``sc`` inside an analyzed
+function is a site, and its number is the value the analyzer's register
+tracking holds in ``r11`` at that instruction. When ``r11`` is not a known
+constant there (it was set on another path into a merge point, or loaded from
+memory), the site is still reported, with no number, rather than guessed.
 
-    li  r11, <number>     # 0x39 0x60 nn nn
-    sc                    # 0x44 0x00 0x00 0x02
-    blr                   # 0x4E 0x80 0x00 0x20
-
-That is a 12-byte pattern with a 16-bit hole in it. Scanning executable memory
-for it enumerates every syscall the module can make, with its number, in one
-pass: no table, no NID database, no version dependency. The name table is then
-only used to put a label on a number you already recovered.
+The name table is then only used to put a label on a number already recovered.
 """
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import json
 import os
 from typing import Dict, Iterable, List, Optional
 
-from ..elf.elffile import AddressSpace
 
 SC_INSN = 0x44000002
 BLR_INSN = 0x4E800020
-LI_R11_MASK = 0xFFFF0000
-LI_R11_OP = 0x39600000  # li r11, imm
+EXTSW_MASKED = 0x7C0007B4  # extsw rA, rS: opcode 31, extended opcode 986
 
-# A small seed table of the syscalls that matter most for homebrew/plugin work.
-# Extend by dropping a JSON file of {"number": "name"} into the data dir or by
-# pointing CELLSCOPE_SYSCALL_PATH at one. The shipped table is deliberately small
-# rather than pretending to be authoritative.
+# RPCS3's syscall table (rpcs3/Emu/Cell/lv2/lv2.cpp) has 1024 entries, so a
+# value in r11 outside 0..1023 is not a syscall number.
+MAX_SYSCALL = 1023
+
+# A function is named after its syscall only when it is a small wrapper: a
+# leaf (it calls nothing) of at most this many instructions with exactly one
+# resolved ``sc``. Larger functions that make a syscall keep their own name.
+WRAPPER_MAX_INSNS = 24
+
+# A small table of the syscalls that matter most for homebrew/plugin work, not
+# a complete one: only numbers both references below agree on are listed, and
+# any other number is shown as syscall_<N>. Extend it by dropping a JSON file of
+# {"number": "name"} into the data dir or by pointing CELLSCOPE_SYSCALL_PATH at
+# one.
 #
 # Every entry is checked against two independent references: the names are
 # psdevwiki's (https://www.psdevwiki.com/ps3/LV2_Functions_and_Syscalls), and
 # each number is one RPCS3's syscall table (rpcs3/Emu/Cell/lv2/lv2.cpp) gives
 # the same call. A number the two disagree on is left out rather than guessed.
 # tools/check_syscalls.py repeats the RPCS3 check against any copy of lv2.cpp.
-# Last checked Dec 12, 2026 (RPCS3 33afa21). Tables before v1.0 had 13 numbers
-# wrong (90 was named sys_timer_usleep, which is 141; 90 is sys_semaphore_create).
+# Last checked Dec 14, 2026 (RPCS3 33afa21), when the 55 numbers the test
+# programs (a retail game, PSL1GHT and Rust builds) make that were missing here
+# were added. 880 to 884 (DECI3, debug units) are not implemented by RPCS3 but
+# named the same in both. Tables before v0.6.1 had 13
+# numbers wrong (90 was named sys_timer_usleep, which is 141; 90 is
+# sys_semaphore_create).
 SEED_SYSCALLS: Dict[int, str] = {
     1: "sys_process_getpid",
     2: "sys_process_wait_for_child",
@@ -53,23 +68,61 @@ SEED_SYSCALLS: Dict[int, str] = {
     44: "sys_ppu_thread_join",
     46: "sys_ppu_thread_get_join_state",
     47: "sys_ppu_thread_set_priority",
+    48: "sys_ppu_thread_get_priority",
     49: "sys_ppu_thread_get_stack_information",
     52: "sys_ppu_thread_create",
     56: "sys_ppu_thread_rename",
     90: "sys_semaphore_create",
+    91: "sys_semaphore_destroy",
+    92: "sys_semaphore_wait",
+    93: "sys_semaphore_trywait",
+    94: "sys_semaphore_post",
+    100: "sys_mutex_create",
+    101: "sys_mutex_destroy",
+    102: "sys_mutex_lock",
+    103: "sys_mutex_trylock",
+    104: "sys_mutex_unlock",
+    114: "sys_semaphore_get_value",
+    128: "sys_event_queue_create",
+    129: "sys_event_queue_destroy",
+    130: "sys_event_queue_receive",
+    133: "sys_event_queue_drain",
+    134: "sys_event_port_create",
+    135: "sys_event_port_destroy",
+    136: "sys_event_port_connect_local",
+    137: "sys_event_port_disconnect",
+    138: "sys_event_port_send",
     141: "sys_timer_usleep",
     142: "sys_timer_sleep",
+    144: "sys_time_get_timezone",
     145: "sys_time_get_current_time",
+    146: "sys_time_set_current_time",
     147: "sys_time_get_timebase_frequency",
+    169: "sys_spu_initialize",
+    170: "sys_spu_thread_group_create",
+    171: "sys_spu_thread_group_destroy",
+    172: "sys_spu_thread_initialize",
+    173: "sys_spu_thread_group_start",
+    177: "sys_spu_thread_group_terminate",
+    178: "sys_spu_thread_group_join",
+    181: "sys_spu_thread_write_ls",
     182: "sys_spu_thread_read_ls",
+    184: "sys_spu_thread_write_snr",
+    187: "sys_spu_thread_set_spu_cfg",
+    190: "sys_spu_thread_write_spu_mb",
+    191: "sys_spu_thread_connect_event",
+    192: "sys_spu_thread_disconnect_event",
     193: "sys_spu_thread_bind_queue",
     330: "sys_mmapper_allocate_address",
+    331: "sys_mmapper_free_address",
     332: "sys_mmapper_allocate_shared_memory",
     337: "sys_mmapper_search_and_map",
     341: "_sys_memory_container_create",
     348: "sys_memory_allocate",
     349: "sys_memory_free",
+    351: "sys_memory_get_page_attribute",
     352: "sys_memory_get_user_memory_size",
+    402: "sys_tty_read",
     403: "sys_tty_write",
     480: "sys_prx_load_module",
     481: "sys_prx_start_module",
@@ -80,6 +133,15 @@ SEED_SYSCALLS: Dict[int, str] = {
     494: "sys_prx_get_module_list",
     495: "sys_prx_get_module_info",
     496: "sys_prx_get_module_id_by_name",
+    700: "sys_net_bnet_accept",
+    701: "sys_net_bnet_bind",
+    702: "sys_net_bnet_connect",
+    706: "sys_net_bnet_listen",
+    707: "sys_net_bnet_recvfrom",
+    710: "sys_net_bnet_sendto",
+    712: "sys_net_bnet_shutdown",
+    713: "sys_net_bnet_socket",
+    714: "sys_net_bnet_close",
     801: "sys_fs_open",
     802: "sys_fs_read",
     803: "sys_fs_write",
@@ -89,16 +151,24 @@ SEED_SYSCALLS: Dict[int, str] = {
     807: "sys_fs_closedir",
     808: "sys_fs_stat",
     809: "sys_fs_fstat",
+    810: "sys_fs_link",
     811: "sys_fs_mkdir",
     812: "sys_fs_rename",
     813: "sys_fs_rmdir",
     814: "sys_fs_unlink",
+    815: "sys_fs_utime",
     817: "sys_fs_fcntl",
     818: "sys_fs_lseek",
+    820: "sys_fs_fsync",
     831: "sys_fs_truncate",
+    832: "sys_fs_ftruncate",
     834: "sys_fs_chmod",
     871: "sys_ss_access_control_engine",
     872: "sys_ss_get_open_psid",
+    880: "sys_deci3_open",
+    881: "sys_deci3_create_event_path",
+    883: "sys_deci3_send",
+    884: "sys_deci3_receive",
 }
 
 # Where RPCS3's name for the same call differs only in spelling: RPCS3 names
@@ -122,13 +192,20 @@ RPCS3_SPELLINGS: Dict[int, str] = {
 
 @dataclasses.dataclass
 class SyscallStub:
-    addr: int  # address of the `li r11` instruction
-    number: int
+    """One ``sc`` instruction in the analyzed code."""
+
+    addr: int  # address of the ``sc`` instruction
+    number: Optional[int]  # r11 at the ``sc``, or None when it is not a known constant
     name: str = ""
+    function: Optional[int] = None  # start of the function holding the ``sc``
 
     @property
     def display_name(self) -> str:
-        return self.name or f"syscall_{self.number}"
+        if self.name:
+            return self.name
+        if self.number is None:
+            return "syscall_unknown"
+        return f"syscall_{self.number}"
 
 
 class SyscallTable:
@@ -162,46 +239,209 @@ class SyscallTable:
         return len(self._map)
 
 
-def find_syscall_stubs(
-    space: AddressSpace, table: Optional[SyscallTable] = None
-) -> List[SyscallStub]:
-    """Scan executable memory for ``li r11, N; sc; blr`` stubs."""
+# How far back from an ``sc`` outside every analyzed function to look for the
+# ``li r11, N`` that sets its number (measured: up to 12 instructions earlier).
+OUTSIDE_LOOKBACK = 16
+
+_LI_R11_MASK = 0xFFFF0000
+_LI_R11 = 0x39600000  # addi r11, r0, N (li r11, N)
+
+
+def _number_before(space, sc_addr: int) -> Optional[int]:
+    """``N`` from an ``li r11, N`` in the straight-line code before *sc_addr*.
+
+    Used only for an ``sc`` that no analyzed function holds, where there is no
+    register tracking. The walk back stops (with no answer) at anything that
+    ends straight-line code (a branch or a return) and at any other write of
+    ``r11``, so a value set on another path is never taken.
+    """
+    from ..analysis import ppc
+
+    for k in range(1, OUTSIDE_LOOKBACK + 1):
+        word = space.try_u32(sc_addr - 4 * k)
+        if word is None:
+            return None
+        if (word & _LI_R11_MASK) == _LI_R11:
+            num = word & 0xFFFF
+            return num if num <= MAX_SYSCALL else None
+        ins = ppc.decode(word, sc_addr - 4 * k)
+        if ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND, ppc.CAT_BRANCH_REG,
+                            ppc.CAT_SYSCALL) or ins.is_return:
+            return None
+        if _writes_r11(ins):
+            return None
+    return None
+
+
+def _writes_r11(ins) -> bool:
+    """Whether a decoded instruction can change ``r11``."""
+    from ..analysis import ppc
+
+    writes_rt = ins.category in (
+        ppc.CAT_IMM, ppc.CAT_LOAD, ppc.CAT_LOAD_INDEXED, ppc.CAT_ROTATE, ppc.CAT_OTHER
+    ) or (ins.category == ppc.CAT_SPR and ins.mnemonic.startswith("mf"))
+    if writes_rt and ins.rt == 11:
+        return True
+    # lwzu, stdu and the like move their base register too.
+    return ins.mnemonic in ppc.UPDATE_FORMS and ins.ra == 11
+
+
+def _number_on_every_path(space, lo: int, hi: int, sc_addr: int) -> Optional[int]:
+    """``N`` when every path inside ``[lo, hi)`` into *sc_addr* loads ``li r11, N``.
+
+    The code walk clears ``r11`` where paths merge, so an ``sc`` after a merge
+    point gets no number from it. This walks backwards instead, over every way
+    into each instruction (the one before it, when that falls through, and
+    every branch in the function that targets it). A path that reaches the
+    function's start, a call, another ``sc`` or any other write of ``r11``
+    before an ``li r11`` gives no answer, and so do two different numbers.
+    """
+    from ..analysis import ppc
+
+    if hi - lo > 0x20000:
+        return None
+    insns = {}
+    preds: Dict[int, List[int]] = {}
+    for x in range(lo, hi, 4):
+        word = space.try_u32(x)
+        if word is None:
+            return None
+        ins = insns[x] = ppc.decode(word, x)
+        if (ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and not ins.link
+                and ins.target is not None and lo <= ins.target < hi):
+            preds.setdefault(ins.target, []).append(x)
+
+    def falls_through(ins) -> bool:
+        if ins.category == ppc.CAT_BRANCH and not ins.link:
+            return False
+        if ins.category == ppc.CAT_BRANCH_REG and not ins.link and ins.branches_always:
+            return False
+        return True
+
+    found = set()
+    seen = set()
+    stack = []
+
+    def ways_in(x: int) -> bool:
+        if x == lo:
+            return False  # the function's own start: the caller set r11
+        if x - 4 >= lo and falls_through(insns[x - 4]):
+            stack.append(x - 4)
+        stack.extend(preds.get(x, ()))
+        return True
+
+    if not ways_in(sc_addr):
+        return None
+    while stack:
+        x = stack.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        word = space.u32(x)
+        ins = insns[x]
+        if (word & _LI_R11_MASK) == _LI_R11:
+            found.add(word & 0xFFFF)
+            if len(found) > 1:
+                return None
+            continue
+        if (_writes_r11(ins) or ins.category == ppc.CAT_SYSCALL
+                or (ins.link and ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_REG))):
+            return None
+        if not ways_in(x):
+            return None
+    if len(found) != 1:
+        return None
+    num = found.pop()
+    return num if num <= MAX_SYSCALL else None
+
+
+def _is_trampoline(space, sc_addr: int) -> bool:
+    """A shared syscall entry whose callers load ``r11``: right after a return,
+    ``sc``, a sign extend of the result (``extsw``), then a return or a branch
+    (``sc; extsw r0,r3; b <shared tail>`` in a retail game)."""
+    after = space.try_u32(sc_addr + 4)
+    then = space.try_u32(sc_addr + 8)
+    return (space.try_u32(sc_addr - 4) == BLR_INSN
+            and after is not None and (after & 0xFC0007FE) == EXTSW_MASKED
+            and then is not None and (then == BLR_INSN or (then & 0xFC000003) == 0x48000000))
+
+
+def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[SyscallStub]:
+    """Every ``sc`` in the code, with the number in ``r11`` there.
+
+    Sites inside analyzed functions take ``r11`` from the analyzer's register
+    tracking, or, where paths merge before the ``sc``, from
+    :func:`_number_on_every_path`. An ``sc`` that no analyzed function holds is
+    reported (with no function) only when an ``li r11, N`` sits in the
+    straight-line code just before it, or when it is a shared ``sc`` /
+    ``extsw`` / ``blr`` entry right after a return (reported with no number);
+    otherwise it may be data that happens to equal ``sc``.
+    """
     # `is not None`: SyscallTable defines __len__, so an empty one is falsy.
     table = table if table is not None else SyscallTable.load_default()
     out: List[SyscallStub] = []
+    seen = set()
+    for start in sorted(analyzer.functions):
+        fn = analyzer.functions[start]
+        for addr, number in sorted(fn.syscall_sites.items()):
+            if addr in seen:
+                continue
+            seen.add(addr)
+            if number is not None and not 0 <= number <= MAX_SYSCALL:
+                number = None
+            if number is None and fn.end > fn.start:
+                number = _number_on_every_path(analyzer.space, fn.start, fn.end, addr)
+            name = table.name_for(number) if number is not None else ""
+            out.append(SyscallStub(addr, number, name, start))
+
+    space = analyzer.space
+    bodies = sorted((f.start, f.end) for f in analyzer.functions.values() if f.end > f.start)
+    starts = [b[0] for b in bodies]
     sc_bytes = SC_INSN.to_bytes(4, "big")
     for region in space.executable_regions:
         data = space.try_read(region.vaddr, region.filesz)
         if not data:
             continue
-        pos = 0
-        while True:
-            hit = data.find(sc_bytes, pos)
-            if hit < 0:
-                break
-            pos = hit + 4
-            if hit % 4 or hit < 4 or hit + 8 > len(data):
+        pos = data.find(sc_bytes)
+        while pos >= 0:
+            addr = region.vaddr + pos
+            pos = data.find(sc_bytes, pos + 4)
+            if (addr % 4) or addr in seen:
                 continue
-            li = int.from_bytes(data[hit - 4 : hit], "big")
-            after = int.from_bytes(data[hit + 4 : hit + 8], "big")
-            if (li & LI_R11_MASK) != LI_R11_OP:
+            i = bisect.bisect_right(starts, addr) - 1
+            if i >= 0 and bodies[i][0] <= addr < bodies[i][1]:
+                continue  # inside a function: its walk decides
+            number = _number_before(space, addr)
+            if number is None and not _is_trampoline(space, addr):
                 continue
-            if after != BLR_INSN:
-                continue
-            number = li & 0xFFFF
-            addr = region.vaddr + hit - 4
-            out.append(SyscallStub(addr, number, table.name_for(number)))
+            seen.add(addr)
+            name = table.name_for(number) if number is not None else ""
+            out.append(SyscallStub(addr, number, name, None))
     out.sort(key=lambda s: s.addr)
     return out
 
 
 def annotate_functions(stubs: Iterable[SyscallStub], analyzer) -> int:
-    """Name any analyzed function whose body is a syscall stub. Returns count."""
-    n = 0
+    """Name each unnamed syscall wrapper after its syscall. Returns the count.
+
+    A wrapper is a leaf function of at most :data:`WRAPPER_MAX_INSNS`
+    instructions whose only ``sc`` has a known number. A function that does
+    more than that keeps its own (or no) name: the syscall is noted at the
+    ``sc`` instead.
+    """
+    by_fn: Dict[int, List[SyscallStub]] = {}
     for stub in stubs:
-        fn = analyzer.functions.get(stub.addr) or analyzer.function_containing(stub.addr)
-        if fn is not None and not fn.name:
-            fn.name = stub.display_name
-            fn.syscall = stub.number
-            n += 1
+        if stub.function is not None:
+            by_fn.setdefault(stub.function, []).append(stub)
+    n = 0
+    for start, sites in by_fn.items():
+        fn = analyzer.functions.get(start)
+        if fn is None or fn.name or len(sites) != 1:
+            continue
+        site = sites[0]
+        if site.number is None or fn.calls or fn.insn_count > WRAPPER_MAX_INSNS:
+            continue
+        fn.name = site.display_name
+        fn.syscall = site.number
+        n += 1
     return n
