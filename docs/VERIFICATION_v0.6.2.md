@@ -1,0 +1,178 @@
+# Verifying v0.6.2 end to end, beside Ps3GhidraScripts
+
+This is what was run to check the issue #3 fixes, the numbers it gave, and every
+place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
+The statements about Ps3GhidraScripts themselves are checked in
+[PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
+
+All of it was run on Dec 14, 2026, on Linux, by the maintainer's setup. None of
+it has been repeated on another machine yet.
+
+## 1. What was run
+
+| | |
+|---|---|
+| CellScope | this branch, version 0.6.2, against v0.6.1 (`ae0b2b3`) for the before numbers |
+| Ps3GhidraScripts | commit `ea29835ae0d1412d8a7795dc49142ed51acb72cd`, unmodified |
+| Ghidra for CellScope | 12.2 (`ghidra_12.2_PUBLIC_20261016.zip`, sha256 `2c2cd776...a7be67`), Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 |
+| Ghidra for Ps3GhidraScripts | 11.4.2 (`ghidra_11.4.2_PUBLIC_20250826.zip`, sha256 `795a0207...e037a6`), OpenJDK 21. Its `DefinePS3Syscalls.java` does not compile on 12.2 (claims file, row 3). 11.4.2 is in its CI matrix. |
+| Ghidra change | `<register name="r2"/>` added to the `<unaffected>` list of `ppc_64_32.cspec` in both Ghidras, as both projects' READMEs ask |
+
+Ps3GhidraScripts was run the way its README's "Headless mode" section says
+(`tools/verification/run_ps3ghidrascripts.sh`), then
+`tools/verification/DumpPs3State.java` wrote out what each program held, read
+only. `tools/verification/compare.py` and `compare_imports.py` line the two up.
+`allpaths.py` is the independent check used where the two disagree on a syscall.
+
+**Test binaries.** The same file went to both tools each time.
+
+| Name here | What it is | Why |
+|---|---|---|
+| retail game | the main executable of a commercial PS3 game, decrypted from the maintainer's own disc copy. Not named and not shipped: CellScope keeps game files out of the repository. | the case that matters |
+| PSL1GHT sample | `sys/threadtest` from PSL1GHT, built for CellScope's test corpus (sha256 `c4914474...f97796`) | open source homebrew, with symbols to check answers against |
+| SDK-built PRX | a PRX the maintainer built with Sony's SDK for a private project, with symbols. Not shipped. | exports, variables, relocations |
+| synthetic export file | `tests/synthetic_varexport.py`: CellScope's synthetic executable plus an export entry with only variables | no real binary at hand has one |
+
+## 2. CellScope's own tests
+
+```
+python3 -m pytest -q
+229 passed in 19.35s
+
+python3 run_tests.py   (pytest blocked, the built-in runner)
+229 passed, 0 failed, 0 skipped
+```
+
+v0.6.1 had 206. The new tests were also run against v0.6.1. Of the 12 syscall
+discovery tests, 11 fail there. The one that passes checks that a stray `sc` word
+is not reported, which v0.6.1 also got right. Of the 9 table tests, 6 fail. The 3
+that pass pin behavior that was already right. The new harvest test fails. Each
+of the 8 pieces of the new syscall code was broken in turn, and a test caught
+every one.
+
+Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
+`53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`.
+
+## 3. Syscalls
+
+| | retail game | PSL1GHT sample | SDK-built PRX |
+|---|---|---|---|
+| `sc` instructions in the code | 453 | 53 | 7 |
+| CellScope v0.6.1: sites found | 0 | 0 | 0 |
+| CellScope v0.6.2: sites found, numbered | 453, 451 | 53, 53 | 7, 7 |
+| Ps3GhidraScripts: sites seen, numbered | 453, 451 | 53, 53 | 1, 1 |
+| same number in both | 451 | 53 | 1 |
+| different number | 0 | 0 | 0 |
+| numbered by one tool only | 0 | 0 | 6 (CellScope) |
+| numbered by neither | 2 | 0 | 0 |
+| distinct numbers seen, same name in both | 70 of 70 | 40 of 41 | 1 of 1 |
+
+**Where they disagree, and who is right:**
+
+* **Retail game, 2 sites numbered by neither.** Both are a shared syscall entry,
+  `sc` then a sign extend then a branch, right after another function's return.
+  Its callers load `r11`, so the entry has no number of its own. Ps3GhidraScripts
+  prints and bookmarks them ("Couldn't resolve value of r11"). CellScope lists
+  them as `syscall_unknown`. Both right.
+* **Retail game, 10 sites (before the last fix).** A first version of the v0.6.2
+  fix gave no number to 10 sites Ps3GhidraScripts numbered: CellScope's code walk
+  forgets `r11` where two paths meet. `allpaths.py` walked every path into each
+  of the 10 and found the same `li r11` value on all of them, the value
+  Ps3GhidraScripts gave, whether or not `sc` is assumed to keep `r11`.
+  Ps3GhidraScripts was right. CellScope now runs the same all paths check for a
+  site its walk cannot number (test:
+  `test_paths_that_merge_with_the_same_r11_keep_the_number`), and the 10 agree.
+* **PSL1GHT sample, number 146.** Ps3GhidraScripts' `data/syscall.txt` names it
+  `sys_time_get_system_time`. psdevwiki and RPCS3's `lv2.cpp` both name 146
+  `sys_time_set_current_time`, and the function making the call is PSL1GHT's
+  `__librt_settod_r`, which sets the time. CellScope is right.
+* **SDK-built PRX, 6 sites only CellScope saw.** They are in three functions that
+  Ghidra had not disassembled in the Ps3GhidraScripts run: Ghidra's loader made
+  each a one address function, and Ps3GhidraScripts does not apply the PRX's
+  relocations (its README says so). `DefinePS3Syscalls` only looks inside function
+  bodies, so it never met these `sc`s. CellScope numbers all 6 as 351,
+  `sys_memory_get_page_attribute`, and `allpaths.py` finds 351 on every path into
+  each. CellScope is right.
+
+Every syscall name either tool gives that the other does not was checked: on the
+numbers both name, the names are equal except 146 above.
+
+## 4. Imports and NID names
+
+| | retail game | PSL1GHT sample | SDK-built PRX |
+|---|---|---|---|
+| import and export entries | 203 | 166 | 11 |
+| CellScope v0.6.1 names | 57 | 166 | 10 |
+| CellScope v0.6.1 names that are wrong (do not hash to the NID) | 0 | 100 | 2 |
+| CellScope v0.6.2 names | 57 | 66 | 11 |
+| CellScope v0.6.2 names that are wrong | 0 | 0 | 0 |
+| Ps3GhidraScripts names | 203 | 166 | 11 |
+| same name in both | 57 | 66 | 11 |
+| named by Ps3GhidraScripts only | 146 | 100 | 0 |
+| named by CellScope only | 0 | 0 | 0 |
+| different names | 0 | 0 | 0 |
+
+"Wrong" means the name does not hash to the NID, or for the module's own fixed
+NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
+
+* **Every name Ps3GhidraScripts gives that CellScope does not hashes to the NID.**
+  Its 9,100 entry database names every import here, and CellScope's seed table
+  (about 155 entries) names 57 of the retail game's 203. Ps3GhidraScripts is
+  better at this, by a wide margin. The README now says so. CellScope cannot copy
+  that database: the repository has no license file, so it may not be
+  redistributed. The gap is open.
+* **PSL1GHT sample, 100 names v0.6.1 gave and v0.6.2 does not.** v0.6.1 took the
+  symbol at each import stub as the function's name. PSL1GHT calls the stub for
+  `cellPadGetData` `ioPadGetData_stub` (and `__ioPadInit` for `cellPadInit`), so
+  those were the stubs' names, not the functions'. v0.6.2 only uses a stub's
+  symbol when the name hashes to the NID.
+* **SDK-built PRX, exports.** v0.6.1 named `module_start` and `module_stop` after
+  two local labels that share their addresses, and left `module_info` unnamed.
+  v0.6.2 takes only function symbols, drops ELFv1's leading dot, and names the
+  module's fixed NIDs the way RPCS3 does. All three now match Ps3GhidraScripts.
+
+## 5. Exports with only variables
+
+| | CellScope v0.6.1 | CellScope v0.6.2 | Ps3GhidraScripts |
+|---|---|---|---|
+| SDK-built PRX (2 functions, 1 variable) | 3 of 3 | 3 of 3 | 3 of 3 |
+| synthetic export file (an entry with 0 functions, 2 variables) | 0 of 2 | 2 of 2 | not run (below) |
+
+Ps3GhidraScripts stops on the synthetic file with "Could not find OPD": it looks
+for `.opd` by section name, and the synthetic image has no section headers. Its
+source settles the question instead: `createExportEnts` reads
+`num_func + num_var + num_tlsvar` NIDs for every entry (`AnalyzePs3Binary.java`
+lines 591 and 611) and skips none for having no functions, so it handles them.
+CellScope did not before v0.6.2. None of the real binaries at hand has such an
+entry.
+
+## 6. `ghidra-import` on the retail game
+
+```
+cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --overwrite
+  functions created/named 18349
+  functions from .opd    17501
+  library functions named 203      (146 of them by library and NID only)
+  library functions typed 122
+  r2 ranges set          913
+  references injected    70058
+  switch tables recovered 204
+  syscall sites commented 453
+  auto-analysis done in 139s, saved, exit code 0, 319 s in all
+```
+
+Read back from the saved project: language `PowerPC:BE:64:64-32addr`, 18,350
+functions, all 451 numbered `sc` sites disassembled (the 2 shared entries above
+are outside every function, so Ghidra leaves them as bytes, with the comment).
+
+## 7. What this does not settle
+
+* **The PSL1GHT sample's TOC is wrong in both tools.** Both set `r2 = 0x103F4`,
+  which is the low half of the first descriptor's 64-bit code address, not a
+  TOC. CellScope v0.6.x reads PSL1GHT's 64-bit descriptors as 32-bit ones. This
+  does not touch the syscall or NID results above. It is not fixed in v0.6.2.
+* **Ps3GhidraScripts' issue tracker could not be read**, so any older report that
+  bears on a claim was not seen.
+* **Ps3GhidraScripts was run on Ghidra 11.4.2 and CellScope on 12.2.** Both READMEs
+  ask for the same language family (32 bit addresses) and the same cspec change.
+* **Nothing here was run on Windows or macOS.**

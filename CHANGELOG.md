@@ -1,5 +1,62 @@
 # Changelog
 
+## v0.6.2 (unreleased, in review): issue #3
+
+Issue #3 (clienthax, the author of Ps3GhidraScripts) showed that CellScope missed
+most syscalls, dropped exports that hold only variables, and said things about
+Ps3GhidraScripts that were not true. Everything below was checked on a retail
+game, a PSL1GHT program and a PRX built with Sony's SDK, beside Ps3GhidraScripts
+on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
+
+### Fixed
+
+- **Syscalls are found in real code.** Until now CellScope only recognized
+  `li r11,N` / `sc` / `blr` written back to back, and no syscall in any of the
+  real programs tested has that shape, so it found none. Every `sc` in the
+  analyzed code is now a syscall site, numbered from the value `r11` holds there.
+  Where two paths meet before the `sc`, the number is kept only when every path
+  loads the same one. A site whose number cannot be worked out is listed as
+  `syscall_unknown`, not dropped. On the retail game: 453 sites, 451 numbered,
+  every number the same as Ps3GhidraScripts gives.
+- **The v0.6.1 changelog said the syscall numbers CellScope read were always
+  right.** In real programs it read none, so that said nothing.
+- **Exports with only variables are kept.** An export entry with no functions
+  was dropped with all its variables. The checks also looked only at the
+  function tables. They now check every table an entry uses.
+- **Only documented library entry sizes are read.** Exports are 0x1C (and 0x28,
+  which psdevwiki gives for 64 bit), imports 0x2C, with the sources in
+  `libraries.py`. The 0x20, 0x1C and 0x30 sizes CellScope also accepted have no
+  source and appear in no program tested. An entry of any other size is now
+  listed in the warnings instead of skipped silently.
+- **Import names are only taken from a symbol when the name hashes to the NID.**
+  A stub's symbol is the stub's name, which PSL1GHT makes up
+  (`ioPadGetData_stub` for `cellPadGetData`). v0.6.1 used 100 such names as NID
+  names in one PSL1GHT program. In a PRX, the two module entry points were named
+  after local labels at the same address. Every import and export name CellScope
+  now gives on the test programs is checked against its NID.
+- **A module's own exports are named** (`module_start`, `module_stop`,
+  `module_info` and three more): their NIDs are fixed values, not hashes. The
+  names are RPCS3's.
+
+### Added
+
+- **55 more syscall names**, 112 in all: every number the test programs use
+  that was missing. Each one is named the same by psdevwiki and RPCS3.
+- **`tools/verification/`**: the scripts used for the comparison, so anyone can
+  repeat it.
+
+### Changed
+
+- **What CellScope says about Ps3GhidraScripts.** The word "replaces" is gone
+  from the README and this changelog. Every statement about it was checked
+  against its source, a run of its scripts, and its history. The wrong and
+  unproven ones are removed. The checks, one row per statement, are in
+  [docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
+- **The README states the NID coverage.** On the retail game, Ps3GhidraScripts'
+  database names all 203 imports and CellScope's names 57.
+- **Syscall sites in Ghidra get a comment** at the `sc` saying which call it
+  makes. A function that only wraps one syscall is named after it.
+
 ## v0.6.1 (2026-12-12): correct syscall names
 
 ### Fixed
@@ -153,8 +210,8 @@ in the analysis changed, and the same 125 tests pass.
 
 CellScope is a PS3 reverse-engineering toolkit for Ghidra. Its analysis is plain,
 tested Python that never imports Ghidra, and a thin adapter pushes the results
-into it. It replaces the Java `Ps3GhidraScripts` extension and, unlike it,
-handles PRX relocations.
+into it. Unlike the Java `Ps3GhidraScripts` extension, it handles PRX
+relocations.
 
 **Tested on Ghidra 12.2** with PyGhidra 3.2.0 and JPype 1.7.1, on Windows 11
 (Java 27, Python 3.14) and on Linux (Java 25 with Python 3.10, and Java 27 with

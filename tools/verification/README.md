@@ -1,0 +1,14 @@
+# Verification scripts
+
+Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
+
+* `run_ps3ghidrascripts.sh BINARY WORKDIR` runs Ps3GhidraScripts unmodified, as
+  its README's headless section says, then `DumpPs3State.java` writes
+  `WORKDIR/state.tsv` (read only). Set `GHIDRA` to a Ghidra 11.4.2 folder and
+  `PGS` to a Ps3GhidraScripts checkout.
+* `python3 compare.py SRC BINARY STATE OUT.json` compares syscall sites and
+  names, with `SRC` the CellScope `src` folder.
+* `python3 compare_imports.py SRC BINARY STATE OUT.json` compares import and
+  export names, and checks each name against its NID.
+* `python3 allpaths.py BINARY STATE ADDRESS...` checks, for each `sc`, whether
+  every path into it loads the same `r11`.
