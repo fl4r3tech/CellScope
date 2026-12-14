@@ -615,10 +615,9 @@ class ElfFile:
 def detect_encrypted(data: bytes) -> None:
     """Raise :class:`EncryptedFileError` if *data* is a signed SCE container.
 
-    The old toolkit's most common "it doesn't work" report is someone feeding it
-    a retail ``EBOOT.BIN``. That file is a fSELF: an ELF wrapped in a signed,
-    encrypted SCE container. Detecting it explicitly turns a baffling parse
-    error into one sentence that tells you what to do.
+    A retail ``EBOOT.BIN`` is a fSELF: an ELF wrapped in a signed, encrypted SCE
+    container. Detecting it explicitly turns a baffling parse error into one
+    sentence that tells you what to do.
     """
     if len(data) < 8:
         return

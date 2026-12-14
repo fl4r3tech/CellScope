@@ -6,13 +6,15 @@ results into Ghidra.
 
 ## Why I built it
 
-CellScope is a ground-up replacement for the `Ps3GhidraScripts` family. Those
-scripts are a Java Ghidra extension, so every Ghidra release needs a matching
-`.zip`, every internal API change breaks them, and when something goes wrong you
-are left with a stack trace from inside Ghidra that you cannot reproduce outside
-the GUI. They also inherit Ghidra's PPC64 weaknesses. The most painful one is
-that when the analyzer fails to infer `r2`, every TOC-relative reference silently
-disappears, and identifying functions by the strings they use stops working.
+I started CellScope after working with clienthax's `Ps3GhidraScripts`, a Java
+Ghidra extension. Its README asks for the release `.zip` that matches your Ghidra
+version, and a change in Ghidra's API can stop its scripts from running: on
+Ghidra 12.2, `DefinePS3Syscalls.java` no longer compiles, because Ghidra removed
+`TaskMonitor.checkCanceled()`. I wanted the analysis to live outside Ghidra, in
+plain Python that runs and is tested with no Ghidra at all, so that a Ghidra
+change only touches one adapter. What each statement here about
+`Ps3GhidraScripts` rests on is in
+[docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
 
 I wanted a toolkit that keeps working when Ghidra changes, so I split the problem
 in two:
@@ -76,8 +78,8 @@ Engine-specific analyses plug in as [extensions](#extensions).
 - TOC (`r2`) base resolution with a **confidence score**
 - ELF symbol tables, from `.symtab` and `.dynsym` or through `PT_DYNAMIC` when
   the section headers are gone
-- Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result
-  cannot go stale
+- Syscalls: every `sc` in the analyzed code, numbered from the value `r11` holds
+  there, and named from a table of 112 numbers that psdevwiki and RPCS3 agree on
 
 **NID extraction from the binary itself**
 
@@ -86,7 +88,10 @@ uses four sources, from most trusted to least:
 
 1. **Symbol-table join (exact).** A module that kept `.symtab` gives name to
    address, and its libent and libstub tables give NID to address. Joining on the
-   address, with descriptors resolved through `.opd`, gives you ground truth.
+   address, with descriptors resolved through `.opd`, gives you ground truth for
+   exports. For imports the symbol only names the stub the linker made (PSL1GHT
+   calls the stub for `cellPadGetData` `ioPadGetData_stub`), so an import pair is
+   used only when the name hashes to the NID.
 2. **Corpus cross-join (exact).** If module A imports NID X from `cellFs`, and
    module B exports X and still has its symbols, A's import gets named without A
    carrying any symbols at all. `cellscope nids --harvest-dir ./modules` does this
@@ -143,7 +148,7 @@ rejected.
   observed", not "nothing there"
 - Creates real Ghidra structure types through the adapter
 
-**Signatures** (the successor to `MakePpcSig.py`)
+**Signatures**
 - The decoder decides what to wildcard, rather than whether Ghidra happened to
   attach a reference. A TOC reference that Ghidra *missed* is still wildcarded,
   instead of being frozen into a signature that breaks on the next build.
@@ -437,9 +442,12 @@ docs. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to get started.
 
 Written by **FL4R3 (Sean Hill)**.
 
-CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`. A great
-deal of its format knowledge comes from the PS3 Developer Wiki and the RPCS3
-project. I'm always open to connecting with others in the PS3 and
+CellScope was started after working with clienthax's `Ps3GhidraScripts`, which
+does not replace it: on the retail game in
+[docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), its 9,100 entry NID
+database named all 203 imports, where CellScope's 155 entry seed table named 57.
+A great deal of CellScope's format knowledge comes from the PS3 Developer Wiki
+and the RPCS3 project. I'm always open to connecting with others in the PS3 and
 reverse-engineering communities, so feel free to open an issue, start a
 discussion, or send a pull request. Let's build it together!
 

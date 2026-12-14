@@ -1,4 +1,4 @@
-"""Masked PPC signature generation: the successor to ``MakePpcSig.py``.
+"""Masked PPC signature generation.
 
 What a signature is, and why the mask matters
 ---------------------------------------------
@@ -14,12 +14,12 @@ materialized address. What survives is the shape of the code, which is stable
 across patch versions, regions, and firmware. That is what lets a runtime
 scanner find the function without a hardcoded offset.
 
-Improvements over the original script
--------------------------------------
+How it decides
+--------------
 * Wildcarding is decided by an actual instruction decoder plus register
-  tracking, not by whether the disassembler happened to attach a reference. If
-  Ghidra missed a TOC reference (which is the common failure), the old script
-  kept those bytes fixed and produced a signature that broke on the next build.
+  tracking, not by whether the disassembler happened to attach a reference, so
+  a TOC reference Ghidra missed is still wildcarded rather than kept as fixed
+  bytes that change in the next build.
 * Uniqueness is proven with an anchored search that is fast enough to run over a
   whole 8 MB ``.text`` for every candidate length.
 * When a prologue is too generic to be unique, it falls back to an *offset*

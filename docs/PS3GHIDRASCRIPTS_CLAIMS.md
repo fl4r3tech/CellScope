@@ -1,0 +1,80 @@
+# What CellScope says about Ps3GhidraScripts, and the evidence
+
+CellScope was started after working with clienthax's
+[Ps3GhidraScripts](https://github.com/clienthax/Ps3GhidraScripts). Issue #3 pointed
+out that some of what CellScope said about that project was false. This file lists
+every statement CellScope v0.6.1 made about it, checks each one, and records what
+was done. **Rule: no statement about another tool ships without a row here backing
+it.**
+
+## How each statement was checked
+
+1. **Source.** Ps3GhidraScripts at commit
+   [`ea29835ae0d1412d8a7795dc49142ed51acb72cd`](https://github.com/clienthax/Ps3GhidraScripts/tree/ea29835ae0d1412d8a7795dc49142ed51acb72cd)
+   (Nov 7, 2026, the newest commit on Dec 14, 2026). Line numbers below are at that
+   commit.
+2. **Running it.** The scripts were run unmodified, the way its README's "Headless
+   mode" section says: import with `-processor PowerPC:BE:64:A2ALT-32addr -cspec
+   default -noanalysis -postScript AnalyzePs3Binary.java`, then auto analysis with
+   `-preScript Ps3DisableNoReturnDiscovery.java -postScript DefinePS3Syscalls.java`,
+   with the `r2` line its README asks for added to `ppc_64_32.cspec`. A separate
+   read only script then wrote out what the program held (symbols, functions, every
+   `sc` and its references, `r2` per memory block). The test binaries and the
+   results are in [VERIFICATION_v0.6.2.md](VERIFICATION_v0.6.2.md).
+   * On Ghidra 12.2 `DefinePS3Syscalls.java` does not compile (see row 3), so the
+     scripts were run on **Ghidra 11.4.2**, a version in the project's own CI
+     matrix, with Java 21. Ghidra 11.4.2's `TaskMonitor` still has
+     `checkCanceled()`, and Ghidra 12.2's does not (checked in both `Utility.jar`
+     files).
+3. **History and issues.** All 97 commits on every branch were checked for older
+   versions of each claim. The issue tracker could not be read from here: GitHub's
+   issue pages refuse automated readers and its API needs access this session does
+   not have, and the ecosyste.ms issue mirror returned an error. Any statement that
+   could only rest on issue reports was therefore treated as unproven.
+
+Verdicts: **confirmed**, **wrong**, **unproven** (no evidence either way, so it was
+removed), **true for an older version only**. No statement turned out to be true
+only for an older version: the parts of the project they concern (README, data
+files, syscall and NID scripts) work the same way in every commit checked.
+
+## Statements about Ps3GhidraScripts
+
+| # | Where (v0.6.1) | Statement | Verdict | Evidence | Done |
+|---|---|---|---|---|---|
+| 1 | README.md:9 | "CellScope is a ground-up replacement for the `Ps3GhidraScripts` family." | wrong | On the retail game it named all 203 imports to CellScope's 57, and before v0.6.2 it found syscalls CellScope did not (VERIFICATION, sections 3 and 4). | Removed. |
+| 2 | README.md:9 to 10 | "a Java Ghidra extension, so every Ghidra release needs a matching `.zip`" | confirmed | Its README line 17: "grab the .zip in release corresponding to your Ghidra version". Its CI (`.github/workflows/main.yml`) builds one per Ghidra version, 18 versions from 11.2 to 12.2. | Kept, reworded. |
+| 3 | README.md:11 | "every internal API change breaks them" | partly: one case shown, "every" not | On Ghidra 12.2, `DefinePS3Syscalls.java` line 250 calls `tMonitor.checkCanceled()`, which Ghidra 12.2 no longer has: the run fails with `error: cannot find symbol ... method checkCanceled()`. Its CI builds the extension with `./gradlew`, which packs the scripts without compiling them, so the CI passes anyway. | Replaced by this one case. |
+| 4 | README.md:11 to 13 | "a stack trace from inside Ghidra that you cannot reproduce outside the GUI" | wrong | Its README lines 45 to 56 document headless mode, and every run here was headless. | Removed. |
+| 5 | README.md:13 to 15 | When the analyzer fails to infer `r2`, every TOC reference silently disappears. | wrong | `AnalyzePs3Binary.setR2` (lines 308 to 317) sets `r2` on every memory block before analysis. On the retail game every memory block held the same `r2` value afterwards (see the note below the table). `AssignPs3R2FromOpd` (lines 116 to 140) sets it per function from the descriptors. | Removed. |
+| 6 | README.md:146 | Signatures are "the successor to `MakePpcSig.py`". | wrong as a statement about Ps3GhidraScripts | No file named `MakePpcSig.py`, and no signature script, is in any of its 97 commits on any branch. Where that script comes from is not known here. | Removed. |
+| 7 | README.md:440 | "CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`." | "replaces" wrong (see row 1) | | Reworded: started after working with it, which does not replace it, with the import counts. |
+| 8 | CHANGELOG.md:156 | "It replaces the Java `Ps3GhidraScripts` extension and, unlike it, handles PRX relocations." | "replaces" wrong. Relocations confirmed | Its README line 5: "Relocations are not currently supported." On the SDK-built PRX (3,602 relocations), Ghidra did not disassemble three functions in its run that CellScope analyzed after relocating (VERIFICATION, section 3). | "replaces" removed. |
+| 9 | ghidra_scripts/PS3_MakeSig.py:7 to 10 | "The successor to MakePpcSig.py", and "the old script kept those bytes fixed". | wrong as a statement about Ps3GhidraScripts (see row 6) | | Removed. The comment now says what PS3_MakeSig does. |
+| 10 | src/cellscope/analysis/sigs.py:1, 17 to 22 | The same, and "the old script kept those bytes fixed and produced a signature that broke on the next build". | wrong as a statement about Ps3GhidraScripts (see row 6) | | Removed. |
+| 11 | src/cellscope/ps3/syscalls.py:3 | "The old toolkit resolved syscalls from a library table." | wrong | `DefinePS3Syscalls` finds every `sc` in every defined function (lines 249 to 256) and works out `r11` with Ghidra's `SymbolicPropogator` (lines 286 to 289). `Data/syscall.txt` only names the number. Run: 451 of 453 `sc` sites on the retail game got a number. | Removed. |
+| 12 | src/cellscope/ps3/nid.py:19 to 20 | "the old toolkit hardcoded a NID table and had no way to tell you the table was stale" | wrong | `FnidUtils.loadFnids` (lines 34 to 41) reads `data/nids.txt` at run time. `GetNameForFnid` prints `Missing fnid, module: ...` for every NID it cannot name (line 27). | Removed. |
+| 13 | src/cellscope/ps3/nid.py:14 to 15, 35 to 36, 67 | The NID hash is "folklore-documented and has drifted between sources". | unproven | No source was given. Hashing every name in its 9,100 entry `nids.txt` with CellScope's own `nid_for_name` reproduces 9,091. The other 9 are the module NIDs (`module_start`, `module_info`, ...), which are not hashes. | Removed. |
+| 14 | src/cellscope/pipeline.py:16 to 17 | "Silent guessing is what made the old toolkit hard to trust" | wrong | Unknown NIDs are printed (row 12). A syscall whose number cannot be worked out is printed and bookmarked (`DefinePS3Syscalls` lines 291 to 293). The retail game run printed and bookmarked 2. | Removed. |
+| 15 | src/cellscope/ps3/libraries.py:11 to 13 | "Sony shipped 0x1C, 0x20 and 0x2C variants. Hardcoding one is why the old scripts desynced and produced garbage on unusual modules." | partly | It does use fixed sizes: the entry count is the table size divided by 0x2C for imports and 0x1C for exports (`AnalyzePs3Binary` lines 322, 338, 356, 367, and the same for exports). But 0x20 has no source, every entry in every test binary is 0x2C or 0x1C, and no case of it going wrong was found. | Removed. The docstring now cites psdevwiki and RPCS3 for the sizes. |
+| 16 | src/cellscope/ps3/moduleinfo.py:5 to 8 | It "located these structures by trusting one thing: a segment type, or a fixed arithmetic trick on program header 0", and "the whole run failed" on unusual binaries. | partly | It does find them by program header type (`AnalyzePs3Binary` lines 111 to 133), as RPCS3's loader does. No failure was found: it ran on all three real test binaries. It stopped only on the synthetic test image, which has no section headers (it looks for `.opd` by name). | Removed. |
+| 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | unproven | This could only rest on its issue reports, which could not be read (see "How each statement was checked"). | Removed. |
+| 18 | src/cellscope/errors.py:6 to 7 | The parser's error design is "the whole reason the old toolkit was painful to debug". | unproven | No evidence. An opinion stated as fact. | Removed. |
+
+Note on row 5: the claim is wrong as written. What is true, and what the
+verification shows, is narrower: `AnalyzePs3Binary` gives the whole program one
+`r2`, the one in the first descriptor, so in a program with more than one TOC the
+functions of the second TOC get the first one's value unless `AssignPs3R2FromOpd`
+is also run. Its README does not list `AssignPs3R2FromOpd` among the steps.
+CellScope does not say this anywhere public. It is recorded here only because it
+explains a difference in the comparison.
+
+## Statements about CellScope's own results that were wrong
+
+Issue #3 also showed that CellScope's statements about itself had not been checked
+against real data. These were.
+
+| # | Where (v0.6.1) | Statement | Verdict | Evidence | Done |
+|---|---|---|---|---|---|
+| A | README.md:79 to 80, syscalls.py docstring | "Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result cannot go stale" | wrong | That shape matched 0 `sc` sites in every real test binary (0 of 453 in the retail game, 0 of 53 in the PSL1GHT sample, 0 of 7 in the PRX). | Fixed in v0.6.2. The README now says how syscalls are found. |
+| B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after unrelated local symbols at the same address. | Fixed in v0.6.2. |
+| C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one agreed on by psdevwiki and RPCS3. | Kept, reworded. |
