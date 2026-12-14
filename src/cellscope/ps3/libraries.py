@@ -6,14 +6,31 @@ a library name, a table of NIDs (hashed function names), and a table of
 addresses. Walk them in lockstep and you get name<->address for every function
 the module imports or exports.
 
-Robustness notes
-----------------
-* Entry size is read from the structure's own first byte, not assumed. Sony
-  shipped 0x1C, 0x20 and 0x2C variants; hardcoding one is why the old scripts
-  desynced and produced garbage on unusual modules.
-* Every entry is validated (name printable, counts sane, tables mapped) before
-  it is trusted. A bad entry is skipped with a recorded reason and the walk
-  continues from the next size-aligned position instead of aborting the run.
+Entry sizes
+-----------
+Each entry starts with its own size byte, and the walk steps by it (as RPCS3's
+loader does, ``rpcs3/Emu/Cell/PPUModule.cpp``). Only documented sizes are
+accepted:
+
+* exports (libent): 0x1C, psdevwiki's ``_scelibent_1C`` and the size in a
+  PRX built with Sony's SDK; 0x28, which psdevwiki gives for 64-bit with a
+  question mark.
+* imports (libstub): 0x2C, psdevwiki's ``_scelibstub_2C`` and
+  ``sizeof(ppu_prx_module_info)`` in RPCS3. Every import entry in the test
+  programs (a retail game, PSL1GHT and Rust builds, an SDK-built PRX) is 0x2C.
+
+An entry with any other size is skipped and listed in the warnings.
+
+Variables
+---------
+An export keeps its variables in the same NID and address tables as its
+functions, after them (RPCS3 reads them from ``nids + num_func``). An import has
+separate variable tables at 0x1C and 0x20. An entry may export or import only
+variables: ``num_func`` is 0 and its tables still matter.
+
+Every entry is checked (name printable, counts sane, every table it uses
+mapped) before it is trusted. A bad entry is skipped with a recorded reason
+and the walk continues from the next 4-byte position.
 """
 
 from __future__ import annotations
@@ -31,6 +48,23 @@ ATTR_NOLINK_EXPORT = 0x0004
 ATTR_WEAK_IMPORT = 0x0008
 ATTR_SYSCALL = 0x4000
 ATTR_MAIN_MODULE = 0x8000
+
+# The module's own entry points and info, exported by the library with no name.
+# These NIDs are fixed values, not hashes of the names. Source: RPCS3's
+# ppu_get_function_name and ppu_get_variable_name
+# (rpcs3/Emu/Cell/PPUFunction.cpp, for the module with no name).
+MODULE_SPECIAL_NIDS: Dict[int, str] = {
+    0x0D10FD3F: "module_prologue",
+    0x330F7005: "module_epilogue",
+    0x3AB9A95E: "module_exit",
+    0xBC9A0086: "module_start",
+    0xAB779874: "module_stop",
+    0xD7F43016: "module_info",
+}
+
+# The documented entry sizes (see the module docstring for the sources).
+LIBENT_SIZES = (0x1C, 0x28)
+LIBSTUB_SIZES = (0x2C,)
 
 
 @dataclasses.dataclass
@@ -157,7 +191,7 @@ def _decode_libent(space: AddressSpace, addr: int) -> Optional[LibraryHeader]:
     if common is None:
         return None
     struct_size, version, attributes, num_func, num_var, num_tls = common
-    if struct_size not in (0x1C, 0x20, 0x28):
+    if struct_size not in LIBENT_SIZES:
         return None
     try:
         name_addr = space.u32(addr + 0x10)
@@ -191,7 +225,7 @@ def _decode_libstub(space: AddressSpace, addr: int) -> Optional[LibraryHeader]:
     if common is None:
         return None
     struct_size, version, attributes, num_func, num_var, num_tls = common
-    if struct_size not in (0x2C, 0x30, 0x1C):
+    if struct_size not in LIBSTUB_SIZES:
         return None
     try:
         name_addr = space.u32(addr + 0x10)
@@ -225,19 +259,41 @@ def _decode_libstub(space: AddressSpace, addr: int) -> Optional[LibraryHeader]:
     )
 
 
-def _header_is_sane(space: AddressSpace, h: LibraryHeader) -> Optional[str]:
-    """Return a rejection reason, or ``None`` if the header looks real."""
+def _table_problem(space: AddressSpace, what: str, nid_table: int, addr_table: int,
+                   count: int) -> Optional[str]:
+    if not count:
+        return None
+    if not space.is_mapped(nid_table):
+        return f"{what} nid table 0x{nid_table:X} unmapped"
+    if not space.is_mapped(addr_table):
+        return f"{what} addr table 0x{addr_table:X} unmapped"
+    if not space.is_mapped(nid_table + count * 4 - 1):
+        return f"{what} nid table runs off the end of memory"
+    if not space.is_mapped(addr_table + count * 4 - 1):
+        return f"{what} addr table runs off the end of memory"
+    return None
+
+
+def _header_is_sane(space: AddressSpace, h: LibraryHeader, exports: bool = False) -> Optional[str]:
+    """Return a rejection reason, or ``None`` if the header looks real.
+
+    Every table the entry uses is checked, not only the function tables: an
+    export's one pair of tables holds functions, variables and TLS variables
+    together; an import has a pair for each.
+    """
     if h.num_func > 4096 or h.num_var > 4096 or h.num_tls > 1024:
         return f"implausible counts f={h.num_func} v={h.num_var} t={h.num_tls}"
-    if h.num_func:
-        if not space.is_mapped(h.nid_table):
-            return f"nid table 0x{h.nid_table:X} unmapped"
-        if not space.is_mapped(h.addr_table):
-            return f"addr table 0x{h.addr_table:X} unmapped"
-        if not space.is_mapped(h.nid_table + h.num_func * 4 - 1):
-            return "nid table runs off the end of memory"
-        if not space.is_mapped(h.addr_table + h.num_func * 4 - 1):
-            return "addr table runs off the end of memory"
+    if exports:
+        return _table_problem(space, "export", h.nid_table, h.addr_table,
+                              h.num_func + h.num_var + h.num_tls)
+    for what, nids, addrs, count in (
+        ("function", h.nid_table, h.addr_table, h.num_func),
+        ("variable", h.var_nid_table, h.var_addr_table, h.num_var),
+        ("tls", h.tls_nid_table, h.tls_addr_table, h.num_tls),
+    ):
+        problem = _table_problem(space, what, nids, addrs, count)
+        if problem:
+            return problem
     return None
 
 
@@ -259,18 +315,29 @@ def _walk(
         return
     addr = start
     guard = 0
+    at_boundary = True  # where an entry should start: the table start or right after one
     while addr < end and guard < 8192:
         guard += 1
         h = decoder(space, addr)
         if h is None:
+            if at_boundary:
+                size = space.try_read(addr, 1)
+                warnings.append(
+                    f"{what} entry at 0x{addr:X} skipped: size byte "
+                    f"0x{size[0] if size else 0:02X} is not a documented {what} size"
+                    " or the entry does not decode"
+                )
+            at_boundary = False
             addr += 4
             continue
-        reason = _header_is_sane(space, h)
+        reason = _header_is_sane(space, h, exports=(what == "libent"))
         if reason:
             warnings.append(f"{what} entry at 0x{addr:X} rejected: {reason}")
+            at_boundary = False
             addr += 4
             continue
         yield h
+        at_boundary = True
         addr += h.struct_size if h.struct_size >= 4 else 4
 
 
@@ -305,6 +372,8 @@ def parse_libraries(
     tables = LibraryTables()
 
     def resolve(lib: str, nid: int) -> Tuple[Optional[str], str]:
+        if lib == "<NONAME>" and nid in MODULE_SPECIAL_NIDS:
+            return MODULE_SPECIAL_NIDS[nid], "special"
         if nid_resolver is None:
             return None, ""
         name = nid_resolver(lib, nid)
@@ -358,9 +427,11 @@ def parse_libraries(
     # ---- exports ----
     for h in _walk(space, libent_range[0], libent_range[1], _decode_libent, tables.warnings, "libent"):
         tables.exports.append(h)
-        if not h.num_func or not h.nid_table or not h.addr_table:
-            continue
+        # Functions, then variables, then TLS variables, all in one pair of
+        # tables: an entry with no functions can still export variables.
         total = h.num_func + h.num_var + h.num_tls
+        if not total or not h.nid_table or not h.addr_table:
+            continue
         for i, (nid, slot, value) in enumerate(
             _read_nid_addr_pairs(space, h.nid_table, h.addr_table, total)
         ):
