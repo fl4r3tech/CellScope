@@ -6,8 +6,8 @@ The statements about Ps3GhidraScripts themselves are checked in
 [PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
 
 The first runs were on Dec 14, 2026, on Linux, by the maintainer's setup, and they
-were repeated the same way on Dec 15 after the review fixes. Only the tests have also
-run on Windows, in CI. Nobody else has repeated the runs on real programs.
+were repeated the same way on Dec 15 after the review fixes and the fixes that came
+after them. Only the tests have also run on Windows, in CI. Nobody else has repeated the runs on real programs.
 
 ## 1. What was run
 
@@ -45,9 +45,9 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 229 passed, 0 failed, 0 skipped
 ```
 
-These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The review
-fixes after that added more tests, 293 in all
-([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
+These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
+after that added more tests. There are 388 now, and both runners pass all of them with
+0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
 the syscall table, 9 for the library tables and 1 for the harvest. They were also
@@ -75,9 +75,10 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`. The Ghidra runs here and in
-section 6 were first made at `fe6f829` and repeated on Dec 15, 2026 at `a6d98e2`
-and at `950724c`, after the fixes for each round of review, with the same results.
+`59/59 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 6
+for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
+6 were first made at `fe6f829` and repeated on Dec 15, 2026 after each round of fixes,
+with the same results for the retail game.
 
 ## 3. Syscalls
 
@@ -240,11 +241,18 @@ cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --ove
   auto-analysis done in 139s, saved, exit code 0, 319 s in all
 ```
 
-The run at `a6d98e2` gave every count above again (auto-analysis took 108 s).
+The later runs gave every count above again. Only the times differ.
 
 Read back from the saved project: language `PowerPC:BE:64:64-32addr`, 18,350
 functions, all 451 numbered `sc` sites disassembled (the 2 shared entries above
 are outside every function, so Ghidra leaves them as bytes, with the comment).
+
+**The other programs.** `ghidra-import` now ends with exit code 0 and no errors on the
+retail game, the SDK-built PRX and all 22 corpus programs. Before the last fixes it
+printed 29 errors on the PRX and applied 1 of its 4 switch tables, and it printed 12 to
+935 errors on each of the 11 corpus programs that still have their symbols. It ended
+with code 0 all the same. The causes and the runs before and after are in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), chunks 7c to 7c3.
 
 ## 7. What this does not settle
 
@@ -256,4 +264,5 @@ are outside every function, so Ghidra leaves them as bytes, with the comment).
   row").
 * **Ps3GhidraScripts was run on Ghidra 11.4.2 and CellScope on 12.2.** Both READMEs
   ask for the same language family (32 bit addresses) and the same cspec change.
-* **Nothing here was run on Windows or macOS.**
+* **The runs in Ghidra and on real programs were made on Linux only.** The tests also run
+  on Windows, in CI. Nothing here was run on macOS.

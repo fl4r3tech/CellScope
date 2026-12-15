@@ -16,7 +16,7 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   leaves an entry out, lists one twice, adds one or describes one differently.
 * `python3 allpaths.py BINARY STATE ADDRESS...` checks, for each `sc`, whether
   every path into it loads the same `r11`. It runs without CellScope: Capstone 6
-  decodes the instructions (`pip install "capstone>=6"`) and the script reads the
+  decodes the instructions (`pip install capstone==6.0.0a11`) and the script reads the
   ELF itself, so a wrong decode in CellScope shows up as a difference. It finds
   the ways into an instruction by the same method CellScope uses, so agreement
   does not show that no path was missed. A way in it cannot read fails the path, a

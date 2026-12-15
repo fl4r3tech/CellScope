@@ -132,6 +132,21 @@ longer in the file named.
 | N14 | reply | "Your CI builds the extension without compiling the scripts" | confirmed | `.github/workflows/main.yml` line 38 runs `./gradlew`, which packs `ghidra_scripts` (row 3). |
 | N15 | reply | "neither can number the other 2" | confirmed | Its run printed and bookmarked both (row 14), and CellScope lists both as unknown. |
 | N16 | reply | "Your scripts end up with the same value on the sample I tested (0x103F4)" | confirmed | See N5. |
+| N17 | CHANGELOG.md | "Ps3GhidraScripts' database names all 203 imports and CellScope's names 57" | confirmed | See N3. |
+| N18 | docs/VERIFICATION_v0.6.2.md | "11.4.2 is in its CI matrix" | confirmed | `.github/workflows/main.yml` line 10. |
+| N19 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts prints and bookmarks them" | confirmed | `DefinePS3Syscalls.java` lines 291 to 293, and the log of the run on the retail game (row 14). |
+| N20 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts was right." | confirmed | About the 10 sites CellScope first left unnumbered: its numbers are the ones `allpaths.py` finds on every path, VERIFICATION section 3. |
+| N21 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts does not apply the PRX's relocations (its README says so)" | confirmed | See N6. |
+| N22 | docs/VERIFICATION_v0.6.2.md | "section that holds the entry pointer as `.opd`, by address and not by name" | confirmed | `AnalyzePs3Binary.java` lines 51 to 62 (row 16). |
+| N23 | reply | "both tools number the same 451 with the same numbers" | confirmed | See N4. |
+| N24 | reply | "your database names all 203 imports" | confirmed | See N3. |
+| N25 | reply | "the repo has no license file" | confirmed | See N8. |
+| N26 | reply | "line 250 calls `TaskMonitor.checkCanceled()`, which 12.2 no longer has" | confirmed | See N2. |
+| N27 | reply | "data/syscall.txt names 146 `sys_time_get_system_time`" | confirmed | See N9. |
+
+The text written for pull request #4 says three things about Ps3GhidraScripts, and all
+three are in rows above: the same 451 numbers (N4), all 203 imports named (N3), and no
+license file (N8).
 
 ## Statements about CellScope's own results that were wrong
 
@@ -141,7 +156,7 @@ against real data. These were.
 | # | Where (v0.6.1) | Statement | Verdict | Evidence | Done |
 |---|---|---|---|---|---|
 | A | README.md:79 to 80, syscalls.py docstring | "Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result cannot go stale" | wrong | That shape matched 0 `sc` sites in every real test binary (0 of 453 in the retail game, 0 of 53 in the PSL1GHT sample, 0 of 7 in the PRX). | Fixed in v0.6.2. The README now says how syscalls are found. |
-| B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after unrelated local symbols at the same address. | Fixed in v0.6.2. |
+| B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after data symbols that are somewhere else. | Fixed in v0.6.2. |
 | C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one the same call in psdevwiki and RPCS3 (99 spelled the same, 13 that differ by one leading underscore or a version number). | Kept, reworded. |
 
 ## The tracker, row by row
