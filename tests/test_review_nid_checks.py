@@ -10,9 +10,15 @@ import subprocess
 import sys
 import tempfile
 
+from cellscope.elf.symbols import ElfSymbol, SymbolTable
 from cellscope.pipeline import Options, analyze
+from cellscope.ps3 import nidharvest
+from cellscope.ps3.libraries import LibraryTables, Symbol
+from cellscope.ps3.nid import DEFAULT_VARIANT, HASH_VARIANTS
+from cellscope.ps3.nidharvest import harvest_from_symbols
 
 import synthetic
+import synthetic_prx
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "tools", "verification", "compare_imports.py")
@@ -75,3 +81,45 @@ def test_a22_a_wrong_name_both_tools_give_is_reported():
     assert code == 1
     assert sorted(b[0] for b in result["names that do not hash"]) == ["CellScope", "Ps3GhidraScripts"]
     assert result["rows"]["same name"] >= 1
+
+
+# Finding A23: an import name must pass the PS3's hash, and names kept because
+# they hash have no say in which hash is the right one.
+
+def _import_join(names, variant):
+    """Harvest imports whose stubs carry *names*, with NIDs made by *variant*."""
+    tables, syms = LibraryTables(), []
+    for i, name in enumerate(names):
+        stub = 0x1000 + 16 * i
+        tables.symbols.append(Symbol("sys_fs", variant.compute(name), None, "func",
+                                     0x2000 + 4 * i, stub, code_addr=stub))
+        syms.append(ElfSymbol(name + "_stub", stub, 0, 2, 0, 1, ".symtab"))
+    return tables, SymbolTable(syms)
+
+
+def test_a23_an_import_name_that_fails_the_ps3_hash_is_not_taken():
+    names = ["cellFsOpen", "cellFsRead", "cellFsClose", "cellFsWrite"]
+    for variant in HASH_VARIANTS:
+        tables, syms = _import_join(names, variant)
+        got = [p.name for p in harvest_from_symbols(syms, tables)]
+        assert got == (names if variant is DEFAULT_VARIANT else []), variant.label
+
+
+def test_a23_imports_do_not_vote_on_the_hash_variant():
+    names = ["cellFsOpen", "cellFsRead", "cellFsClose", "cellFsWrite"]
+    tables, syms = _import_join(names, DEFAULT_VARIANT)
+    pairs = harvest_from_symbols(syms, tables)
+    assert len(pairs) == 4 and all(p.hash_checked for p in pairs)
+    assert nidharvest._rank_variants(pairs) == ([], None)
+
+
+def test_a23_a_corpus_with_another_hash_still_names_its_imports():
+    """The exports show which hash is in use, then the imports are checked under it."""
+    odd = next(v for v in HASH_VARIANTS if v.label == "plain-le")
+    prx, _, truth = synthetic_prx.build_prx(with_symbols=True, nid_variant=odd)
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "a.prx"), "wb") as f:
+            f.write(prx)
+        result = nidharvest.harvest_corpus(d)
+    assert result.adopted_variant is odd
+    assert set(truth["imports"]) <= {p.name for p in result.pairs}

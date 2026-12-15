@@ -29,10 +29,10 @@ hashes to a NID actually present, which is not a coincidence you meet often. But
 the names come back for you to read, not to be applied blindly.
 
 **4. Hash-variant discovery.**
-The pairs from (1) and (2) are ground truth the hash function cannot fake
-agreement with. Run every candidate hashing variant against them and adopt the
-one that reproduces them. This turns the shakiest constant in the toolkit into a
-measured value.
+The export pairs from (1) are joined by address alone, so no hash had a say in
+them. Run every candidate hashing variant against them and adopt the one that
+reproduces them. Import names do not count: they were kept because they hash.
+Without at least two such pairs the PS3's own hash is used.
 """
 
 from __future__ import annotations
@@ -43,10 +43,10 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from ..elf.elffile import ElfFile
 from ..elf.symbols import SymbolTable, parse_symbols
-from .libraries import LibraryTables, Symbol, parse_libraries
+from .libraries import MODULE_SPECIAL_NIDS, LibraryTables, Symbol, parse_libraries
 from .moduleinfo import parse_metadata
 from .nid import (
-    HASH_VARIANTS,
+    DEFAULT_VARIANT,
     HashVariant,
     NidDatabase,
     candidate_names_from_strings,
@@ -69,6 +69,9 @@ class HarvestedPair:
     source: str
     address: int = 0
     exact: bool = True
+    # True when the name was kept because it hashes to the NID. Such a pair says
+    # nothing about which hash is the right one.
+    hash_checked: bool = False
 
     def __str__(self) -> str:  # pragma: no cover - human output
         kind = "" if self.exact else " (inferred)"
@@ -162,12 +165,15 @@ def _address_candidates(sym_addr: int, opd: Optional[OpdTable]) -> Set[int]:
     return out
 
 
-def _import_name_matching(stub_name: str, nid: int) -> Optional[str]:
+def _import_name_matching(
+    stub_name: str, nid: int, variant: HashVariant = DEFAULT_VARIANT
+) -> Optional[str]:
     """The name an import stub's symbol stands for, if it hashes to *nid*.
 
     Tries the symbol as it is, then without the decorations toolchains put on
-    stubs (a leading ``.`` or ``__``, a trailing ``_stub``), under every known
-    hash variant. ``None`` when none of them is the name the NID was made from.
+    stubs (a leading ``.`` or ``__``, a trailing ``_stub``), under *variant*
+    only: the PS3's own hash unless the module's exports showed another one.
+    ``None`` when none of them is the name the NID was made from.
     """
     candidates = [stub_name]
     bare = stub_name.lstrip(".")
@@ -176,19 +182,50 @@ def _import_name_matching(stub_name: str, nid: int) -> Optional[str]:
     if bare.endswith("_stub"):
         bare = bare[: -len("_stub")]
     candidates.append(bare)
-    # Any known hash variant counts: the pairs are what discover_hash_variant
-    # grades the variants against, so they must not assume one.
     for cand in candidates:
-        for variant in HASH_VARIANTS:
-            if variant.compute(cand) == nid:
-                return cand
+        if variant.compute(cand) == nid:
+            return cand
     return None
 
 
+def _rank_variants(
+    pairs: Iterable[HarvestedPair],
+) -> Tuple[List[Tuple[HashVariant, int, int]], Optional[HashVariant]]:
+    """Rank the hash variants on the pairs that can tell them apart.
+
+    Only names joined by address count (an export and its own symbol). A pair
+    kept because it hashes would vote for the variant that let it in, and the
+    module's own NIDs (``module_start`` and the rest) are not hashes at all.
+    Two pairs that hash are enough to adopt a variant: one chance match of a 32
+    bit hash is already 1 in 4 billion. Two or three that do not hash are too few
+    to call the result inconclusive (an export may have a private symbol name).
+    Returns the ranking (empty when there is too little to go on) and the variant
+    to adopt, or ``None`` when no variant clearly wins.
+    """
+    evidence = {
+        (p.name, p.nid) for p in pairs
+        if p.exact and not p.hash_checked and p.nid not in MODULE_SPECIAL_NIDS
+    }
+    if len(evidence) < 2:
+        return [], None
+    ranking = discover_hash_variant(sorted(evidence))
+    best, matched, total = ranking[0]
+    runner_up = ranking[1][1] if len(ranking) > 1 else 0
+    if matched >= 2 and matched > runner_up and matched >= total * 0.8:
+        return ranking, best
+    return (ranking if total >= 4 else []), None
+
+
 def harvest_from_symbols(
-    symbols: SymbolTable, tables: LibraryTables, opd: Optional[OpdTable] = None
+    symbols: SymbolTable,
+    tables: LibraryTables,
+    opd: Optional[OpdTable] = None,
+    variant: Optional[HashVariant] = None,
 ) -> List[HarvestedPair]:
-    """Join retained symbols against the NID tables on address."""
+    """Join retained symbols against the NID tables on address.
+
+    An import's name must hash to its NID under *variant* (default: the PS3's).
+    """
     if not symbols.symbols:
         return []
 
@@ -219,7 +256,7 @@ def harvest_from_symbols(
         for addr in filter(None, (entry.code_addr, entry.target)):
             name = index.get(addr)
             if name and entry.is_import:
-                name = _import_name_matching(name, entry.nid)
+                name = _import_name_matching(name, entry.nid, variant or DEFAULT_VARIANT)
             if name:
                 pairs.append(
                     HarvestedPair(
@@ -229,6 +266,7 @@ def harvest_from_symbols(
                         source=SRC_SYMTAB,
                         address=addr,
                         exact=True,
+                        hash_checked=entry.is_import,
                     )
                 )
                 break
@@ -314,28 +352,28 @@ def harvest_file(
     result.symbol_sources = list(symbols.sources)
     result.warnings.extend(symbols.warnings)
 
-    result.pairs.extend(harvest_from_symbols(symbols, tables, opd))
+    pairs = harvest_from_symbols(symbols, tables, opd)
+
+    # Hash-variant discovery comes first: it decides which hash an import's
+    # name has to pass.
+    if discover_variant:
+        result.variant_ranking, result.adopted_variant = _rank_variants(pairs)
+        if result.adopted_variant not in (None, DEFAULT_VARIANT):
+            pairs = harvest_from_symbols(symbols, tables, opd, result.adopted_variant)
+        elif result.variant_ranking and result.adopted_variant is None:
+            best, matched, total = result.variant_ranking[0]
+            result.warnings.append(
+                "no hashing variant clearly explains the harvested pairs "
+                f"(best {best.label}: {matched}/{total}); brute-force resolution "
+                "will be unreliable until this is understood"
+            )
+    result.pairs.extend(pairs)
 
     # A library name string is itself worth keeping: it tells you which table a
     # future NID belongs to even when the function name is still unknown.
     for header in tables.imports + tables.exports:
         if header.name and header.name != "<NONAME>":
             result.libraries.append(header.name)
-
-    # Hash-variant discovery, from the exact pairs only.
-    exact = [(p.name, p.nid) for p in result.pairs if p.exact]
-    if discover_variant and len(exact) >= 4:
-        result.variant_ranking = discover_hash_variant(exact)
-        best, matched, total = result.variant_ranking[0]
-        runner_up = result.variant_ranking[1][1] if len(result.variant_ranking) > 1 else 0
-        if matched > runner_up and matched >= total * 0.8:
-            result.adopted_variant = best
-        else:
-            result.warnings.append(
-                "no hashing variant clearly explains the harvested pairs "
-                f"(best {best.label}: {matched}/{total}); brute-force resolution "
-                "will be unreliable until this is understood"
-            )
 
     named_nids = {p.nid for p in result.pairs}
     result.unresolved = [
@@ -397,6 +435,7 @@ def harvest_corpus(
     """
     combined = HarvestResult()
     per_file: List[Tuple[str, LibraryTables]] = []
+    symbol_joins: List[Tuple[str, SymbolTable, LibraryTables, Optional[OpdTable]]] = []
 
     paths: List[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -426,8 +465,22 @@ def harvest_corpus(
             p.source = f"{p.source} [{os.path.basename(path)}]"
         combined.merge(res)
         per_file.append((path, tables))
+        symbol_joins.append((path, parse_symbols(elf), tables, opd))
         if on_file is not None:
             on_file(path, res)
+
+    # Which hash the whole corpus uses, from its exports. If it is not the PS3's,
+    # the import names have to be checked again under it.
+    combined.variant_ranking, combined.adopted_variant = _rank_variants(combined.pairs)
+    if combined.adopted_variant not in (None, DEFAULT_VARIANT):
+        combined.pairs = [p for p in combined.pairs if not p.hash_checked]
+        for path, symbols, tables, opd in symbol_joins:
+            again = HarvestResult(
+                pairs=harvest_from_symbols(symbols, tables, opd, combined.adopted_variant)
+            )
+            for p in again.pairs:
+                p.source = f"{p.source} [{os.path.basename(path)}]"
+            combined.merge(again)
 
     # -- the cross-join ----------------------------------------------------
     known: Dict[Tuple[str, int], str] = {}
@@ -459,14 +512,6 @@ def harvest_corpus(
         combined.warnings.append(
             f"cross-join named {added} table entries that no module could name on its own"
         )
-
-    exact = [(p.name, p.nid) for p in combined.pairs if p.exact]
-    if len(exact) >= 4:
-        combined.variant_ranking = discover_hash_variant(exact)
-        best, matched, total = combined.variant_ranking[0]
-        runner_up = combined.variant_ranking[1][1] if len(combined.variant_ranking) > 1 else 0
-        if matched > runner_up and matched >= total * 0.8:
-            combined.adopted_variant = best
     return combined
 
 

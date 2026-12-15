@@ -93,7 +93,7 @@ uses four sources, from most trusted to least:
    address, with descriptors resolved through `.opd`, gives you ground truth for
    exports. For imports the symbol only names the stub the linker made (PSL1GHT
    calls the stub for `cellPadGetData` `ioPadGetData_stub`), so an import pair is
-   used only when the name hashes to the NID.
+   used only when the name passes the PS3's hash for that NID.
 2. **Corpus cross-join (exact).** If module A imports NID X from `cellFs`, and
    module B exports X and still has its symbols, A's import gets named without A
    carrying any symbols at all. `cellscope nids --harvest-dir ./modules` does this
@@ -101,9 +101,10 @@ uses four sources, from most trusted to least:
 3. **Own-strings brute force.** Every identifier-shaped token in the binary's own
    strings is hashed against the NIDs it uses, including the `sys_` and `cell`
    prefixes. These names are marked *inferred*, not exact.
-4. **Hash-variant discovery.** The pairs from sources 1 and 2 are ground truth
-   the hash cannot fake, so CellScope runs every candidate hashing variant
-   against them and adopts the one that reproduces them. On a real retail EBOOT,
+4. **Hash-variant discovery.** Export names are joined by address alone, so they
+   can tell which hash is in use: CellScope runs every candidate hashing variant
+   against them and adopts the one that reproduces them. Import names have no
+   vote, since they were kept because they hash. On a real retail EBOOT,
    this showed that the NID digest is truncated **little-endian**, even though the
    platform is big-endian everywhere else. With the corrected form, 16 of that
    binary's 18 imports resolved, and with the other form, none did. Those pairs
