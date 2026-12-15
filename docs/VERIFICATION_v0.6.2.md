@@ -43,12 +43,33 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 229 passed, 0 failed, 0 skipped
 ```
 
-v0.6.1 had 206. The new tests were also run against v0.6.1. Of the 12 syscall
-discovery tests, 11 fail there. The one that passes checks that a stray `sc` word
-is not reported, which v0.6.1 also got right. Of the 9 table tests, 6 fail. The 3
-that pass pin behavior that was already right. The new harvest test fails. Each
-of the 8 pieces of the new syscall code was broken in turn, and a test caught
-every one.
+These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The review
+fixes after that added more tests ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
+
+v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
+the syscall table, 9 for the library tables and 1 for the harvest. They were also
+run against the v0.6.1 code, where 18 of them fail:
+
+| | new tests | fail on v0.6.1 | pass on v0.6.1 |
+|---|---|---|---|
+| syscall discovery | 12 | 10 | 2 |
+| syscall table | 1 | 1 | 0 |
+| library tables | 9 | 6 | 3 |
+| harvest | 1 | 1 | 0 |
+
+The 5 that pass pin behavior v0.6.1 already had right (a stray `sc` word is not
+reported, and an `li` and `sc` together outside every function are found, among
+them).
+
+As committed, `tests/test_syscall_sites.py` cannot be collected on v0.6.1, because
+it imports `find_syscalls`, which is new. `tools/verification/baseline_tests.py
+fe6f829` does the run above: it puts v0.6.1's `src` under these tests with a small
+adapter that calls v0.6.1's `find_syscall_stubs` and reports its results the new
+way. An earlier version of this section gave 11 of 12 for syscall discovery from a
+run whose adapter was not kept. With the published one it is 10 of 12.
+
+Each of the 8 pieces of the new syscall code was also broken in turn by hand, and a
+test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
 `53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`.

@@ -21,3 +21,6 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   Ps3GhidraScripts with what happened to it. The result is in
   `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file
   to it.
+* `python3 baseline_tests.py fe6f829` runs the tests added for issue #3 against the
+  v0.6.1 code, with an adapter for the function v0.6.1 does not have. Needs the
+  `v0.6.1` tag and pytest.

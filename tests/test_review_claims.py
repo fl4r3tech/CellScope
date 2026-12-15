@@ -142,3 +142,16 @@ def test_a21_the_readme_says_cellscope_does_not_replace_ps3ghidrascripts():
     readme = _flat("README.md")
     assert "which does not replace it" not in readme
     assert "CellScope does not replace `Ps3GhidraScripts`" in readme
+
+
+# Finding A25: how the new tests were run against v0.6.1 is written down.
+
+def test_a25_the_baseline_run_is_documented_and_counted_right():
+    text = _flat("docs", "VERIFICATION_v0.6.2.md")
+    section = text.split("## 2. CellScope's own tests")[1].split("## 3. Syscalls")[0]
+    assert "tools/verification/baseline_tests.py" in section
+    assert "cannot be collected" in section
+    assert "23 new tests" in section and "18 of them fail" in section
+    script = _read("tools", "verification", "baseline_tests.py")
+    for name in re.findall(r'"(test_\w+\.py)"', script):
+        assert os.path.exists(os.path.join(ROOT, "tests", name)), name
