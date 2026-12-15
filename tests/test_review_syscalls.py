@@ -220,10 +220,10 @@ def test_rpcs3_spellings_differ_only_by_underscore_or_version():
     assert len(SEED_SYSCALLS) - len(RPCS3_SPELLINGS) == 99
 
 
-# Finding A26: the independent all paths script must catch A3 to A5 by itself.
-# A missing Capstone fails these tests. A skip would pass a run in which nothing
-# independent was checked.
-NEED_CAPSTONE = "the independent check needs Capstone 6: pip install capstone==6.0.0a11"
+# Finding A26: allpaths.py must catch A3 to A5 by itself. What it imports is
+# checked in test_review2_allpaths.py. A missing Capstone fails these tests: a
+# skip would pass a run in which the second check never ran.
+NEED_CAPSTONE = "allpaths.py needs Capstone 6: pip install capstone==6.0.0a11"
 
 
 def _allpaths():
@@ -248,15 +248,6 @@ def _words_reader(f, words):
     return table.get
 
 
-def test_allpaths_shares_no_code_with_cellscope():
-    import os
-
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "tools", "verification", "allpaths.py")
-    text = open(path, encoding="utf-8").read()
-    assert "cellscope" not in text.lower().replace("shares no code with cellscope", "")
-
-
 def test_allpaths_catches_the_reviewed_cases():
     ap = _allpaths()
     f = BASE + 0x100
@@ -276,8 +267,8 @@ def test_allpaths_catches_the_reviewed_cases():
     assert (found, bad) == ({801}, [])
 
 
-# Chunk 4b: no Capstone, or an old one, fails the independent check.
-def test_the_independent_check_fails_without_capstone_6():
+# Chunk 4b: no Capstone, or an old one, fails the second syscall check.
+def test_the_second_check_fails_without_capstone_6():
     import sys
     import types
 

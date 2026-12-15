@@ -1,8 +1,15 @@
-"""Independent check: does every path into an sc load the same r11 constant?
+"""Second check: does every path into an sc load the same r11 constant?
 
-Shares no code with CellScope. Instructions are decoded by Capstone 6 (its
-operand access flags say which registers an instruction writes), and the ELF
-is read by the small loader below. Needs `pip install "capstone>=6"`.
+Runs without CellScope. Instructions are decoded by Capstone 6 (its operand
+access flags say which registers an instruction writes), and the ELF is read by
+the small loader below. Needs `pip install "capstone>=6"`.
+
+What agreement with CellScope shows: neither one misread an instruction there
+that the other reads right. What it does not show: that no path was missed.
+Both find the ways into an instruction by the same method, the instruction
+before it and the direct branches to it, so a computed jump (bctr) that lands
+before an sc is missed by both. The verdict names every computed jump in the
+function. A jump from another function is not looked for.
 
 Backward search over the raw code of the containing function (bounds = Ghidra's
 function entries from the Ps3GhidraScripts run). Predecessors of an address are
@@ -11,7 +18,9 @@ branch inside the bounds that targets it, backward branches included. A path
 ends at an `li r11, K`, or fails at any other write of r11, at a call (anything
 that writes the link register, conditional calls included) or at the function
 entry. `sc` (only the word 0x44000002) is treated two ways: as leaving r11
-alone, and as clobbering it.
+alone, and as clobbering it. A way in that cannot be read (no such word in the
+file, or one Capstone does not decode) fails the path. An address that does not
+hold the word 0x44000002 gets no verdict and the exit code is 1.
 
 Usage: python3 allpaths.py BINARY STATE ADDRESS...
 """
@@ -78,12 +87,17 @@ def insn(word, addr):
                 writes.add(i.reg_name(op.mem.base))
     implicit = {i.reg_name(r) for r in i.regs_write}
     link = "lr" in implicit and m not in ("mtlr",)
-    target = None
-    if i.group(capstone.CS_GRP_BRANCH_RELATIVE):
-        for op in i.operands:
-            if op.type == cppc.PPC_OP_IMM:
-                target = op.imm & 0xFFFFFFFF
     opcd = word >> 26
+    # Capstone decodes every b and bc form, but marks only the relative ones
+    # as branches, so the target comes from the word: LI or BD, plus the
+    # address unless AA is set.
+    target = None
+    if opcd in (16, 18):
+        top = 0x8000 if opcd == 16 else 0x2000000
+        disp = word & (2 * top - 1) & ~3
+        if disp & top:
+            disp -= 2 * top
+        target = (disp if word & 2 else addr + disp) & 0xFFFFFFFF
     always_b = opcd == 18  # b / ba / bl / bla
     bo = (word >> 21) & 0x1F
     always_reg = opcd == 19 and (bo & 0x14) == 0x14 and ((word >> 1) & 0x3FF) in (16, 528)
@@ -91,8 +105,18 @@ def insn(word, addr):
     return m, writes, target, link, falls
 
 
+def computed_jumps(u32, lo, hi):
+    """Addresses in ``[lo, hi)`` of jumps through CTR, whose targets are not known."""
+    return [x for x in range(lo, hi, 4)
+            if (u32(x) or 0) >> 26 == 19 and (u32(x) >> 1) & 0x3FF == 528 and not u32(x) & 1]
+
+
 def check(u32, lo, hi, site, sc_kills):
     """``(set of K found, reasons a path failed)`` for the sc at *site*."""
+    if site % 4 or not lo <= site < hi or u32(site) != SC:
+        word = None if site % 4 else u32(site)
+        what = "no word there" if word is None else f"the word is {word:#010x}"
+        return set(), [f"not an sc at {site:#x}: {what}"]
     decoded = {}
 
     def at(x):
@@ -116,7 +140,7 @@ def check(u32, lo, hi, site, sc_kills):
             bad.append("reaches function entry")
             return
         w, d = at(x - 4)
-        if d is not None and d[4]:
+        if d is None or d[4]:  # one that cannot be read is reported when popped
             stack.append(x - 4)
         stack.extend(preds.get(x, ()))
 
@@ -128,7 +152,8 @@ def check(u32, lo, hi, site, sc_kills):
         seen.add(x)
         w, d = at(x)
         if d is None:
-            bad.append(f"undecodable word at {x:#x}")
+            bad.append(f"no word in the file at {x:#x}" if w is None
+                       else f"undecodable word {w:#010x} at {x:#x}")
             continue
         if (w & 0xFFFF0000) == LI_R11:
             found.add(w & 0xFFFF)
@@ -147,9 +172,13 @@ def check(u32, lo, hi, site, sc_kills):
     return found, bad
 
 
-def verdict(found, bad):
+def verdict(found, bad, jumps=()):
     if len(found) == 1 and not bad:
-        return f"r11 = {sorted(found)[0]} on every path"
+        text = f"r11 = {sorted(found)[0]} on every path"
+        if jumps:
+            text += (f" of direct branches. Not followed: {len(jumps)} computed jump"
+                     f"{'s' if len(jumps) > 1 else ''} at {', '.join(map(hex, jumps))}")
+        return text
     return f"not settled: values {sorted(found)}, {bad[:3]}"
 
 
@@ -161,14 +190,24 @@ def main(argv):
         image = Image(fh.read())
     entries = sorted(int(line.split("\t")[1], 16) for line in open(argv[2])
                      if line.startswith("fn\t"))
+    status = 0
     for s in (int(x, 16) for x in argv[3:]):
         i = bisect.bisect_right(entries, s) - 1
+        if s % 4 or image.u32(s) != SC:
+            print(hex(s), "not an sc instruction, no verdict")
+            status = 1
+            continue
+        if i < 0:
+            print(hex(s), "before the first function, no verdict")
+            status = 1
+            continue
         lo = entries[i]
         hi = entries[i + 1] if i + 1 < len(entries) else s + 0x4000
+        jumps = computed_jumps(image.u32, lo, hi)
         for kills in (False, True):
             print(hex(s), "sc clobbers r11" if kills else "sc keeps r11   ",
-                  verdict(*check(image.u32, lo, hi, s, kills)))
-    return 0
+                  verdict(*check(image.u32, lo, hi, s, kills), jumps))
+    return status
 
 
 if __name__ == "__main__":
