@@ -14,6 +14,7 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   `li r11,N` / `sc` / `blr` written back to back, and no syscall in any of the
   real programs tested has that shape, so it found none. Every `sc` in the
   analyzed code is now a syscall site, numbered from the value `r11` holds there.
+  An `sc` word in data that a branch jumps over is not one.
   Where two paths meet before the `sc`, the number is kept only when every path
   loads the same one. A site whose number cannot be worked out is listed as
   `syscall_unknown`, not dropped. On the retail game: 453 sites, 451 numbered,
@@ -86,7 +87,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   `sys_timer_usleep`. Each of the 24 was decoded with Capstone, which shares no
   code with CellScope. 16 went when the rule was tightened, and 3 of the 8 left
   went after: two take milliseconds, one returns the seconds and not the error
-  code. 5 are named now. Every `sc` keeps its number and its comment.
+  code. 5 are named now. No site lost its number or its
+  comment.
 - **Corrected while this release was in review.** Three outside reviews gave 44
   findings: 29 confirmed and fixed, 15 rejected with the evidence
   ([docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md)). Among the corrections to

@@ -534,6 +534,7 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   `li r11,N` / `sc` / `blr` written back to back, and no syscall in any of the
   real programs tested has that shape, so it found none. Every `sc` in the
   analyzed code is now a syscall site, numbered from the value `r11` holds there.
+  An `sc` word in data that a branch jumps over is not one.
   Where two paths meet before the `sc`, the number is kept only when every path
   loads the same one. A site whose number cannot be worked out is listed as
   `syscall_unknown`, not dropped. On the retail game: 453 sites, 451 numbered,
@@ -606,7 +607,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   `sys_timer_usleep`. Each of the 24 was decoded with Capstone, which shares no
   code with CellScope. 16 went when the rule was tightened, and 3 of the 8 left
   went after: two take milliseconds, one returns the seconds and not the error
-  code. 5 are named now. Every `sc` keeps its number and its comment.
+  code. 5 are named now. No site lost its number or its
+  comment.
 - **Corrected while this release was in review.** Three outside reviews gave 44
   findings: 29 confirmed and fixed, 15 rejected with the evidence
   ([docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md)). Among the corrections to
@@ -653,11 +655,11 @@ Not posted. Written for the maintainer to edit and post himself.
 
 Thanks for taking the time to go through the code and write this up. You were right on almost every point, and checking them properly turned up more problems on my side. Here is what got fixed, what didn't, and why.
 
-**1. Syscall numbers.** Fixed in v0.6.1, which I released the same day as your issue (crediting you after your post on X). Every entry is now checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and anything they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries under the same rule, and a test holds all 112 to RPCS3's table. 13 of them are spelled a little differently there (a leading underscore or a version number), but they are the same calls.
+**1. Syscall numbers.** Fixed in v0.6.1, which I released the same day as your issue. Every entry is now checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and anything they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries under the same rule, and a test holds all 112 to RPCS3's table. 13 of them are spelled a little differently there (a leading underscore or a version number), but they are the same calls.
 
-**2. Syscall discovery.** Fixed. You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in every real binary I tested. In v0.6.2 every `sc` in the analyzed code is a site, numbered from what r11 holds there, with a check over every path where paths merge. On a retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11). A separate check built on Capstone, which shares no code with CellScope, agrees on all 451.
+**2. Syscall discovery.** Fixed. You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in every real binary I tested. In v0.6.2 every `sc` that a path through the analyzed code reaches is a site, numbered from what r11 holds there, with a check over every path where paths merge. On a retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11). A separate check built on Capstone, which shares no code with CellScope, agrees on all 451.
 
-I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so now it names 5. Every `sc` still keeps its number and its comment.
+I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so now it names 5. No site lost its number because of that: 451 are still numbered, the other 2 are still listed as unknown, and all 453 get a comment.
 
 **3. Variable-only exports.** Fixed. The checks now cover every table an entry uses, and every word in it, not just the function tables. None of the real binaries I have contains a variable-only entry, so this one is tested on a file I built by hand.
 
@@ -680,7 +682,7 @@ Two things I found along the way that you might want to know about:
 - On Ghidra 12.2, DefinePS3Syscalls.java doesn't compile: line 250 calls `TaskMonitor.checkCanceled()`, which 12.2 no longer has (it's `checkCancelled()`). Your CI builds the extension without compiling the scripts, so it stays green. I ran your scripts on 11.4.2 for the comparison.
 - data/syscall.txt names 146 `sys_time_get_system_time`. psdevwiki and RPCS3 both have 146 as `sys_time_set_current_time`, and PSL1GHT calls it from `__librt_settod_r`.
 
-The fixes are up for review in #4 before v0.6.2 goes out. docs/VERIFICATION_v0.6.2.md has the side by side numbers and every place the two tools disagree. If anything in there is still wrong about your project, tell me and I'll fix it.
+The fixes are up for review in #4 before v0.6.2 goes out. docs/VERIFICATION_v0.6.2.md has the side by side numbers for syscalls, import and export names, and variable-only exports, with each difference I found there. It doesn't cover the `ghidra-import` errors on the SDK-built PRX, which are in the CHANGELOG. If anything in there is still wrong about your project, tell me and I'll fix it.
 
 Thanks again, and thanks for building Ps3GhidraScripts in the first place.
 
