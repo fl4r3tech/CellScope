@@ -62,6 +62,11 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   underscore or a version number to CellScope's name.
 - **`tools/verification/`**: the scripts used for the comparison, so anyone can
   repeat it.
+- **The tests need Capstone 6** (`pip install capstone==6.0.0a11`). It drives the
+  check of syscall numbers that shares no code with CellScope. Without it those
+  tests fail, so a run cannot pass with the check left out. CellScope itself still
+  needs nothing but Python. `.github/workflows/tests.yml` runs both test runners
+  with it.
 
 ### Changed
 

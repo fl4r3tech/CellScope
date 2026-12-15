@@ -221,13 +221,17 @@ def test_rpcs3_spellings_differ_only_by_underscore_or_version():
 
 
 # Finding A26: the independent all paths script must catch A3 to A5 by itself.
+# A missing Capstone fails these tests. A skip would pass a run in which nothing
+# independent was checked.
+NEED_CAPSTONE = "the independent check needs Capstone 6: pip install capstone==6.0.0a11"
+
+
 def _allpaths():
     try:
         import capstone
     except ImportError:
-        pytest.skip("capstone not installed")
-    if int(capstone.__version__.split(".")[0]) < 6:
-        pytest.skip("allpaths.py needs capstone 6")
+        raise AssertionError(NEED_CAPSTONE) from None
+    assert int(capstone.__version__.split(".")[0]) >= 6, NEED_CAPSTONE
     import importlib.util
     import os
 
@@ -270,3 +274,32 @@ def test_allpaths_catches_the_reviewed_cases():
     good = [S.li(11, 801), S.mr(3, 30), S.SC, S.BLR]
     found, bad = ap.check(_words_reader(f, good), f, f + 16, f + 8, False)
     assert (found, bad) == ({801}, [])
+
+
+# Chunk 4b: no Capstone, or an old one, fails the independent check.
+def test_the_independent_check_fails_without_capstone_6():
+    import sys
+    import types
+
+    real = sys.modules.get("capstone")
+    try:
+        for stand_in in (None, types.SimpleNamespace(__version__="5.0.6")):
+            sys.modules["capstone"] = stand_in  # None makes the import fail
+            with pytest.raises(AssertionError) as caught:
+                _allpaths()
+            assert "capstone==6.0.0a11" in str(caught.value)
+    finally:
+        if real is None:
+            del sys.modules["capstone"]
+        else:
+            sys.modules["capstone"] = real
+
+
+def test_ci_and_the_dev_extra_install_the_same_capstone():
+    import os
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for parts in ((".github", "workflows", "tests.yml"), ("pyproject.toml",),
+                  ("CONTRIBUTING.md",), ("README.md",)):
+        with open(os.path.join(root, *parts), encoding="utf-8") as fh:
+            assert "capstone==6.0.0a11" in fh.read(), parts

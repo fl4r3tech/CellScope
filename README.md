@@ -216,11 +216,12 @@ hardware:
 git clone https://github.com/fl4r3tech/CellScope.git
 cd CellScope
 pip install -e .          # or just add src/ to PYTHONPATH
-python run_tests.py       # 125 tests, no Ghidra, network or pytest needed
+pip install capstone==6.0.0a11   # only the tests need it
+python run_tests.py       # no Ghidra, network or pytest needed
 ```
 
 No git? Download the ZIP from the green **Code** button on the GitHub page and
-unpack it, then run the last two lines from inside the folder.
+unpack it, then run the last three lines from inside the folder.
 
 CellScope needs Python 3.9 or newer, and the core has no third-party
 dependencies.

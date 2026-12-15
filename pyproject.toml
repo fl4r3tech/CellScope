@@ -19,7 +19,7 @@ Changelog = "https://github.com/fl4r3tech/CellScope/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 ghidra = ["pyghidra>=3.2"]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "capstone==6.0.0a11"]
 
 [project.scripts]
 cellscope = "cellscope.cli:main"

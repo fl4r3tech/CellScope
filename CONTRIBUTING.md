@@ -111,6 +111,7 @@ addresses and names from commercial games.
 
 ```
 pip install -e .
+pip install capstone==6.0.0a11
 python run_tests.py
 ```
 
