@@ -27,7 +27,7 @@ The work is split into chunks so a stop loses nothing:
 | B3 | Syscall table | Numbers and names not checked against psdevwiki and RPCS3 (reviewer could not open the branch) | blocking | pending | |
 | C1 | Syscall table | Listed wrong mappings fixed, checked against RPCS3 | none | pending | |
 | C2 | Sites | Adjacent `li; sc; blr` no longer required, synthetic shapes covered | none | pending | |
-| C7 | Syscall tests | Unit tests pin a subset and use a stand-in `lv2.cpp`, so a drift of an unpinned entry is not caught | should fix | pending | |
+| C7 | Syscall tests | Unit tests pin a subset and use a stand-in `lv2.cpp`, so a drift of an unpinned entry is not caught | should fix | **confirmed** | Same gap as A2: the pinned subset and the stand-in `lv2.cpp` did not catch a drift of an unpinned entry (805 rename passed). Fixed by A2's snapshot, which every entry is now tested against. The live check against a fresh `lv2.cpp` stays a release step (`check_syscalls.py`, run this session at `33afa21`: 112 of 112). Not fixed: re-running the real retail and PSL1GHT binaries inside pytest, the binaries are not shipped with v0.6.x (the v1.1 line has the PSL1GHT corpus). |
 | C8 | Syscall table | 341 is seeded while RPCS3 binds the same name at 324 and 341, and 324 is not in the table | minor | pending | |
 
 ## Later chunks
