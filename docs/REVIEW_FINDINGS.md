@@ -2,14 +2,14 @@
 
 Three outside reviews of `review/issue-3` at `fe6f829` came back with 44 rows in all (the handoff said about 45). Review A has 26 rows, review B has 8 and review C has 10. Each row is listed here once, numbered in the reviewer's own order (review A numbers its rows by area, so A1 to A26 here count its rows top to bottom), with the severity the reviewer gave it.
 
-Every row is checked on the branch head before anything changes. A row is **confirmed** when a test reproduces it, and it is fixed in the same commit with that test kept as a regression test. A row is **rejected** when the check shows the code or doc is already right, with the evidence. **Pending** rows have not been checked yet.
+Every row is checked on the branch head before anything changes. A row is **confirmed** when a test reproduces it, and it is fixed in the same commit with that test kept as a regression test. A row is **rejected** when the check shows the code or doc is already right, with the evidence. All 44 rows are marked: 29 confirmed and fixed, 15 rejected.
 
 The work is split into chunks so a stop loses nothing:
 
 1. Syscalls: propagation, sites, wrappers, the table and its checker, the psdevwiki and RPCS3 numbers.
 2. Library tables: variable-only exports, table validation, entry sizes.
-3. Claims about Ps3GhidraScripts, the tracker rows and the reply draft.
-4. NID verification, coverage evidence, baseline test claims, reviewer access.
+3. Claims about Ps3GhidraScripts, the tracker rows, NID verification, coverage evidence, baseline test claims, reviewer access.
+4. The CHANGELOG, the review packet and the reply draft, brought in line with the rows above.
 
 ## Chunk 1: syscalls
 
@@ -68,9 +68,4 @@ The work is split into chunks so a stop loses nothing:
 | B8 | Changelog | PSL1GHT TOC disclosure not checked by the reviewer | blocking | rejected | Not a defect: the disclosure was already in CHANGELOG v0.6.2 at `fe6f829` (Known limitations, "PSL1GHT programs still get the wrong `r2`") and in VERIFICATION section 7. Its facts were checked again by running it: this head gives 0x103F4 on the PSL1GHT sample, the saved Ps3GhidraScripts run has the same `r2`, and the private v1.1 line, where this is fixed, gives 0x4AA00. Reviews A and C found the same disclosure. |
 | C5 | Claims | Claims removed or reworded, issue evidence is title only | minor | **confirmed** | The gap was real and is smaller now. The removed and reworded statements were checked again: none of the statements the issue lists is left in `src`, `ghidra_scripts`, README or CHANGELOG. The text of issues 1 and 19 was read this time (Dec 14, 2026), the other 22 could not be opened. Fix: VERIFICATION section 7 says which were read, rows 3, 5, 12, 14, 16 and 17 no longer argue from a title alone (A16 to A19), and a reviewer's reading is marked as one. Test: the two docs agree. Still open, as in B5 and B6: issues 5, 10, 20, 22, 24 and 41 in a browser. |
 | C6 | NID database | Coverage gap disclosed, "replaces" gone | none | rejected | No defect reported, and the parts that can be checked hold: the README gives 57 names against 203 and says CellScope does not replace `Ps3GhidraScripts`, the counts were measured again with an entry list read from the file (A24), and the repository holds no copy of `nids.txt` (its only NID list is CellScope's own seed, upstream has no license file at `ea29835`). One part was too generous: the word "replaces" is still in the CHANGELOG sentence that says it is gone (A21, left for chunk 4). |
-
-## Later chunks
-
-| ID | Area | Finding | Severity given | Chunk | Status |
-|---|---|---|---|---|---|
-| C10 | Access | Upstream issue bodies were partly unreadable for the reviewer too | unverified | 3 | pending |
+| C10 | Access | Upstream issue bodies were partly unreadable for the reviewer too | unverified | rejected | Not a finding about the branch: this reviewer met the same limit. It is stated in the claims file and in VERIFICATION section 7, with the two issues that could be read (C5). Nothing in the claims file rests on an unread body (B6). |
