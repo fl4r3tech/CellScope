@@ -26,11 +26,15 @@ it.**
      matrix, with Java 21. Ghidra 11.4.2's `TaskMonitor` still has
      `checkCanceled()`, and Ghidra 12.2's does not (checked in both `Utility.jar`
      files).
-3. **History, pull requests and issues.** All 97 commits on every branch were
+3. **History, pull requests and issues.** All 97 commits on its branches were
    checked for older versions of each claim. All 38 pull requests (numbers 2 to 62)
-   were read from the repository itself (`refs/pull`): 32 landed on `master`, some
-   by rebase, so they were matched by content, and 6 did not (2, 30, 38, 40, 53,
-   60). The issues page, read on Dec 14, 2026 with the Open filter, lists no open
+   were read from the repository itself (`refs/pull`): 33 landed on `master`, some
+   by rebase or squash, so they were matched by content, and 5 did not (2, 30, 40, 53, 60).
+   The list is published: `tests/data/ps3ghidrascripts_history.tsv` has every
+   commit, every pull request with where it landed, and the searches behind "no
+   commit mentions". `tools/verification/history_audit.py` writes it from a clone,
+   so anyone can run it again. It covers the repository as it was on Dec 14, 2026.
+   The issues page, read on Dec 14, 2026 with the Open filter, lists no open
    issues. The other 24 numbers from 1 to 62 (1, 4, 5, 7, 10, 12, 17, 19 to 25, 28,
    29, 41, 42, 46, 47, 52, 54, 55, 59) are all closed issues: the same page with the
    Closed filter lists exactly these 24, with their titles and comment counts. The
@@ -66,7 +70,7 @@ without the newer pre script, so it was not named.
 | 3 | README.md:11 | "every internal API change breaks them" | partly: one case shown, "every" not | On Ghidra 12.2, `DefinePS3Syscalls.java` line 250 calls `tMonitor.checkCanceled()`, which Ghidra 12.2 no longer has: the run fails with `error: cannot find symbol ... method checkCanceled()`. Its CI builds the extension with `./gradlew`, which packs the scripts without compiling them, so the CI passes anyway. | Replaced by this one case. |
 | 4 | README.md:11 to 13 | "a stack trace from inside Ghidra that you cannot reproduce outside the GUI" | wrong | Its README lines 45 to 54 document headless mode (added Nov 15, 2026, pull request 62), and every run here was headless, `d8893f6` from before that included. | Removed. |
 | 5 | README.md:13 to 15 | When the analyzer fails to infer `r2`, every TOC reference silently disappears. | wrong | `AnalyzePs3Binary.setR2` (lines 308 to 317) sets `r2` on every memory block before analysis. On the retail game every memory block held the same `r2` value afterwards (see the note below the table). `AssignPs3R2FromOpd` (lines 116 to 140) sets it per function from the descriptors. | Removed. |
-| 6 | README.md:146 | Signatures are "the successor to `MakePpcSig.py`". | wrong as a statement about Ps3GhidraScripts | No file named `MakePpcSig.py`, and no signature script, is in any of its 97 commits on any branch. Where that script comes from is not known here. | Removed. |
+| 6 | README.md:146 | Signatures are "the successor to `MakePpcSig.py`". | wrong as a statement about Ps3GhidraScripts | No file named `MakePpcSig.py`, and no signature script, is in any of its 97 commits on any branch or in any pull request (see the published list). Where that script comes from is not known here. | Removed. |
 | 7 | README.md:440 | "CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`." | "replaces" wrong (see row 1) | | Reworded: started after working with it, which does not replace it, with the import counts. |
 | 8 | CHANGELOG.md:156 | "It replaces the Java `Ps3GhidraScripts` extension and, unlike it, handles PRX relocations." | "replaces" wrong. Relocations confirmed | Its README line 5: "Relocations are not currently supported." On the SDK-built PRX (3,602 relocations), Ghidra did not disassemble three functions in its run that CellScope analyzed after relocating (VERIFICATION, section 3). | "replaces" removed. |
 | 9 | ghidra_scripts/PS3_MakeSig.py:7 to 10 | "The successor to MakePpcSig.py", and "the old script kept those bytes fixed". | wrong as a statement about Ps3GhidraScripts (see row 6) | | Removed. The comment now says what PS3_MakeSig does. |

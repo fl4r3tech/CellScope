@@ -4,22 +4,27 @@
     git -C pgs.git fetch origin '+refs/pull/*/head:refs/pull/*/head'
     python3 history_audit.py pgs.git OUT.tsv
 
-Only reads the clone. Two kinds of rows, tab separated:
+Only reads the clone. Three kinds of rows, tab separated:
 
     commit  HASH  AUTHOR_DATE  COMMIT_DATE  NIDS  SYSCALLS  SUBJECT
     pull    NUMBER  HEAD  RESULT  SUBJECT
+    search  TERM  COMMITS
 
 NIDS and SYSCALLS are the number of lines in data/nids.txt and data/syscall.txt
 plus the first 8 digits of the file's git blob, so an edited file shows even when
 its length stays the same. RESULT is "on master" (the head commit itself is),
 "same change as HASH" (master has a commit, or a run of commits ending there,
 with the same git patch id), or "no match" (read by hand, see the claims file).
-Dates are cut to the day. No author names or addresses are written.
+COMMITS are
+the commits, on any branch or pull request, whose message or change holds TERM
+(upper or lower case), or "none". Dates are cut to the day. No author names or addresses are written.
 """
 import subprocess
 import sys
 
 MASTER = "refs/heads/master"
+# what the claims file says is nowhere in the history, or only at its start
+TERMS = ("MakePpcSig", "EBOOT", "relocation", "checkCanceled")
 
 
 def git(repo, *args, data=None):
@@ -71,6 +76,10 @@ def main():
             result = f"same change as {same}" if same else "no match"
         rows.append(("pull", ref.split("/")[2], head[:7], result,
                      text(repo, "log", "-1", "--format=%s", head)))
+    for term in TERMS:
+        hits = set(text(repo, "log", "--all", "-i", "--format=%h", f"--grep={term}").split())
+        hits |= set(text(repo, "log", "--all", "-i", "--format=%h", f"-S{term}").split())
+        rows.append(("search", term, " ".join(sorted(hits)) or "none"))
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         for row in rows:
             f.write("\t".join(row) + "\n")

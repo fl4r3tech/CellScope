@@ -110,3 +110,27 @@ def test_a19_issues_22_and_24_are_not_used_as_evidence_of_failures():
     assert "not evidence" in row
     assert "/issues/22)" in row and "/issues/24)" in row
     assert "BIG endian" in row        # what its README says about 22's cause
+
+
+# Finding A20: every absolute statement about the history has a published row.
+
+def test_a20_the_counts_match_the_published_inventory():
+    claims = _claims()
+    assert "tests/data/ps3ghidrascripts_history.tsv" in claims
+    assert "history_audit.py" in claims
+    commits, pulls = _history("commit"), _history("pull")
+    assert f"All {len(commits)} commits" in claims
+    assert f"All {len(pulls)} pull requests" in claims
+    out = [p[0] for p in pulls if p[2] == "no match"]
+    assert f"{len(pulls) - len(out)} landed" in claims
+    listed = re.search(r"and (\d+) did not \(([\d, ]+)\)", claims)
+    assert listed, "the claims file does not list the pull requests left out"
+    assert int(listed.group(1)) == len(out)
+    assert listed.group(2).split(", ") == out
+
+
+def test_a20_the_searches_behind_the_absences_are_in_the_inventory():
+    found = {row[0]: row[1] for row in _history("search")}
+    assert found["MakePpcSig"] == "none"
+    for term in ("EBOOT", "relocation", "checkCanceled"):
+        assert found[term] == "221f86d", term      # the first commit, no later one

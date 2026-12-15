@@ -133,3 +133,7 @@ pull	58	10e582a	same change as ef8a95c	Ghidra 12.1
 pull	60	a1fdaf9	no match	Update GitHub Actions
 pull	61	ed60e93	same change as ea29835	Update actions
 pull	62	36b0b07	same change as 81bedf0	README: document headless use
+search	MakePpcSig	none
+search	EBOOT	221f86d
+search	relocation	221f86d
+search	checkCanceled	221f86d

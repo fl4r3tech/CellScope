@@ -15,3 +15,7 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   Capstone 6 decodes the instructions (`pip install "capstone>=6"`) and the
   script reads the ELF itself, so a mistake in CellScope's decoder or walk
   cannot hide in both.
+* `python3 history_audit.py CLONE OUT.tsv` lists every commit and pull request of
+  Ps3GhidraScripts with what happened to it. The result is in
+  `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file
+  to it.
