@@ -51,6 +51,33 @@
      ]
     }
    ]
+  },
+  {
+   "name": "psl1ght-sys-threadtest",
+   "file": "bin/psl1ght-sys-threadtest.elf",
+   "sha256": "c4914474837f61d68c0f21abfed1bcad4e663c88e3493428713c0d75c1f97796",
+   "program": "samples/sys/threadtest",
+   "symbols": "symbol table, no debug data",
+   "source": "https://github.com/ps3dev/PSL1GHT",
+   "commit": "dd4e8c9be744e3273d665c393fa6d97a87402e2e",
+   "toolchain": "powerpc64-ps3-elf-gcc (GCC) 13.2.0, sprxlinker",
+   "license": "MIT (licenses/LICENSE-PSL1GHT.txt)",
+   "contains": [
+    {
+     "part": "PSL1GHT and the sample",
+     "license": "MIT",
+     "notices": [
+      "licenses/LICENSE-PSL1GHT.txt"
+     ]
+    },
+    {
+     "part": "newlib 1.20.0 (C library, as built by ps3toolchain)",
+     "license": "BSD-style collection, see the file",
+     "notices": [
+      "licenses/COPYING-newlib-1.20.0.txt"
+     ]
+    }
+   ]
   }
  ]
 }

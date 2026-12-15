@@ -133,7 +133,8 @@ def test_a_bad_entry_descriptor_is_reported_without_a_section_table():
 
 def _hello_world():
     with open(os.path.join(CORPUS, "MANIFEST.json"), encoding="utf-8") as fh:
-        (listed,) = json.load(fh)["binaries"]
+        (listed,) = [b for b in json.load(fh)["binaries"]
+                     if b["name"] == "rust-hello-world-release"]
     with open(os.path.join(CORPUS, listed["file"]), "rb") as fh:
         data = fh.read()
     assert hashlib.sha256(data).hexdigest() == listed["sha256"]
