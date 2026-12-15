@@ -73,7 +73,9 @@ Engine-specific analyses plug in as [extensions](#extensions).
 **PS3 metadata**
 - `PT_PROC_PARAM`, `PT_PROC_PRX`, and `sceModuleInfo`
 - Import (`libstub`) and export (`libent`) tables, with the entry size read from
-  the structure rather than assumed
+  the structure rather than assumed. Only the documented layouts are read (0x1C
+  exports, 0x2C imports). Any other size, 0x28 exports included, is reported in
+  the warnings
 - The `.opd` descriptor table, with entry-width detection
 - TOC (`r2`) base resolution with a **confidence score**
 - ELF symbol tables, from `.symtab` and `.dynsym` or through `PT_DYNAMIC` when
@@ -81,7 +83,8 @@ Engine-specific analyses plug in as [extensions](#extensions).
 - Syscalls: every `sc` in the analyzed code, numbered from the value `r11` holds
   there, and named from a table of 112 numbers that psdevwiki and RPCS3 both
   name the same call (99 with the same spelling, 13 where RPCS3 adds a leading
-  underscore or a version number)
+  underscore or a version number). A function is named after its syscall only
+  when it does nothing but make that call
 
 **NID extraction from the binary itself**
 
@@ -392,6 +395,11 @@ you trust, because an extension is ordinary Python code.
   Overlaps are flagged in `warnings`, not silently resolved.
 - **Float fields and float arguments are under-reported**, because the tracker
   follows the general-purpose registers, not the floating-point ones.
+- **PSL1GHT programs get the wrong `r2`.** CellScope reads their 64 bit function
+  descriptors as 32 bit ones. Syscalls and NID names are not affected.
+- **`_start` is missed in some Rust programs**, where the entry point's descriptor
+  is in the 32 bit form and the rest are 64 bit. Its syscalls are still found and
+  numbered, but belong to no function.
 - Vector and Cell-specific instructions decode generically. That is enough for
   signatures and references, but it is not a full disassembler.
 

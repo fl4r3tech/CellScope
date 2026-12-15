@@ -172,3 +172,37 @@ def test_c5_the_docs_agree_on_which_issues_were_read():
     for number in range(1, 17):
         assert "eviewer" not in _row(number, "tracker"), number
     assert "eviewer" in _row(17, "tracker")
+
+
+# Chunk 4b: the public texts agree with each other and with the findings table.
+def _packet_builder():
+    import importlib.util
+
+    path = os.path.join(ROOT, "tools", "verification", "build_packet.py")
+    spec = importlib.util.spec_from_file_location("build_packet", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_packet_copies_match_their_sources():
+    builder = _packet_builder()
+    packet = _read("docs", "REVIEW_PACKET_issue3.md")
+    assert builder.build(packet) == packet, "run tools/verification/build_packet.py"
+
+
+def test_the_public_texts_give_the_numbers_of_the_findings_table():
+    rows = _packet_builder().finding_rows()
+    fixed = sum("confirmed" in r[4] for r in rows)
+    assert len(rows) == 44 and fixed == 29
+    findings = _flat("docs", "REVIEW_FINDINGS.md")
+    assert "29 confirmed and fixed, 15 rejected" in findings
+    changelog = _flat("CHANGELOG.md")
+    assert "44 findings: 29 confirmed and fixed, 15 rejected" in changelog
+    packet = _flat("docs", "REVIEW_PACKET_issue3.md")
+    assert "44 findings: 29 were confirmed and fixed, 15 were rejected" in packet
+    for text in (changelog, packet):
+        assert "0x28 export" in text and "_start" in text and "0x103F4" in text
+        assert "10 fail there, not 11" in text and "pull request 38 did land" in text
+        assert "5 are named now" in text
+    assert "0x1C and 0x28 for exports" not in packet

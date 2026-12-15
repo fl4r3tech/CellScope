@@ -44,7 +44,8 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The review
-fixes after that added more tests ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
+fixes after that added more tests, 289 in all
+([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
 the syscall table, 9 for the library tables and 1 for the harvest. They were also
@@ -72,7 +73,8 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`.
+`53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`. The Ghidra runs here and in
+section 6 were made at `fe6f829` and have not been repeated since the review fixes.
 
 ## 3. Syscalls
 
@@ -87,6 +89,18 @@ Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
 | numbered by one tool only | 0 | 0 | 6 (CellScope) |
 | numbered by neither | 2 | 0 | 0 |
 | distinct numbers seen, same name in both | 70 of 70 | 40 of 41 | 1 of 1 |
+
+**Checked without CellScope's code.** `allpaths.py` was rerun on all 453 retail
+game sites after it was rewritten on Capstone 6. It finds one `r11` value on every
+path for 451 of them, the same number CellScope gives each time, whether or not
+`sc` is assumed to keep `r11`. It settles none of the other 2, which CellScope
+leaves unnumbered.
+
+**Functions named after their syscall: 5 on the retail game.** The first v0.6.2
+draft named 24 and the first review fix 8. Each of the 24 was decoded with
+Capstone 6, and a name stayed only when the function sets up one call, makes it
+and returns ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), row A7 and "Chunk 4b"). The
+sites and their numbers did not change.
 
 **Where they disagree, and who is right:**
 
@@ -209,6 +223,10 @@ are outside every function, so Ghidra leaves them as bytes, with the comment).
   which is the low half of the first descriptor's 64-bit code address, not a
   TOC. CellScope v0.6.x reads PSL1GHT's 64-bit descriptors as 32-bit ones. This
   does not touch the syscall or NID results above. It is not fixed in v0.6.2.
+* **CellScope misses `_start` in some Rust programs.** The entry point's descriptor
+  is in the 32-bit form in an otherwise 64-bit `.opd`, so CellScope rejects it. In
+  the Rust release programs tested, the 198 syscall sites in `_start` are found
+  with the right numbers but belong to no function. It is not fixed in v0.6.2.
 * **The text of 17 of Ps3GhidraScripts' 24 issues was not read.** All 24 are
   closed. Issues 1, 5, 10, 19, 22, 24 and 41 were read, the others by title only, so
   a detail in one that bears on a claim may not have been seen.

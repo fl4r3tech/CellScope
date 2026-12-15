@@ -29,12 +29,16 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **Only documented library entry sizes are read.** Exports are 0x1C and
   imports 0x2C, the two layouts psdevwiki gives, with the sources in
   `libraries.py`. psdevwiki only mentions a 0x28 export for 64 bit, with a
-  question mark and no layout, so a 0x28 entry is reported, not decoded. The 0x20, 0x1C and 0x30 sizes CellScope also accepted have no
+  question mark and no layout, so a 0x28 export, which v0.6.1 read, is now
+  reported in the warnings instead. The other sizes CellScope accepted have no
   source and appear in no program tested. An entry of any other size is now
   listed in the warnings instead of skipped silently, and so is each one after
   it: the walk steps over a bad entry by its own size, reports an entry that
   runs past the end of the table, and reports any bytes it passes over while
   looking for the next entry.
+- **Import names no longer help decide which NID hash is in use.** An import name
+  must pass the PS3's hash. Another hash is used only when the module's exports
+  show it. The names found in the programs tested are the same as before.
 - **Import names are only taken from a symbol when the name hashes to the NID.**
   A stub's symbol is the stub's name, which PSL1GHT makes up
   (`ioPadGetData_stub` for `cellPadGetData`). v0.6.1 used 100 such names as NID
@@ -61,15 +65,29 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 
 ### Changed
 
-- **What CellScope says about Ps3GhidraScripts.** The word "replaces" is gone
-  from the README and this changelog. Every statement about it was checked
+- **What CellScope says about Ps3GhidraScripts.** The README
+  and this changelog no longer say CellScope replaces it. Every statement about it was checked
   against its source, a run of its scripts, and its history. The wrong and
   unproven ones are removed. The checks, one row per statement, are in
   [docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
 - **The README states the NID coverage.** On the retail game, Ps3GhidraScripts'
   database names all 203 imports and CellScope's names 57.
 - **Syscall sites in Ghidra get a comment** at the `sc` saying which call it
-  makes. A function that only wraps one syscall is named after it.
+  makes.
+- **Only a real syscall wrapper is named after its syscall.** The function may set
+  up the call, make it and return, nothing more. An earlier draft of this release
+  named any small function with one syscall in it, 24 on the retail game, and most
+  of those names were wrong for the whole function: a wait loop was called
+  `sys_timer_usleep`. Each of the 24 was decoded with Capstone, which shares no
+  code with CellScope. 16 went when the rule was tightened, and 3 of the 8 left
+  went after: two take milliseconds, one returns the seconds and not the error
+  code. 5 are named now. Every `sc` keeps its number and its comment.
+- **Corrected while this release was in review.** Three outside reviews gave 44
+  findings: 29 confirmed and fixed, 15 rejected with the evidence
+  ([docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md)). Among the corrections to
+  earlier drafts: Ps3GhidraScripts' pull request 38 did land, so 33 of its 38
+  landed and 5 did not. The issue #3 fixes came with 23 new tests, not 22, and 18
+  of them fail on v0.6.1. Of the 12 syscall discovery tests 10 fail there, not 11.
 
 - **For scripts that use the Python API.** `find_syscall_stubs` is replaced by
   `find_syscalls` (with a code analyzer) and `find_syscalls_in_space` (without
@@ -87,6 +105,12 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   sets `r2` to 0x103F4, which is not a TOC. Ps3GhidraScripts sets the same value.
   The syscall and NID results above do not depend on it. It is not fixed in this
   release ([docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), section 7).
+- **`_start` is missed in some Rust programs.** The toolchain writes the entry
+  point's descriptor in the 32 bit form and the others in the 64 bit form.
+  CellScope reads the whole `.opd` in one form, rejects that entry with a warning,
+  and does not list `_start` as a function. In the Rust release programs tested,
+  the syscall sites in it are found with the right numbers, 198 of 198, but belong
+  to no function. It is not fixed in this release.
 - **Unusual library entries are tested on hand-built tables only.** No program
   tested has an export entry that is not 0x1C or an import entry that is not
   0x2C, so the warnings for those sizes, and for tables that cross a gap or run

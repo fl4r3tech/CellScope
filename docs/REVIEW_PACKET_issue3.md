@@ -2,7 +2,7 @@
 
 This packet is for reviewing the issue #3 fixes before v0.6.2 is released. It holds
 the issue, the references, the checks behind every statement, the changelog
-section, and the reply drafted for the issue. The code changes are in the pull
+section, the reply drafted for the issue, and the findings of the outside reviews. The code changes are in the pull
 request and in the comparison against v0.6.1. Nothing here is released yet.
 
 ## 1. Issue #3, in full
@@ -93,7 +93,8 @@ The `libraries.py` docstring says Sony shipped 0x1C, 0x20 and 0x2C entry sizes. 
   <https://github.com/RPCS3/rpcs3/blob/33afa21ffc9d/rpcs3/Emu/Cell/PPUFunction.cpp>
 * Ps3GhidraScripts pull requests (all 38 read from `refs/pull`, numbers 2 to 62):
   <https://github.com/clienthax/Ps3GhidraScripts/pulls?q=is%3Apr>
-* Ps3GhidraScripts issues (24, all closed, read by title on Dec 14, 2026):
+* Ps3GhidraScripts issues (24, all closed, 7 read in full and 17 by title on
+  Dec 14, 2026):
   <https://github.com/clienthax/Ps3GhidraScripts/issues?q=is%3Aissue>
 
 ## 3. The claims file (docs/PS3GHIDRASCRIPTS_CLAIMS.md)
@@ -111,8 +112,8 @@ it.**
 
 1. **Source.** Ps3GhidraScripts at commit
    [`ea29835ae0d1412d8a7795dc49142ed51acb72cd`](https://github.com/clienthax/Ps3GhidraScripts/tree/ea29835ae0d1412d8a7795dc49142ed51acb72cd)
-   (Nov 7, 2026, the newest commit on Dec 14, 2026). Line numbers below are at that
-   commit.
+   (written Nov 7, 2026, committed Nov 15, 2026, the newest commit on Dec 14,
+   2026). Line numbers below are at that commit.
 2. **Running it.** The scripts were run unmodified, the way its README's "Headless
    mode" section says: import with `-processor PowerPC:BE:64:A2ALT-32addr -cspec
    default -noanalysis -postScript AnalyzePs3Binary.java`, then auto analysis with
@@ -126,16 +127,22 @@ it.**
      matrix, with Java 21. Ghidra 11.4.2's `TaskMonitor` still has
      `checkCanceled()`, and Ghidra 12.2's does not (checked in both `Utility.jar`
      files).
-3. **History, pull requests and issues.** All 97 commits on every branch were
+3. **History, pull requests and issues.** All 97 commits on its branches were
    checked for older versions of each claim. All 38 pull requests (numbers 2 to 62)
-   were read from the repository itself (`refs/pull`): 32 landed on `master`, some
-   by rebase, so they were matched by content, and 6 did not (2, 30, 38, 40, 53,
-   60). The issues page, read on Dec 14, 2026 with the Open filter, lists no open
+   were read from the repository itself (`refs/pull`): 33 landed on `master`, some
+   by rebase or squash, so they were matched by content, and 5 did not (2, 30, 40, 53, 60).
+   The list is published: `tests/data/ps3ghidrascripts_history.tsv` has every
+   commit, every pull request with where it landed, and the searches behind "no
+   commit mentions". `tools/verification/history_audit.py` writes it from a clone,
+   so anyone can run it again. It covers the repository as it was on Dec 14, 2026.
+   The issues page, read on Dec 14, 2026 with the Open filter, lists no open
    issues. The other 24 numbers from 1 to 62 (1, 4, 5, 7, 10, 12, 17, 19 to 25, 28,
    29, 41, 42, 46, 47, 52, 54, 55, 59) are all closed issues: the same page with the
-   Closed filter lists exactly these 24, with their titles and comment counts. Their
-   text and comments could not be read here, so an issue counts as evidence only
-   for what its title says. What the tracker shows for each row is in
+   Closed filter lists exactly these 24, with their titles and comment counts. The
+   text of seven of them, 1, 5, 10, 19, 22, 24 and 41, was read on Dec 14, 2026 (5, 10,
+   22, 24 and 41 from screenshots of every comment, where long lines of logs and code
+   are cut off). The text of the other 17 could not be read here, so each of
+   those counts as evidence only for what its title says. What the tracker shows for each row is in
    "The tracker, row by row" at the end.
 4. **The version before the 2026 changes.** Two pull requests changed how the
    scripts behave in 2026: 56 (on `master` Apr 9) catches a failed `createData`
@@ -148,8 +155,10 @@ it.**
 
 Verdicts: **confirmed**, **wrong**, **unproven** (no evidence either way, so it was
 removed), **true for an older version only**. No statement turned out to be true
-only for an older version. The data files and the way syscalls and NIDs are found
-are the same in every commit checked. `d8893f6` ran to the end on all three real
+only for an older version. The data files changed twice in its history:
+`54ab5e9` (Nov 5, 2021) added 28 NIDs to `nids.txt` (9,072 entries to 9,100), and
+`d3d76fa` (Apr 19, 2025) corrected the spelling of comments in `syscall.txt`. Both
+files are the same at `d8893f6` and `ea29835`. `d8893f6` ran to the end on all three real
 binaries and gave the same symbols, NID names and syscall numbers as `ea29835`.
 The only difference was one retail game `sc` that fell outside every function
 without the newer pre script, so it was not named.
@@ -163,8 +172,8 @@ without the newer pre script, so it was not named.
 | 3 | README.md:11 | "every internal API change breaks them" | partly: one case shown, "every" not | On Ghidra 12.2, `DefinePS3Syscalls.java` line 250 calls `tMonitor.checkCanceled()`, which Ghidra 12.2 no longer has: the run fails with `error: cannot find symbol ... method checkCanceled()`. Its CI builds the extension with `./gradlew`, which packs the scripts without compiling them, so the CI passes anyway. | Replaced by this one case. |
 | 4 | README.md:11 to 13 | "a stack trace from inside Ghidra that you cannot reproduce outside the GUI" | wrong | Its README lines 45 to 54 document headless mode (added Nov 15, 2026, pull request 62), and every run here was headless, `d8893f6` from before that included. | Removed. |
 | 5 | README.md:13 to 15 | When the analyzer fails to infer `r2`, every TOC reference silently disappears. | wrong | `AnalyzePs3Binary.setR2` (lines 308 to 317) sets `r2` on every memory block before analysis. On the retail game every memory block held the same `r2` value afterwards (see the note below the table). `AssignPs3R2FromOpd` (lines 116 to 140) sets it per function from the descriptors. | Removed. |
-| 6 | README.md:146 | Signatures are "the successor to `MakePpcSig.py`". | wrong as a statement about Ps3GhidraScripts | No file named `MakePpcSig.py`, and no signature script, is in any of its 97 commits on any branch. Where that script comes from is not known here. | Removed. |
-| 7 | README.md:440 | "CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`." | "replaces" wrong (see row 1) | | Reworded: started after working with it, which does not replace it, with the import counts. |
+| 6 | README.md:146 | Signatures are "the successor to `MakePpcSig.py`". | wrong as a statement about Ps3GhidraScripts | No file named `MakePpcSig.py`, and no signature script, is in any of its 97 commits on any branch or in any pull request (see the published list). Where that script comes from is not known here. | Removed. |
+| 7 | README.md:440 | "CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`." | "replaces" wrong (see row 1) | | Reworded: "inspired by" kept, and the next sentence says CellScope does not replace it, with the import counts. |
 | 8 | CHANGELOG.md:156 | "It replaces the Java `Ps3GhidraScripts` extension and, unlike it, handles PRX relocations." | "replaces" wrong. Relocations confirmed | Its README line 5: "Relocations are not currently supported." On the SDK-built PRX (3,602 relocations), Ghidra did not disassemble three functions in its run that CellScope analyzed after relocating (VERIFICATION, section 3). | "replaces" removed. |
 | 9 | ghidra_scripts/PS3_MakeSig.py:7 to 10 | "The successor to MakePpcSig.py", and "the old script kept those bytes fixed". | wrong as a statement about Ps3GhidraScripts (see row 6) | | Removed. The comment now says what PS3_MakeSig does. |
 | 10 | src/cellscope/analysis/sigs.py:1, 17 to 22 | The same, and "the old script kept those bytes fixed and produced a signature that broke on the next build". | wrong as a statement about Ps3GhidraScripts (see row 6) | | Removed. |
@@ -174,14 +183,21 @@ without the newer pre script, so it was not named.
 | 14 | src/cellscope/pipeline.py:16 to 17 | "Silent guessing is what made the old toolkit hard to trust" | wrong | Unknown NIDs are printed (row 12). A syscall whose number cannot be worked out is printed and bookmarked (`DefinePS3Syscalls` lines 291 to 293). The retail game run printed and bookmarked 2. | Removed. |
 | 15 | src/cellscope/ps3/libraries.py:11 to 13 | "Sony shipped 0x1C, 0x20 and 0x2C variants. Hardcoding one is why the old scripts desynced and produced garbage on unusual modules." | partly | It does use fixed sizes: the entry count is the table size divided by 0x2C for imports and 0x1C for exports (`AnalyzePs3Binary` lines 322, 338, 356, 367, and the same for exports). But 0x20 has no source, every entry in every test binary is 0x2C or 0x1C, and no case of it going wrong was found. | Removed. The docstring now cites psdevwiki and RPCS3 for the sizes. |
 | 16 | src/cellscope/ps3/moduleinfo.py:5 to 8 | It "located these structures by trusting one thing: a segment type, or a fixed arithmetic trick on program header 0", and "the whole run failed" on unusual binaries. | partly | It does find them by program header type (`AnalyzePs3Binary` lines 111 to 133), as RPCS3's loader does. No failure was found: it ran on all three real test binaries. It stopped only on the synthetic test image, which has no section headers (it looks for `.opd` by name). | Removed. |
-| 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | wrong, by issue titles | Its 24 issues are all closed. Two titles name an eboot ([4](https://github.com/clienthax/Ps3GhidraScripts/issues/4), [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20)). Eight are about a Ghidra version or the scripts not loading ([17](https://github.com/clienthax/Ps3GhidraScripts/issues/17), [21](https://github.com/clienthax/Ps3GhidraScripts/issues/21), [23](https://github.com/clienthax/Ps3GhidraScripts/issues/23), [55](https://github.com/clienthax/Ps3GhidraScripts/issues/55), [59](https://github.com/clienthax/Ps3GhidraScripts/issues/59), [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19), [52](https://github.com/clienthax/Ps3GhidraScripts/issues/52), [54](https://github.com/clienthax/Ps3GhidraScripts/issues/54)). Even if the five crash reports whose text was not read ([7](https://github.com/clienthax/Ps3GhidraScripts/issues/7), [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22), [24](https://github.com/clienthax/Ps3GhidraScripts/issues/24), [42](https://github.com/clienthax/Ps3GhidraScripts/issues/42), [46](https://github.com/clienthax/Ps3GhidraScripts/issues/46)) were all about an eboot, that would make seven, fewer than eight. No pull request mentions `EBOOT` or `SELF`. | Removed. |
+| 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | unproven | No count backs it. Two of its 24 issue titles name an eboot ([4](https://github.com/clienthax/Ps3GhidraScripts/issues/4), [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20)), but a title does not say what caused the report, and several reports have titles that name no cause. So the titles can neither show the statement nor rule it out. No pull request mentions `EBOOT` or `SELF`. | Removed. |
 | 18 | src/cellscope/errors.py:6 to 7 | The parser's error design is "the whole reason the old toolkit was painful to debug". | unproven | No evidence. An opinion stated as fact. | Removed. |
 
 Note on row 5: the claim is wrong as written. What is true, and what the
 verification shows, is narrower: `AnalyzePs3Binary` gives the whole program one
-`r2`, the one in the first descriptor, so in a program with more than one TOC the
-functions of the second TOC get the first one's value unless `AssignPs3R2FromOpd`
-is also run. Its README does not list `AssignPs3R2FromOpd` among the steps.
+`r2`.
+
+* In an executable it is the one in the first descriptor of `.opd` (`handleExec`,
+  lines 69 to 91), so in a program with more than one TOC the functions of the
+  second TOC get the first one's value unless `AssignPs3R2FromOpd` is also run. Its
+  README does not list `AssignPs3R2FromOpd` among the steps.
+* In a PRX it is `gp_value` from the module information (`setR2FromModuleInfo`,
+  lines 302 to 306). `AssignPs3R2FromOpd` does not handle PRX files: it prints
+  "Wrong type of file" and stops (lines 78 to 82).
+
 CellScope does not say this anywhere public. It is recorded here only because it
 explains a difference in the comparison.
 
@@ -199,29 +215,29 @@ against real data. These were.
 #### The tracker, row by row
 
 What Ps3GhidraScripts' pull requests and issues say about each row. "Landed" means
-the change is on `master` at `ea29835`. Issues were read by title only (see "How
-each statement was checked"), so an issue is listed when its title bears on the
-row, and what its text says is not known.
+the change is on `master` at `ea29835`. Except for 1, 5, 10, 19, 22, 24 and 41, issues were read by title only
+(see "How each statement was checked"), so any other issue is listed when its title bears
+on the row, and what its text says is not known.
 
 | # | Tracker evidence |
 |---|---|
 | 1 | Nothing relevant. |
 | 2 | Backs it. Pull requests [44](https://github.com/clienthax/Ps3GhidraScripts/pull/44), [45](https://github.com/clienthax/Ps3GhidraScripts/pull/45), [49](https://github.com/clienthax/Ps3GhidraScripts/pull/49), [50](https://github.com/clienthax/Ps3GhidraScripts/pull/50), [51](https://github.com/clienthax/Ps3GhidraScripts/pull/51), [57](https://github.com/clienthax/Ps3GhidraScripts/pull/57) and [58](https://github.com/clienthax/Ps3GhidraScripts/pull/58) (landed) each add Ghidra versions to the build matrix, one `.zip` per version. Issues [23](https://github.com/clienthax/Ps3GhidraScripts/issues/23), [55](https://github.com/clienthax/Ps3GhidraScripts/issues/55) and [59](https://github.com/clienthax/Ps3GhidraScripts/issues/59) ask for builds for newer Ghidra versions. |
-| 3 | Backs the "partly" with more cases. The scripts needed changes for Ghidra 9.2 ([2](https://github.com/clienthax/Ps3GhidraScripts/pull/2) and the commits before it, which change which ELF header fields are read), 10.3 (`cbbdf6c`, a changed `ConstantPropagationContextEvaluator` constructor in `DefinePS3Syscalls`), 11.0 (`5f6fd26`, `ExtensionUtils` moved package) and 12.2 (`checkCanceled`, not fixed). [26](https://github.com/clienthax/Ps3GhidraScripts/pull/26) dropped builds before 10.3 "as the API has changed", and [40](https://github.com/clienthax/Ps3GhidraScripts/pull/40) (not merged) is titled "bump ghidra APIs". Issue titles name Ghidra versions it did not work with, [17](https://github.com/clienthax/Ps3GhidraScripts/issues/17) (10.1.3) and [21](https://github.com/clienthax/Ps3GhidraScripts/issues/21) (10.2.2), and scripts not compiling or not showing, [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19), [52](https://github.com/clienthax/Ps3GhidraScripts/issues/52) and [54](https://github.com/clienthax/Ps3GhidraScripts/issues/54). [24](https://github.com/clienthax/Ps3GhidraScripts/issues/24) reports a null from `Data.getComponent(int)`, the call the 9.2 changes were about. Their text was not read. No pull request or issue title mentions `checkCanceled`. Four breaks are shown, not every change. |
+| 3 | Backs the "partly" with more cases. The scripts needed changes for Ghidra 9.2 ([2](https://github.com/clienthax/Ps3GhidraScripts/pull/2) and the commits before it, which change which ELF header fields are read), 10.3 (`cbbdf6c`, a changed `ConstantPropagationContextEvaluator` constructor in `DefinePS3Syscalls`), 11.0 (`5f6fd26`, `ExtensionUtils` moved package) and 12.2 (`checkCanceled`, not fixed). [26](https://github.com/clienthax/Ps3GhidraScripts/pull/26) dropped builds before 10.3 "as the API has changed", and [40](https://github.com/clienthax/Ps3GhidraScripts/pull/40) (not merged) is titled "bump ghidra APIs". Issue titles name Ghidra versions it did not work with, [17](https://github.com/clienthax/Ps3GhidraScripts/issues/17) (10.1.3) and [21](https://github.com/clienthax/Ps3GhidraScripts/issues/21) (10.2.2), and scripts not compiling or not showing, [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19), [52](https://github.com/clienthax/Ps3GhidraScripts/issues/52) and [54](https://github.com/clienthax/Ps3GhidraScripts/issues/54). Issue 19's text was read: the cause was never found, and one user got past it with an older Java, so it is not shown to be a Ghidra API break. The text of the others was not read. No pull request or issue title mentions `checkCanceled`. Four breaks are shown, not every change. |
 | 4 | Verdict holds, evidence corrected. The "Headless mode" section came with [62](https://github.com/clienthax/Ps3GhidraScripts/pull/62) (landed Nov 15, 2026). Its commit message says headless runs without the extension installed used to stop at the first import stub (reproduced here at `d8893f6`), and that runs with the extension installed already worked (the baseline it compares against). The README line numbers were given as 45 to 56. The file has 54 lines. |
-| 5 | Nothing that changes it. Issue [5](https://github.com/clienthax/Ps3GhidraScripts/issues/5) is titled "TOC incorrectly parsed on prototype elfs" (opened between Nov 2020 and May 2021, around when `54ff88e` added OPD parsing), and [41](https://github.com/clienthax/Ps3GhidraScripts/issues/41) asks about `r2`. Their text was not read. The verdict rests on the code at `ea29835` and the runs. |
+| 5 | The statement stays wrong as written, but users did report TOC problems. Issue [5](https://github.com/clienthax/Ps3GhidraScripts/issues/5) is titled "TOC incorrectly parsed on prototype elfs" and [41](https://github.com/clienthax/Ps3GhidraScripts/issues/41) "Understanding R2 register". Both were read, and both are about prototype builds. In 5 the user reports that `AnalyzePs3Binary` picks the wrong TOC, and clienthax's answer is to use auto analysis and then the script that sets `r2` from `.opd`. In 41 the user had wrong `r2` values from `AnalyzePs3Binary` too, then ran the `.opd` script: it found 3 TOCs and set many functions correctly, but some functions got no `r2` at all, partly because Ghidra had no function at their address and partly for a reason the thread does not find. The user set those by hand. clienthax closed it with "Mostly fixed by ghidra fixes now". That fits the code at `ea29835` (see the note on row 5): one value for the whole program unless the second script is run. It shows wrong values, and missing ones for some functions of a prototype, not every TOC reference disappearing, which is what the statement said. |
 | 6 | Backs it. No pull request or branch mentions `MakePpcSig`. |
 | 7 | Nothing relevant. |
 | 8 | Backs the relocations part. No pull request mentions relocations, and README line 5 is the same in every commit. Issue [47](https://github.com/clienthax/Ps3GhidraScripts/issues/47) asks how to decompile static libraries. Its text was not read. |
 | 9 | Backs it (see row 6). |
 | 10 | Backs it (see row 6). |
 | 11 | Backs it. [48](https://github.com/clienthax/Ps3GhidraScripts/pull/48) (landed) changes only comment typos in `data/syscall.txt` and `DefinePS3Syscalls.java`, and 62 only changes where `syscall.txt` is found. `d8893f6` numbered every `sc` it reached the same way. |
-| 12 | Backs it. The commit message of 62 reports its own test printing the same 76 unknown NIDs with and without the change. Issue [12](https://github.com/clienthax/Ps3GhidraScripts/issues/12) ("New nid") and [10](https://github.com/clienthax/Ps3GhidraScripts/issues/10) (about the script not asking for `nids.txt`) treat the NID table as a file users add to and point the script at. [53](https://github.com/clienthax/Ps3GhidraScripts/pull/53) (Oct 2025, not merged) would rewrite 1,663 names in `nids.txt` as demangled C++ names. It is not part of the published file. |
+| 12 | Backs it. The commit message of 62 reports its own test printing the same 76 unknown NIDs with and without the change. The title of issue [12](https://github.com/clienthax/Ps3GhidraScripts/issues/12) is "New nid". Commit `54ab5e9` added 28 NIDs to the file (see above), so the table was kept up to date. [53](https://github.com/clienthax/Ps3GhidraScripts/pull/53) (Oct 2025, not merged) would rewrite 1,663 names in `nids.txt` as demangled C++ names. It is not part of the published file. |
 | 13 | Nothing that changes it. The count of 9,091 is for the published `nids.txt`. If 53 were merged, its 1,663 demangled names would no longer hash to their NIDs as written. |
-| 14 | Backs it for `ea29835`. [56](https://github.com/clienthax/Ps3GhidraScripts/pull/56) (landed Apr 9, 2026) prints "Could not create data at" where a failed `createData` used to stop the script, and 62 shows unknown NIDs being printed. Issue [10](https://github.com/clienthax/Ps3GhidraScripts/issues/10) (2021, about the script not asking for `nids.txt`) might describe an older version that went on without names. Its text was not read. |
+| 14 | Backs it for `ea29835`. [56](https://github.com/clienthax/Ps3GhidraScripts/pull/56) (landed Apr 9, 2026) prints "Could not create data at" where a failed `createData` used to stop the script, and 62 shows unknown NIDs being printed. Issue [10](https://github.com/clienthax/Ps3GhidraScripts/issues/10) (2021, text read) says the script never asks for `nids.txt` (its title spells it `ndis.txt`), and clienthax answers that the file is bundled in the extension now. That is no sign of silent guessing: since `0eb1987` (Mar 22, 2021) the file comes inside the extension, and in every commit with the scripts the code calls `askFile` when it does not find it, so no version goes on without it. Issue [1](https://github.com/clienthax/Ps3GhidraScripts/issues/1) (2020, text read) also says the script did not ask: there it had already stopped on an error, fixed in `e040832`. |
 | 15 | Nothing relevant. No pull request changes an entry size. |
-| 16 | Verdict holds, and the failure part has support. Issue [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22) reports a `NullPointerException` because `shData` is null. `Ps3ElfUtils.getSections` (lines 120 to 123) still reads every section header entry without a null check, so a file whose section headers are not where it expects can still stop the run. Issue [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) reports that the ELF header of an eboot was not found. Before 56 a failed `createData` also stopped the whole run. `d8893f6`, from before 56, ran to the end on all three real binaries. The synthetic image stops both versions at the same call (`applyDataForce` from `handleExec`, line 71), which 56 did not change. |
-| 17 | Changes the verdict from unproven to wrong, by issue titles (see the row). Issues [4](https://github.com/clienthax/Ps3GhidraScripts/issues/4) and [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) are the only titles that name an eboot. |
+| 16 | Verdict holds, and no issue adds to it. Issues [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22) ("shData" is null) and [24](https://github.com/clienthax/Ps3GhidraScripts/issues/24) (a null from `Data.getComponent(int)`) are not evidence of a failure on a normal PS3 program. Both were read. Both errors come from `Ps3ElfUtils.parseSections`. 22's user closed it after finding they had taken the PS3 for little endian. 24 was about a program from a CTF competition, which clienthax said does not seem to follow some of the script's assumptions. Another contributor later asked there which endianness was picked, no answer is shown, and it was closed after that contributor's README change landed ([39](https://github.com/clienthax/Ps3GhidraScripts/pull/39)), so its cause is not confirmed. That README change is line 11, which gives 22's mistake as a known one: "Make sure to select the BIG endian, otherwise the scripts will throw an error". Issue [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) is titled "Cannot find elf header of eboot", cause not known here. Before 56 a failed `createData` also stopped the whole run. `d8893f6`, from before 56, ran to the end on all three real binaries. The synthetic image stops both versions at the same call (`applyDataForce` from `handleExec`, line 71), which 56 did not change. |
+| 17 | Does not settle it. Issues [4](https://github.com/clienthax/Ps3GhidraScripts/issues/4) and [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) are the only titles that name an eboot. An earlier version of this file counted titles and called the statement wrong. Counting titles cannot show how often something was the cause, so the verdict is unproven. Another reviewer quotes 4's error, a `NullPointerException` in `applyProcessInfo`, and says `7d72232` closed it. That commit is on `master` (Jan 7, 2021) and makes the script search for the program headers instead of assuming where they are, so that error led to a fix in the script. The first reviewer says the same issue also had trouble unpacking the file at the start. In three of the issues read in full the user had a decrypted file: the user in [1](https://github.com/clienthax/Ps3GhidraScripts/issues/1) had decrypted the program first, and the user in [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19) got the same script loading error with three decrypted eboots, and the user in [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22) had decrypted theirs too. |
 | 18 | Nothing relevant. |
 | A to C | Nothing relevant. These are about CellScope. |
 
@@ -272,15 +288,38 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 229 passed, 0 failed, 0 skipped
 ```
 
-v0.6.1 had 206. The new tests were also run against v0.6.1. Of the 12 syscall
-discovery tests, 11 fail there. The one that passes checks that a stray `sc` word
-is not reported, which v0.6.1 also got right. Of the 9 table tests, 6 fail. The 3
-that pass pin behavior that was already right. The new harvest test fails. Each
-of the 8 pieces of the new syscall code was broken in turn, and a test caught
-every one.
+These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The review
+fixes after that added more tests, 289 in all
+([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
+
+v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
+the syscall table, 9 for the library tables and 1 for the harvest. They were also
+run against the v0.6.1 code, where 18 of them fail:
+
+| | new tests | fail on v0.6.1 | pass on v0.6.1 |
+|---|---|---|---|
+| syscall discovery | 12 | 10 | 2 |
+| syscall table | 1 | 1 | 0 |
+| library tables | 9 | 6 | 3 |
+| harvest | 1 | 1 | 0 |
+
+The 5 that pass pin behavior v0.6.1 already had right (a stray `sc` word is not
+reported, and an `li` and `sc` together outside every function are found, among
+them).
+
+As committed, `tests/test_syscall_sites.py` cannot be collected on v0.6.1, because
+it imports `find_syscalls`, which is new. `tools/verification/baseline_tests.py
+fe6f829` does the run above: it puts v0.6.1's `src` under these tests with a small
+adapter that calls v0.6.1's `find_syscall_stubs` and reports its results the new
+way. An earlier version of this section gave 11 of 12 for syscall discovery from a
+run whose adapter was not kept. With the published one it is 10 of 12.
+
+Each of the 8 pieces of the new syscall code was also broken in turn by hand, and a
+test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`.
+`53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`. The Ghidra runs here and in
+section 6 were made at `fe6f829` and have not been repeated since the review fixes.
 
 #### 3. Syscalls
 
@@ -295,6 +334,18 @@ Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
 | numbered by one tool only | 0 | 0 | 6 (CellScope) |
 | numbered by neither | 2 | 0 | 0 |
 | distinct numbers seen, same name in both | 70 of 70 | 40 of 41 | 1 of 1 |
+
+**Checked without CellScope's code.** `allpaths.py` was rerun on all 453 retail
+game sites after it was rewritten on Capstone 6. It finds one `r11` value on every
+path for 451 of them, the same number CellScope gives each time, whether or not
+`sc` is assumed to keep `r11`. It settles none of the other 2, which CellScope
+leaves unnumbered.
+
+**Functions named after their syscall: 5 on the retail game.** The first v0.6.2
+draft named 24 and the first review fix 8. Each of the 24 was decoded with
+Capstone 6, and a name stayed only when the function sets up one call, makes it
+and returns ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), row A7 and "Chunk 4b"). The
+sites and their numbers did not change.
 
 **Where they disagree, and who is right:**
 
@@ -341,10 +392,27 @@ numbers both name, the names are equal except 146 above.
 | named by CellScope only | 0 | 0 | 0 |
 | different names | 0 | 0 | 0 |
 
+Where the counts come from: `compare_imports.py` reads the list of entries from
+the ELF's own import and export tables, with a walker that shares no code with
+CellScope, so an entry CellScope leaves out would be counted as left out. None was
+in the two programs run again on Dec 14, 2026: the retail game has 203 entries and
+the PSL1GHT sample 166, all imports, and CellScope lists every one. The first
+version of the script went through CellScope's own list and could not have shown
+this. Ps3GhidraScripts' names are taken from the `FNID_` labels its script puts on
+each NID, which hold only what its `nids.txt` gave, so a name from the ELF's symbols
+or from Ghidra's analysis cannot be counted as one of its. The retail game cannot
+be shipped, so nobody else can repeat that column. The PSL1GHT column can be
+repeated from PSL1GHT's `sys/threadtest` source.
+
 "Wrong" means the name does not hash to the NID, or for the module's own fixed
 NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
 
-* **Every name Ps3GhidraScripts gives that CellScope does not hashes to the NID.**
+* **Every name either tool gives hashes to its NID**, on the retail game (57 and
+  203 names) and the PSL1GHT sample (66 and 166), the ones both agree on included.
+  `compare_imports.py` first hashed only the names CellScope did not have. It now
+  hashes all of them with its own copy of the hash, and these two programs were run
+  through it again on Dec 14, 2026. The SDK-built PRX was not.
+* **Ps3GhidraScripts names every import here.**
   Its 9,100 entry database names every import here, and CellScope's seed table
   (about 155 entries) names 57 of the retail game's 203. Ps3GhidraScripts is
   better at this, by a wide margin. The README now says so. CellScope cannot copy
@@ -400,9 +468,14 @@ are outside every function, so Ghidra leaves them as bytes, with the comment).
   which is the low half of the first descriptor's 64-bit code address, not a
   TOC. CellScope v0.6.x reads PSL1GHT's 64-bit descriptors as 32-bit ones. This
   does not touch the syscall or NID results above. It is not fixed in v0.6.2.
-* **Only the titles of Ps3GhidraScripts' issues were read.** All 24 are closed.
-  Their text was not read, so a detail in one that bears on a claim may not have
-  been seen. Every pull request was checked
+* **CellScope misses `_start` in some Rust programs.** The entry point's descriptor
+  is in the 32-bit form in an otherwise 64-bit `.opd`, so CellScope rejects it. In
+  the Rust release programs tested, the 198 syscall sites in `_start` are found
+  with the right numbers but belong to no function. It is not fixed in v0.6.2.
+* **The text of 17 of Ps3GhidraScripts' 24 issues was not read.** All 24 are
+  closed. Issues 1, 5, 10, 19, 22, 24 and 41 were read, the others by title only, so
+  a detail in one that bears on a claim may not have been seen.
+  Every pull request was checked
   ([PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md), "The tracker, row by
   row").
 * **Ps3GhidraScripts was run on Ghidra 11.4.2 and CellScope on 12.2.** Both READMEs
@@ -433,18 +506,31 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   right.** In real programs it read none, so that said nothing.
 - **Exports with only variables are kept.** An export entry with no functions
   was dropped with all its variables. The checks also looked only at the
-  function tables. They now check every table an entry uses.
-- **Only documented library entry sizes are read.** Exports are 0x1C (and 0x28,
-  which psdevwiki gives for 64 bit), imports 0x2C, with the sources in
-  `libraries.py`. The 0x20, 0x1C and 0x30 sizes CellScope also accepted have no
+  function tables. They now check every table an entry uses, and every word of
+  each table, not only its first and last: a table that crosses a gap in memory
+  or runs past the file's bytes was read in part with no warning, and is now
+  rejected with one.
+- **Only documented library entry sizes are read.** Exports are 0x1C and
+  imports 0x2C, the two layouts psdevwiki gives, with the sources in
+  `libraries.py`. psdevwiki only mentions a 0x28 export for 64 bit, with a
+  question mark and no layout, so a 0x28 export, which v0.6.1 read, is now
+  reported in the warnings instead. The other sizes CellScope accepted have no
   source and appear in no program tested. An entry of any other size is now
-  listed in the warnings instead of skipped silently.
+  listed in the warnings instead of skipped silently, and so is each one after
+  it: the walk steps over a bad entry by its own size, reports an entry that
+  runs past the end of the table, and reports any bytes it passes over while
+  looking for the next entry.
+- **Import names no longer help decide which NID hash is in use.** An import name
+  must pass the PS3's hash. Another hash is used only when the module's exports
+  show it. The names found in the programs tested are the same as before.
 - **Import names are only taken from a symbol when the name hashes to the NID.**
   A stub's symbol is the stub's name, which PSL1GHT makes up
   (`ioPadGetData_stub` for `cellPadGetData`). v0.6.1 used 100 such names as NID
   names in one PSL1GHT program. In a PRX, the two module entry points were named
   after local labels at the same address. Every import and export name CellScope
-  now gives on the test programs is checked against its NID.
+  now gives on the test programs is checked against its NID. Exported variables
+  are still named from their own data symbols, which this fix first dropped
+  along with the labels.
 - **A module's own exports are named** (`module_start`, `module_stop`,
   `module_info` and three more): their NIDs are fixed values, not hashes. The
   names are RPCS3's.
@@ -453,20 +539,48 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 
 - **55 more syscall names**, 112 in all: every number the test programs use
   that was missing. Each one is named the same by psdevwiki and RPCS3.
+- **Every syscall name is tested against RPCS3.** `tools/check_syscalls.py
+  --write-snapshot` saves RPCS3's name for each number in the table (now from
+  `lv2.cpp` at `33afa21`) to `tests/data/rpcs3_syscalls.tsv`, and the tests
+  hold all 112 entries to it. A spelling RPCS3 uses may only add a leading
+  underscore or a version number to CellScope's name.
 - **`tools/verification/`**: the scripts used for the comparison, so anyone can
   repeat it.
 
 ##### Changed
 
-- **What CellScope says about Ps3GhidraScripts.** The word "replaces" is gone
-  from the README and this changelog. Every statement about it was checked
+- **What CellScope says about Ps3GhidraScripts.** The README
+  and this changelog no longer say CellScope replaces it. Every statement about it was checked
   against its source, a run of its scripts, and its history. The wrong and
   unproven ones are removed. The checks, one row per statement, are in
   [docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
 - **The README states the NID coverage.** On the retail game, Ps3GhidraScripts'
   database names all 203 imports and CellScope's names 57.
 - **Syscall sites in Ghidra get a comment** at the `sc` saying which call it
-  makes. A function that only wraps one syscall is named after it.
+  makes.
+- **Only a real syscall wrapper is named after its syscall.** The function may set
+  up the call, make it and return, nothing more. An earlier draft of this release
+  named any small function with one syscall in it, 24 on the retail game, and most
+  of those names were wrong for the whole function: a wait loop was called
+  `sys_timer_usleep`. Each of the 24 was decoded with Capstone, which shares no
+  code with CellScope. 16 went when the rule was tightened, and 3 of the 8 left
+  went after: two take milliseconds, one returns the seconds and not the error
+  code. 5 are named now. Every `sc` keeps its number and its comment.
+- **Corrected while this release was in review.** Three outside reviews gave 44
+  findings: 29 confirmed and fixed, 15 rejected with the evidence
+  ([docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md)). Among the corrections to
+  earlier drafts: Ps3GhidraScripts' pull request 38 did land, so 33 of its 38
+  landed and 5 did not. The issue #3 fixes came with 23 new tests, not 22, and 18
+  of them fail on v0.6.1. Of the 12 syscall discovery tests 10 fail there, not 11.
+
+- **For scripts that use the Python API.** `find_syscall_stubs` is replaced by
+  `find_syscalls` (with a code analyzer) and `find_syscalls_in_space` (without
+  one). The old name still works and warns. `SyscallStub.addr` is now the `sc`
+  instruction, not the `li` before it, `SyscallStub.function` is the function
+  that holds it, and `number` is None when `r11` is not a known constant there.
+  The JSON export gains a `function` field, and its `number` can be null. With
+  `analyze_code=False` syscalls are still reported, by the straight-line rule
+  only.
 
 ##### Known limitations
 
@@ -475,26 +589,43 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   sets `r2` to 0x103F4, which is not a TOC. Ps3GhidraScripts sets the same value.
   The syscall and NID results above do not depend on it. It is not fixed in this
   release ([docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), section 7).
+- **`_start` is missed in some Rust programs.** The toolchain writes the entry
+  point's descriptor in the 32 bit form and the others in the 64 bit form.
+  CellScope reads the whole `.opd` in one form, rejects that entry with a warning,
+  and does not list `_start` as a function. In the Rust release programs tested,
+  the syscall sites in it are found with the right numbers, 198 of 198, but belong
+  to no function. It is not fixed in this release.
+- **Unusual library entries are tested on hand-built tables only.** No program
+  tested has an export entry that is not 0x1C or an import entry that is not
+  0x2C, so the warnings for those sizes, and for tables that cross a gap or run
+  past the file's bytes, have only been checked on tables built by the tests.
 
 ## 6. The reply drafted for issue #3
 
 Not posted. Written for the maintainer to edit and post himself.
 
-Thanks for taking the time to go through the code and write this up. You were right on almost every point, and checking them properly turned up more problems on my side. Here is where each one landed.
+Thanks for taking the time to go through the code and write this up. You were right on almost every point, and checking them properly turned up more problems on my side. Here is what got fixed, what didn't, and why.
 
-**1. Syscall numbers.** Fixed in v0.6.1, which I released the same day as your issue (crediting you after your post on X). Every entry is now checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and anything they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries, under the same rule.
+**1. Syscall numbers.** Fixed in v0.6.1, which I released the same day as your issue (crediting you after your post on X). Every entry is now checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and anything they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries under the same rule, and a test holds all 112 to RPCS3's table.
 
-**2. Syscall discovery.** You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in every real binary I tested. In v0.6.2 every `sc` in the analyzed code is a site, numbered from what r11 holds there, with a check over every path where paths merge. On a retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11).
+**2. Syscall discovery.** Fixed. You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in every real binary I tested. In v0.6.2 every `sc` in the analyzed code is a site, numbered from what r11 holds there, with a check over every path where paths merge. On a retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11). A separate check built on Capstone, which shares no code with CellScope, agrees on all 451.
 
-**3. Variable-only exports.** Fixed. The checks now cover every table an entry uses, not just the function tables.
+I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so now it names 5. Every `sc` still keeps its number and its comment.
 
-**4. Entry sizes.** Fixed. Only the documented sizes are read now (0x1C and 0x28 for exports, 0x2C for imports, sourced from psdevwiki and RPCS3's loader), and anything else is reported instead of skipped silently.
+**3. Variable-only exports.** Fixed. The checks now cover every table an entry uses, and every word in it, not just the function tables.
 
-**5. The statements about Ps3GhidraScripts.** I went through every one, checking your source at ea29835, running your scripts unmodified, and going through the history. All 18 rows are in docs/PS3GHIDRASCRIPTS_CLAIMS.md. The wrong and unproven ones are removed, including all of the ones you listed and the MakePpcSig.py mentions.
+**4. Entry sizes.** Fixed. Only the two layouts psdevwiki documents are read now, 0x1C for exports and 0x2C for imports. psdevwiki mentions a 0x28 export with a question mark and no layout, and RPCS3's loader doesn't have one either, so a 0x28 entry gets reported instead of read. Any other size is reported too, instead of skipped silently.
 
-**6. NID coverage.** You're right. On the retail game your database names all 203 imports and CellScope's names 57. The README now says that plainly. I haven't pulled in nids.txt because the repo has no license file, so I can't redistribute it. If you're open to adding one, I'd like to use it with credit.
+**5. The statements about Ps3GhidraScripts.** Fixed. I went through every one, checking your source at ea29835, running your scripts unmodified, and going through the history. All 18 rows are in docs/PS3GHIDRASCRIPTS_CLAIMS.md. The wrong and unproven ones are removed, including all of the ones you listed and the MakePpcSig.py mentions. CellScope no longer says it replaces your scripts, because it doesn't. The README credits them as what inspired it.
 
-"Replaces" is gone from the README and the CHANGELOG.
+**6. NID coverage.** Not fixed, but the README now says it plainly. On the retail game your database names all 203 imports and CellScope's names 57. I haven't pulled in nids.txt because the repo has no license file, so I can't redistribute it. If you're open to adding one, I'd like to use it with credit.
+
+Two more things are still wrong in v0.6.2, and both are listed as known limitations:
+
+- On PSL1GHT programs CellScope sets the wrong r2. It reads their 64 bit function descriptors as 32 bit ones. Your scripts end up with the same value on the sample I tested (0x103F4).
+- In Rust programs whose entry descriptor is in the 32 bit form while the rest are 64 bit, CellScope misses the `_start` function. Its syscall sites are still found with the right numbers, but they aren't tied to a function.
+
+Both come from CellScope reading the whole `.opd` table in one form. That needs its own change and its own testing, so it's left for a later release.
 
 Two things I found along the way that you might want to know about:
 
@@ -504,3 +635,72 @@ Two things I found along the way that you might want to know about:
 The fixes are up for review in #4 before v0.6.2 goes out. docs/VERIFICATION_v0.6.2.md has the side by side numbers and every place the two tools disagree. If anything in there is still wrong about your project, tell me and I'll fix it.
 
 Thanks again, and thanks for building Ps3GhidraScripts in the first place.
+
+## 7. Review findings
+
+Three outside reviews of this branch at `fe6f829` gave 44 findings: 29 were
+confirmed and fixed, 15 were rejected because the check showed the code or the
+text was already right, or because the reviewer could not open a page. The letter
+is the review. The evidence for each row, and the test that holds it, is in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md).
+
+What changed in this packet because of them:
+
+* **0x28 exports are reported, not read** (A12). No source gives their layout.
+* **Pull request 38 landed** (A20). 33 of Ps3GhidraScripts' 38 pull requests landed
+  and 5 did not, not 32 and 6.
+* **23 new tests, not 22** (A25). 18 of them fail on v0.6.1. For syscall discovery
+  it is 10 of 12, not 11.
+* **5 functions on the retail game are named after their syscall, not 24** (A7). 16
+  names went with the first fix and 3 more when the 8 left were held to the same
+  evidence. Those functions do more than make the call.
+* **Two limits are stated and not fixed in v0.6.2**: the wrong `r2` on PSL1GHT
+  programs (C9), and the missed `_start` in some Rust programs, found while
+  checking A26.
+
+| ID | Area | Finding | Severity given | Result |
+|---|---|---|---|---|
+| A1 | Syscall table | All 55 additions match, but 13 entries need a spelling alias, so "every name agreed" overstates it | minor | confirmed, fixed |
+| A2 | Syscall tests | The table test pins 8 of 55 additions, and the checker swaps in the RPCS3 alias without checking the canonical name | should fix | confirmed, fixed |
+| A3 | Numbering | A backward branch to an `sc` after `r11` changed keeps the first number | blocking | confirmed, fixed |
+| A4 | Numbering | Logical ops that write `r11` through the RA field (`xor r11,r3,r4`) are missed | blocking | confirmed, fixed |
+| A5 | Numbering | The all paths check does not treat a conditional call (`bnel`) as a call | blocking | confirmed, fixed |
+| A6 | Sites | Every primary opcode 17 word is taken as `sc` inside functions | should fix | confirmed, fixed |
+| A7 | Wrappers | Any unnamed leaf of up to 24 instructions with one numbered `sc` is renamed | should fix | confirmed, fixed |
+| A8 | API | `find_syscall_stubs` is gone, `addr` moved to the `sc`, `number` can be None, and `analyze_code=False` skips syscalls | should fix | confirmed, fixed |
+| A26 | Verification | `allpaths.py` reuses CellScope's decoder and predecessor walk, so it shares their mistakes | should fix | confirmed, fixed |
+| B3 | Syscall table | Numbers and names not checked against psdevwiki and RPCS3 (reviewer could not open the branch) | blocking | rejected |
+| C1 | Syscall table | Listed wrong mappings fixed, checked against RPCS3 | none | rejected |
+| C2 | Sites | Adjacent `li; sc; blr` no longer required, synthetic shapes covered | none | rejected |
+| C7 | Syscall tests | Unit tests pin a subset and use a stand-in `lv2.cpp`, so a drift of an unpinned entry is not caught | should fix | confirmed, fixed |
+| C8 | Syscall table | 341 is seeded while RPCS3 binds the same name at 324 and 341, and 324 is not in the table | minor | rejected |
+| A9 | Library tables | Validation checks only the first and last address, so a table over a gap or zeros passes | blocking | confirmed, fixed |
+| A10 | Library tables | The harvest filter drops every non-function symbol, losing variable names | blocking | confirmed, fixed |
+| A11 | Library tables | Both malformed table tests break the NID and address tables together, and TLS validation is untested | should fix | confirmed, fixed |
+| A12 | Entry sizes | The 0x28 export layout is unverified and the test only pads a 0x1C entry | blocking | confirmed, fixed |
+| A13 | Entry sizes | `_walk` does not check that the declared header fits, and skips entries silently after a bad one | should fix | confirmed, fixed |
+| A14 | Entry sizes | The rejection test does not cover the old 0x1C import size | should fix | confirmed, fixed |
+| C3 | Library tables | Variable-only exports kept, both tables sanity checked | none | rejected |
+| C4 | Entry sizes | Only documented sizes accepted | none | rejected |
+| C9 | Edges | PSL1GHT TOC disclosed, real binaries with 0x28 exports and non 0x2C imports untested | minor | confirmed, fixed |
+| A15 | Claims | Data files said to be identical through history, but upstream `54ab5e9` added 28 NIDs, and the pinned commit date is ambiguous | should fix | confirmed, fixed |
+| A16 | Tracker row 17 | Title counts cannot show root cause frequency, so the verdict should be unproven | should fix | confirmed, fixed |
+| A17 | Tracker row 5 | Issues 5 and 41 hold real TOC evidence, and executables and PRXs need separating | should fix | confirmed, fixed |
+| A18 | Tracker rows 12, 14 | Issue 10 contradicts the speculation about NID names and the claim about pointing at the file | should fix | confirmed, fixed |
+| A19 | Tracker rows 3, 16 | Issue 22 was a wrong endianness choice and issue 24 a CTF binary with no root cause | should fix | confirmed, fixed |
+| A20 | Claims | Absolute statements about all branches, 97 commits and 38 PRs have no published inventory | minor | confirmed, fixed |
+| A21 | Reply draft | The reply says "replaces" is gone, but the changelog still has the word, and a README sentence is ambiguous | minor | confirmed, fixed |
+| A22 | NID verification | `compare_imports.py` does not hash names both tools agree on | should fix | confirmed, fixed |
+| A23 | NID harvest | Names are accepted against any of four hash variants, which makes variant discovery circular | should fix | confirmed, fixed |
+| A24 | Coverage | The 203 versus 57 comparison iterates CellScope's own list and cannot find omissions | should fix | confirmed, fixed |
+| A25 | Baseline tests | The new tests import `find_syscalls`, which v0.6.1 lacks, and the PR says 22 tests while 23 were added | should fix | confirmed, fixed |
+| B1 | Access | Branch and head could not be opened by the reviewer | blocking | rejected |
+| B2 | Access | Issue #3 points could not be checked by the reviewer | blocking | rejected |
+| B4 | Claims | Packet claims and upstream issue 4 not readable by the reviewer | blocking | rejected |
+| B5 | Claims | Upstream issue 5 not readable by the reviewer | blocking | rejected |
+| B6 | Claims | Upstream issues 20, 41, 10, 22, 24 not readable by the reviewer | blocking | rejected |
+| B7 | Tests | Test files not readable by the reviewer | blocking | rejected |
+| B8 | Changelog | PSL1GHT TOC disclosure not checked by the reviewer | blocking | rejected |
+| C5 | Claims | Claims removed or reworded, issue evidence is title only | minor | confirmed, fixed |
+| C6 | NID database | Coverage gap disclosed, "replaces" gone | none | rejected |
+| C10 | Access | Upstream issue bodies were partly unreadable for the reviewer too | unverified | rejected |
