@@ -567,7 +567,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   listed in the warnings instead of skipped silently, and so is each one after
   it: the walk steps over a bad entry by its own size, reports an entry that
   runs past the end of the table, and reports any bytes it passes over while
-  looking for the next entry.
+  looking for the next entry, zero padding aside. It stops after 8,192 steps,
+  and then reports the part of the table it did not read.
 - **Import names no longer help decide which NID hash is in use.** An import name
   must pass the PS3's hash. Another hash is used only when the module's exports
   show it. The names found in the programs tested are the same as before.

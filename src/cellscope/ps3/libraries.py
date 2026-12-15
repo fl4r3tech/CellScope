@@ -312,6 +312,12 @@ def _header_is_sane(space: AddressSpace, h: LibraryHeader, exports: bool = False
 # ---------------------------------------------------------------------------
 
 
+#: Steps the walk takes before it gives up on a table. One step is an entry, or
+#: 4 bytes passed over while looking for the next one, so a damaged range cannot
+#: keep it busy for long.
+MAX_WALK_STEPS = 8192
+
+
 def _walk(
     space: AddressSpace, start: int, end: int, decoder, warnings: List[str], what: str
 ) -> Iterator[LibraryHeader]:
@@ -328,7 +334,9 @@ def _walk(
       own size byte when that is a plausible size, so the next entry is checked
       and reported in turn;
     * otherwise the walk looks for the next entry 4 bytes at a time, and
-      reports the bytes it passed over unless they are all zero (padding).
+      reports the bytes it passed over unless they are all zero (padding);
+    * after :data:`MAX_WALK_STEPS` steps the walk stops, and the part of the
+      table it did not read is reported.
     """
     if start == 0 or end <= start:
         return
@@ -347,7 +355,7 @@ def _walk(
                 )
         skip_from = None
 
-    while addr < end and guard < 8192:
+    while addr < end and guard < MAX_WALK_STEPS:
         guard += 1
         h = decoder(space, addr)
         if h is None:
@@ -382,6 +390,11 @@ def _walk(
         at_boundary = True
         addr += h.struct_size
     report_skipped(min(addr, end))
+    if addr < end:
+        warnings.append(
+            f"{what} table 0x{addr:X} to 0x{end:X} not read: the walk stops after "
+            f"{MAX_WALK_STEPS} steps. Entries there are missing from the results"
+        )
 
 
 def _read_nid_addr_pairs(
