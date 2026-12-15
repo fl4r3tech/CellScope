@@ -87,6 +87,10 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   sets `r2` to 0x103F4, which is not a TOC. Ps3GhidraScripts sets the same value.
   The syscall and NID results above do not depend on it. It is not fixed in this
   release ([docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), section 7).
+- **Unusual library entries are tested on hand-built tables only.** No program
+  tested has an export entry that is not 0x1C or an import entry that is not
+  0x2C, so the warnings for those sizes, and for tables that cross a gap or run
+  past the file's bytes, have only been checked on tables built by the tests.
 
 ## v0.6.1 (2026-12-12): correct syscall names
 
