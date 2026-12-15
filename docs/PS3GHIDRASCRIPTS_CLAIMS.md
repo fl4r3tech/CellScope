@@ -82,9 +82,16 @@ without the newer pre script, so it was not named.
 
 Note on row 5: the claim is wrong as written. What is true, and what the
 verification shows, is narrower: `AnalyzePs3Binary` gives the whole program one
-`r2`, the one in the first descriptor, so in a program with more than one TOC the
-functions of the second TOC get the first one's value unless `AssignPs3R2FromOpd`
-is also run. Its README does not list `AssignPs3R2FromOpd` among the steps.
+`r2`.
+
+* In an executable it is the one in the first descriptor of `.opd` (`handleExec`,
+  lines 69 to 91), so in a program with more than one TOC the functions of the
+  second TOC get the first one's value unless `AssignPs3R2FromOpd` is also run. Its
+  README does not list `AssignPs3R2FromOpd` among the steps.
+* In a PRX it is `gp_value` from the module information (`setR2FromModuleInfo`,
+  lines 302 to 306). `AssignPs3R2FromOpd` does not handle PRX files: it prints
+  "Wrong type of file" and stops (lines 78 to 82).
+
 CellScope does not say this anywhere public. It is recorded here only because it
 explains a difference in the comparison.
 
@@ -112,7 +119,7 @@ on the row, and what its text says is not known.
 | 2 | Backs it. Pull requests [44](https://github.com/clienthax/Ps3GhidraScripts/pull/44), [45](https://github.com/clienthax/Ps3GhidraScripts/pull/45), [49](https://github.com/clienthax/Ps3GhidraScripts/pull/49), [50](https://github.com/clienthax/Ps3GhidraScripts/pull/50), [51](https://github.com/clienthax/Ps3GhidraScripts/pull/51), [57](https://github.com/clienthax/Ps3GhidraScripts/pull/57) and [58](https://github.com/clienthax/Ps3GhidraScripts/pull/58) (landed) each add Ghidra versions to the build matrix, one `.zip` per version. Issues [23](https://github.com/clienthax/Ps3GhidraScripts/issues/23), [55](https://github.com/clienthax/Ps3GhidraScripts/issues/55) and [59](https://github.com/clienthax/Ps3GhidraScripts/issues/59) ask for builds for newer Ghidra versions. |
 | 3 | Backs the "partly" with more cases. The scripts needed changes for Ghidra 9.2 ([2](https://github.com/clienthax/Ps3GhidraScripts/pull/2) and the commits before it, which change which ELF header fields are read), 10.3 (`cbbdf6c`, a changed `ConstantPropagationContextEvaluator` constructor in `DefinePS3Syscalls`), 11.0 (`5f6fd26`, `ExtensionUtils` moved package) and 12.2 (`checkCanceled`, not fixed). [26](https://github.com/clienthax/Ps3GhidraScripts/pull/26) dropped builds before 10.3 "as the API has changed", and [40](https://github.com/clienthax/Ps3GhidraScripts/pull/40) (not merged) is titled "bump ghidra APIs". Issue titles name Ghidra versions it did not work with, [17](https://github.com/clienthax/Ps3GhidraScripts/issues/17) (10.1.3) and [21](https://github.com/clienthax/Ps3GhidraScripts/issues/21) (10.2.2), and scripts not compiling or not showing, [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19), [52](https://github.com/clienthax/Ps3GhidraScripts/issues/52) and [54](https://github.com/clienthax/Ps3GhidraScripts/issues/54). [24](https://github.com/clienthax/Ps3GhidraScripts/issues/24) reports a null from `Data.getComponent(int)`, the call the 9.2 changes were about. Their text was not read. No pull request or issue title mentions `checkCanceled`. Four breaks are shown, not every change. |
 | 4 | Verdict holds, evidence corrected. The "Headless mode" section came with [62](https://github.com/clienthax/Ps3GhidraScripts/pull/62) (landed Nov 15, 2026). Its commit message says headless runs without the extension installed used to stop at the first import stub (reproduced here at `d8893f6`), and that runs with the extension installed already worked (the baseline it compares against). The README line numbers were given as 45 to 56. The file has 54 lines. |
-| 5 | Nothing that changes it. Issue [5](https://github.com/clienthax/Ps3GhidraScripts/issues/5) is titled "TOC incorrectly parsed on prototype elfs" (opened between Nov 2020 and May 2021, around when `54ff88e` added OPD parsing), and [41](https://github.com/clienthax/Ps3GhidraScripts/issues/41) asks about `r2`. Their text was not read. The verdict rests on the code at `ea29835` and the runs. |
+| 5 | The statement stays wrong as written, but users did report TOC problems. Issue [5](https://github.com/clienthax/Ps3GhidraScripts/issues/5) is titled "TOC incorrectly parsed on prototype elfs" and [41](https://github.com/clienthax/Ps3GhidraScripts/issues/41) "Understanding R2 register". Their text was not read here. A reviewer of CellScope's pull request 4 who read both reports that in 5 clienthax pointed the user to the script that sets `r2` from `.opd`, and that in 41 the user found the per function values incomplete, which clienthax later put down largely to Ghidra fixes. That fits the code at `ea29835` (see the note on row 5): one value for the whole program unless the second script is run. It does not show every TOC reference disappearing, which is what the statement said. |
 | 6 | Backs it. No pull request or branch mentions `MakePpcSig`. |
 | 7 | Nothing relevant. |
 | 8 | Backs the relocations part. No pull request mentions relocations, and README line 5 is the same in every commit. Issue [47](https://github.com/clienthax/Ps3GhidraScripts/issues/47) asks how to decompile static libraries. Its text was not read. |

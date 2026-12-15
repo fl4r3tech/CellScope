@@ -69,3 +69,20 @@ def test_a16_the_most_common_report_claim_is_unproven():
     for table in ("statements", "tracker"):
         row = _row(17, table)
         assert "by issue titles" not in row and "by title count" not in row
+
+
+# Finding A17: r2 comes from the first descriptor in an executable and from the
+# module information in a PRX, and the tracker does hold TOC reports.
+
+def test_a17_the_r2_row_separates_executables_from_prxs():
+    note = _claims().split("Note on row 5:")[1].split("## Statements about CellScope")[0]
+    assert "In an executable" in note and "In a PRX" in note
+    assert "gp_value" in note and "setR2FromModuleInfo" in note
+    assert "does not handle PRX files" in note
+
+
+def test_a17_the_tracker_row_says_there_were_toc_reports():
+    row = _row(5, "tracker")
+    assert "Nothing that changes it" not in row
+    assert "/issues/5)" in row and "/issues/41)" in row
+    assert "reviewer" in row          # whose reading of the text it rests on
