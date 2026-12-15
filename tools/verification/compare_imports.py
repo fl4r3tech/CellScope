@@ -14,8 +14,10 @@ Ps3GhidraScripts' names are read from the `FNID_` labels AnalyzePs3Binary puts o
 every NID word. Those hold only what its nids.txt gave (or `<module>_0xNID` when
 it has no name), never a name from the ELF's symbols or from Ghidra's analysis.
 
-Every name either tool gives is hashed here, the ones both agree on included,
-with a hash written out below so that a mistake in CellScope's cannot hide.
+Every name either tool gives is checked here, the ones both agree on included,
+with a hash written out below so that a mistake in CellScope's cannot hide. A few
+NIDs are fixed values that no name hashes to. Those names are held to the lists
+below and counted apart ("fixed NID"), because a hash says nothing about them.
 
 A PRX keeps its table pointers in relocations, which the walker does not apply.
 For a PRX the entries are the NID words that carry a label, and the report says
@@ -28,11 +30,14 @@ import struct
 import sys
 
 SUFFIX = bytes.fromhex("6759659904250490566427499489741A")
-# fixed NIDs, not hashes: RPCS3 rpcs3/Emu/Cell/PPUFunction.cpp
+# Fixed NIDs, not hashes. The first six are in RPCS3's rpcs3/Emu/Cell/PPUFunction.cpp.
+# The last three are only in Ps3GhidraScripts' nids.txt (lines 1009, 2596 and 5992 at
+# ea29835), so they show what that file says and not that the names are right.
 MODULE_NIDS = {
     0x0D10FD3F: "module_prologue", 0x330F7005: "module_epilogue",
     0x3AB9A95E: "module_exit", 0xBC9A0086: "module_start",
     0xAB779874: "module_stop", 0xD7F43016: "module_info",
+    0x6D0F6CAE: "module_stop_level", 0xF976EBDB: "fini", 0xAFABAB6D: "init",
 }
 NO_NAME = "<NONAME>"  # what CellScope calls the module's own, unnamed, export entry
 PT_PROC_PRX = 0x60000002
@@ -146,7 +151,9 @@ def compare(image, label_at, mine):
 
     def hashes(tool, name, nid):
         fits = name_fits(name, nid)
-        rows[f"{tool} names that " + ("hash" if fits else "DO NOT hash")] += 1
+        rows[f"{tool} names that DO NOT hash" if not fits else
+             f"{tool} names of a fixed NID" if nid in MODULE_NIDS else
+             f"{tool} names that hash"] += 1
         if not fits:
             bad.append((tool, f"0x{nid:08X}", name))
 

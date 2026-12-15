@@ -10,7 +10,8 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   names, with `SRC` the CellScope `src` folder.
 * `python3 compare_imports.py SRC BINARY STATE OUT.json` compares import and
   export names, and hashes every name either tool gives against its NID, the
-  ones both agree on included. The entry list is read from the ELF and matched
+  ones both agree on included. Names of the 9 fixed NIDs, which are not hashes,
+  are held to a list and counted apart. The entry list is read from the ELF and matched
   entry by entry. It exits with 1 when a name does not hash, or when CellScope
   leaves an entry out, lists one twice, adds one or describes one differently.
 * `python3 allpaths.py BINARY STATE ADDRESS...` checks, for each `sc`, whether

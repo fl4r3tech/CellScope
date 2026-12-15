@@ -179,7 +179,7 @@ without the newer pre script, so it was not named.
 | 10 | src/cellscope/analysis/sigs.py:1, 17 to 22 | The same, and "the old script kept those bytes fixed and produced a signature that broke on the next build". | wrong as a statement about Ps3GhidraScripts (see row 6) | | Removed. |
 | 11 | src/cellscope/ps3/syscalls.py:3 | "The old toolkit resolved syscalls from a library table." | wrong | `DefinePS3Syscalls` finds every `sc` in every defined function (lines 249 to 256) and works out `r11` with Ghidra's `SymbolicPropogator` (lines 286 to 289). `Data/syscall.txt` only names the number. Run: 451 of 453 `sc` sites on the retail game got a number. | Removed. |
 | 12 | src/cellscope/ps3/nid.py:19 to 20 | "the old toolkit hardcoded a NID table and had no way to tell you the table was stale" | wrong | `FnidUtils.loadFnids` (lines 34 to 41) reads `data/nids.txt` at run time. `GetNameForFnid` prints `Missing fnid, module: ...` for every NID it cannot name (line 27). | Removed. |
-| 13 | src/cellscope/ps3/nid.py:14 to 15, 35 to 36, 67 | The NID hash is "folklore-documented and has drifted between sources". | unproven | No source was given. Hashing every name in its 9,100 entry `nids.txt` with CellScope's own `nid_for_name` reproduces 9,091. The other 9 are the module NIDs (`module_start`, `module_info`, ...), which are not hashes. | Removed. |
+| 13 | src/cellscope/ps3/nid.py:14 to 15, 35 to 36, 67 | The NID hash is "folklore-documented and has drifted between sources". | unproven | No source was given. Hashing every name in its 9,100 entry `nids.txt` with CellScope's own `nid_for_name` reproduces 9,091. The other 9 are fixed NIDs, which are not hashes: 6 that RPCS3 names the same way (`module_start`, `module_info`, ...) and 3 found only in that file (`module_stop_level`, `init`, `fini`). | Removed. |
 | 14 | src/cellscope/pipeline.py:16 to 17 | "Silent guessing is what made the old toolkit hard to trust" | wrong | Unknown NIDs are printed (row 12). A syscall whose number cannot be worked out is printed and bookmarked (`DefinePS3Syscalls` lines 291 to 293). The retail game run printed and bookmarked 2. | Removed. |
 | 15 | src/cellscope/ps3/libraries.py:11 to 13 | "Sony shipped 0x1C, 0x20 and 0x2C variants. Hardcoding one is why the old scripts desynced and produced garbage on unusual modules." | partly | It does use fixed sizes: the entry count is the table size divided by 0x2C for imports and 0x1C for exports (`AnalyzePs3Binary` lines 322, 338, 356, 367, and the same for exports). But 0x20 has no source, every entry in every test binary is 0x2C or 0x1C, and no case of it going wrong was found. | Removed. The docstring now cites psdevwiki and RPCS3 for the sizes. |
 | 16 | src/cellscope/ps3/moduleinfo.py:5 to 8 | It "located these structures by trusting one thing: a segment type, or a fixed arithmetic trick on program header 0", and "the whole run failed" on unusual binaries. | partly | It does find them by program header type (`AnalyzePs3Binary` lines 111 to 133), as RPCS3's loader does. No failure was found: it ran on all three real test binaries. It stopped only on the synthetic test image, which has no section headers (it looks for `.opd` by name). | Removed. |
@@ -452,12 +452,14 @@ repeated from PSL1GHT's `sys/threadtest` source.
 "Wrong" means the name does not hash to the NID, or for the module's own fixed
 NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
 
-* **Every name either tool gives hashes to its NID**, on the retail game (57 and
+* **No name either tool gives is wrong.** Every one hashes to its NID on the retail game (57 and
   203 names) and the PSL1GHT sample (66 and 166), the ones both agree on included.
   `compare_imports.py` first hashed only the names CellScope did not have. It now
   hashes all of them with its own copy of the hash, and these two programs were run
   through it again on Dec 14, 2026. The SDK-built PRX was run through it on Dec 15:
-  11 entries, 11 names from each tool, the same 11, and all of them hash. For a PRX
+  11 entries, 11 names from each tool, the same 11. The 8 imports hash. The 3 exports
+  (`module_start`, `module_stop` and `module_info`) are fixed NIDs that no name hashes
+  to, so they are held to RPCS3's list instead and counted apart. For a PRX
   the script reads the entries from the NID labels, not from the file's tables, so
   there it compares the NID at each address and nothing else about the entry.
 * **Ps3GhidraScripts names every import here.**
