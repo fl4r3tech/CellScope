@@ -112,6 +112,18 @@ numbers both name, the names are equal except 146 above.
 | named by CellScope only | 0 | 0 | 0 |
 | different names | 0 | 0 | 0 |
 
+Where the counts come from: `compare_imports.py` reads the list of entries from
+the ELF's own import and export tables, with a walker that shares no code with
+CellScope, so an entry CellScope leaves out would be counted as left out. None was
+in the two programs run again on Dec 14, 2026: the retail game has 203 entries and
+the PSL1GHT sample 166, all imports, and CellScope lists every one. The first
+version of the script went through CellScope's own list and could not have shown
+this. Ps3GhidraScripts' names are taken from the `FNID_` labels its script puts on
+each NID, which hold only what its `nids.txt` gave, so a name from the ELF's symbols
+or from Ghidra's analysis cannot be counted as one of its. The retail game cannot
+be shipped, so nobody else can repeat that column. The PSL1GHT column can be
+repeated from PSL1GHT's `sys/threadtest` source.
+
 "Wrong" means the name does not hash to the NID, or for the module's own fixed
 NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
 

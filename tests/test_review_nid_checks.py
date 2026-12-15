@@ -123,3 +123,16 @@ def test_a23_a_corpus_with_another_hash_still_names_its_imports():
         result = nidharvest.harvest_corpus(d)
     assert result.adopted_variant is odd
     assert set(truth["imports"]) <= {p.name for p in result.pairs}
+
+
+# Finding A24: the entry list comes from the file, so one CellScope leaves out
+# is counted.
+
+def test_a24_an_entry_cellscope_leaves_out_is_reported():
+    _, result, total = _run_compare()
+    assert result["entry list"] == "read from the file"
+    assert result["entries"] == total
+    assert "entries CellScope leaves out" not in result["rows"]
+    _, result, total = _run_compare(drop_last_symbol=True)
+    assert result["entries"] == total
+    assert result["rows"]["entries CellScope leaves out"] == 1
