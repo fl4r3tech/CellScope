@@ -625,6 +625,14 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   PRX tested, 29 errors are now 0, all 4 switch tables are applied (1 before), and
   Ghidra disassembles 65,260 instructions, not 27,008.
 
+- **`ghidra-import` of a PSL1GHT program that still has its symbols works
+  without errors.** In these programs a function's symbol points at its
+  descriptor, a small record that says where the code is. CellScope read the
+  descriptor as code too and made a second function there, under the same name.
+  Ghidra refused nearly all of them: 424 errors in PSL1GHT's `threadtest`
+  sample. Now only the real function is made, and the 7 PSL1GHT programs with
+  symbols that were tested import with exit code 0.
+
 ##### Added
 
 - **55 more syscall names**, 112 in all: every number the test programs use
