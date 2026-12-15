@@ -476,3 +476,38 @@ Stripped copies of the Rust programs have the same overlaps, but Ghidra has no s
 | `af3812f`, the head | 0 | 0 | 0 |
 
 **Cause 1, `21a54ff`.** The change in `pipeline.py`: a symbol on a descriptor is a starting point at the descriptor's code only. The symbol's own address is one only when it is executable and not a descriptor. It applies to v0.6.2 as it is: the same lines are at `pipeline.py:433` to `438`, and `opd.lookup`, `opd.code_for` and `space.is_executable` are already there. Its other parts are not needed: the `r2` past the end is in since chunk 7b, and the `symbol_seeds` option is for v1.1's corpus check.
+
+Test: `tests/test_symbols_on_descriptors.py`, one plain test on `psl1ght-sys-threadtest.elf`, the PSL1GHT program in `tests/corpus`. It fails at `ca6d2cc` with exit code 1 and 424 errors. The tests run without Ghidra, so a stand-in refuses a body that holds another function's start. At `ca6d2cc` it reports exactly the functions that Ghidra does in 9 of the 11 programs, this one and both Rust release programs among them. In the 2 Rust debug programs it reports 9 more than Ghidra.
+
+### The runs, before (`ca6d2cc`) and after (`612d93e`)
+
+The same 24 files and the same two kinds of dump as in chunk 7c. Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1.
+
+| | Before | After |
+|---|---|---|
+| 7 PSL1GHT programs with symbols | exit code 1, 373 to 935 errors | **exit code 0, 0 errors** |
+| 4 Rust programs with symbols | exit code 1, 12, 12, 178 and 181 errors | **no difference: still exit code 1, the same errors** |
+| 11 stripped programs | exit code 0 | exit code 0, no difference in any field or line |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, exit code 0 | no difference in any field or line, exit code 0 |
+| SDK-built PRX | 841 functions, 0 errors, exit code 0 | no difference in any field or line, exit code 0 |
+| Syscall sites in the 22 programs | 982, all numbered, all inside functions | the same |
+| Ghidra smoke test | 59 of 59 | 59 of 59 |
+
+**Every difference, all in the 7 PSL1GHT programs with symbols.**
+
+* **Functions and names, in CellScope.** The ones at descriptors are gone, one for each function symbol: 390, 936, 584, 517, 374, 901 and 425. Nothing else went and nothing is new. The real functions are the same in every field, names included. Each program now has as many functions as its stripped copy.
+* **References, in `graphics-blitting` only: 936 fewer.** One word of the descriptor table reads as a branch, and it was counted once for each of the 936 false functions.
+* **Ghidra: one line in each program.** The last function in the table, `__do_global_ctors_aux`, had nothing after it to run into, so Ghidra had accepted the false body at its descriptor, 0x234 to 0xA00 bytes long. It is one address long again, as Ghidra's own loader makes it. Ghidra's loader still puts a function of one address at each descriptor that has a symbol. CellScope does not remove those.
+
+### NOT fixed: the 4 Rust programs, for the maintainer to decide
+
+The fix for cause 2 is other v1.1 code, so it was not brought over. It is one of several changes in `479bb48`:
+
+| Part of `479bb48` | Needed here? |
+|---|---|
+| `split_overruns` with its stop list in `analysis/xrefs.py`, called twice in `pipeline.py`: a function that runs into another one's start is walked again and stops there | **yes, and it is enough** |
+| A walk stops at a zero word after a call that does not return | no |
+| `sweep_gaps`, which finds small functions that nothing calls | no |
+| A stricter start for functions found by the sweep | no |
+
+Tried in a throwaway copy on top of `612d93e`'s change, about 55 lines, nothing committed. All 4 programs import into Ghidra with 0 errors and exit code 0. CellScope's functions stay 44, 1,722, 66 and 1,753, with 11, 177, 11 and 180 of them no longer running into the next. References that were counted in two functions are counted once: 987 to 749, 17,826 to 15,043, 1,495 to 1,073 and 18,558 to 15,730. The retail game and the SDK-built PRX are the same in every field. All 386 earlier tests pass.
