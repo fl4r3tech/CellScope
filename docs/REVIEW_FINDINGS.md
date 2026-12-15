@@ -596,3 +596,22 @@ Start: `2a4904b`, restored from its bundle, 388 tests with both runners, 0 skipp
 | Second review, after R2-18 | Float loads write the general register in the code walk, and `struct` ignores the base write of update forms | **open**, in Known limitations. Read again in the code at `2a4904b` |
 
 The open ones were only in this file until now.
+
+### The last runs
+
+On Linux at `2a4904b`, the last commit that changes code, with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11. The commits after it change text only.
+
+| Check | Recorded | Now |
+|---|---|---|
+| Tests, both runners | 388, 0 skipped | 388, 0 skipped |
+| 22 corpus programs, sites | 982, all numbered, all inside functions | the same |
+| `allpaths.py`, corpus | 982 of 982 | 982 of 982 |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 255,600 references, 204 switch tables | the same |
+| `allpaths.py`, retail game | 451 of 451, the other 2 not settled | the same |
+| SDK-built PRX | 7 sites, 841 functions, 19,182 references, 4 of 4 switch tables | the same |
+| `allpaths.py`, SDK-built PRX | 7 of 7 | 7 of 7 |
+| `compare_imports.py`, named by CellScope of all entries | retail game 57 of 203, PSL1GHT sample 72 of 166, PRX 11 of 11 | the same, none left out or described differently |
+| `ghidra-import`, all 24 files | exit code 0, 0 errors | exit code 0, 0 errors |
+| Ghidra smoke test | 59 of 59 | 59 of 59 |
+
+What `ghidra-import` prints for the retail game and the PRX is the same as in chunk 7c, line for line, apart from times and file names.
