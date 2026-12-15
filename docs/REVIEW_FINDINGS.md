@@ -355,3 +355,34 @@ These are the stripped copies. With symbols the code functions and their referen
 
 * In a PSL1GHT program with symbols, CellScope also lists a function at each descriptor that has a symbol, 425 in the sample, because it takes the symbol's address for code. Ghidra prints 424 errors about them, before and after.
 * The entry point of a PSL1GHT program is still given as the address of its descriptor, 0x10000000, not as the code at 0x103F4.
+
+## Chunk 7c: the errors on the SDK-built PRX, and `ghidra-import`'s exit code
+
+Listed as a known limitation since chunk 6a (R2-15). `ghidra-import` of the PRX built with Sony's SDK printed 29 errors, applied 1 of 4 switch tables and exited with code 0.
+
+### The 29 errors have one cause
+
+**A PRX from Sony's linker keeps its symbol values as offsets into their sections**, the way an object file does. CellScope and Ghidra's ELF loader both read them as addresses. `.text` starts at address 0, so symbols there are right by luck, and every other one lands somewhere in the code.
+
+How it was checked: a symbol whose value and size fit its section in only one of the two readings tells them apart. 1,447 symbols of the PRX do. 1,446 fit as offsets and none as an address. The one left, `__global_base__`, marks the TOC base 0x8000 past its section and fits neither. In the 11 corpus programs with symbols, all ordinary executables, none fits only as an offset. The NIDs agree: read as offsets, the names of the 8 import stubs hash to the NIDs of the 8 stubs they land on.
+
+| Cause at `bb5ec4a` | Errors | Example | Reported at |
+|---|---|---|---|
+| **1. A function's body runs into a function that is not there.** CellScope made 6 functions in the middle of others, at the import stubs' offsets. Ghidra's loader made functions at the offsets of the `.opd` symbols. | 6 | `body 0x00000060`: overlap with 0x80. `.cellFsStat` is at 0x3FC98, offset 0x60 of `.sceStub.text` | `ghidra/compat.py:168` |
+| **2. The name is already at that address.** Ghidra put another symbol with the same number first and made the real name a second label. 7 of these are import stub names on code that is not a stub. The other 13 are the right name on the right function, which Ghidra had given a variable's name. | 20 | `function 0x00000040 .cellFsOpen`. The stub is at 0x3FC78 | `ghidra/compat.py:135` |
+| **3. No code at the switch.** Ghidra laid a variable over it as data, and did not disassemble what the data covers. | 3 | `switch 0x000232E8` | `ghidra/compat.py:260` |
+
+They start in two places: `elf/symbols.py:163`, where CellScope takes `st_value` as it is (and `pipeline.py:419`, where that becomes a function), and `ghidra/importer.py:89`, where the copy for Ghidra is written with the values unchanged.
+
+### The 4 switch tables
+
+| Switch | Applied | Why |
+|---|---|---|
+| 0x25B5C | yes | No variable's offset falls on it |
+| 0x232E8 | no | Under a 0x500 byte variable of `.bss`. Its offset is 0x23188, its address 0x8B6C8 |
+| 0x16BF0 | no | Under a 0x1040 byte variable of `.bss`. Its offset is 0x15FB0, its address 0x7E4F0 |
+| 0x2374 | no | Under a 12 byte constant of `.data`. Its offset is 0x2370, its address 0x63910 |
+
+All 3 failed again after auto-analysis, for the same reason.
+
+**The errors were the small part.** 1,199 data items, 151,619 bytes, lay over the code, and nothing said so. Ghidra had 27,008 instructions in this program where there are 65,260.
