@@ -295,3 +295,28 @@ def test_a13_zero_padding_after_the_last_entry_adds_no_warning_beyond_its_own():
     t = parse_libraries(space, (0, 0), (ent, ent + 0x1C + 8))
     assert [s.nid for s in t.exported_symbols] == [0x11111111, 0x22222222]
     assert len(t.warnings) <= 1
+
+
+# Finding A14: every size CellScope used to accept and no longer does is tested,
+# the old 0x1C import size included.
+
+def test_a14_every_dropped_entry_size_is_reported():
+    for kind, size in (("libstub", 0x1C), ("libstub", 0x30), ("libent", 0x20), ("libent", 0x28)):
+        entry = BASE + 0x100
+        if kind == "libstub":
+            body = _libstub(1, 0, 0, fn=(TABLES, TABLES + 0x10))
+            body = bytes([size]) + body[1:size] + bytes(max(0, size - len(body)))
+        else:
+            body = _libent(size, 0x0001, 1, 0, NAME, TABLES, TABLES + 0x10)
+        space = _space({
+            entry: body,
+            NAME: b"cellSysmodule\0",
+            TABLES: _words(0x11111111),
+            TABLES + 0x10: _words(BASE + 0x500),
+        })
+        rng = (entry, entry + size)
+        t = parse_libraries(space, rng if kind == "libstub" else (0, 0),
+                            rng if kind == "libent" else (0, 0))
+        assert t.symbols == [], (kind, hex(size))
+        assert any(f"{kind} entry at 0x10100 skipped: size byte 0x{size:02X}" in w
+                   for w in t.warnings), (kind, hex(size))
