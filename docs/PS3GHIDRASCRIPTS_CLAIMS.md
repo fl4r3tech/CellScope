@@ -33,9 +33,10 @@ it.**
    60). The issues page, read on Dec 14, 2026 with the Open filter, lists no open
    issues. The other 24 numbers from 1 to 62 (1, 4, 5, 7, 10, 12, 17, 19 to 25, 28,
    29, 41, 42, 46, 47, 52, 54, 55, 59) are all closed issues: the same page with the
-   Closed filter lists exactly these 24, with their titles and comment counts. Their
-   text and comments could not be read here, so an issue counts as evidence only
-   for what its title says. What the tracker shows for each row is in
+   Closed filter lists exactly these 24, with their titles and comment counts. The
+   text of two of them, 1 and 19, was read on Dec 14, 2026. The text of the other
+   22 could not be read here, so each of those counts as evidence only for what its
+   title says. What the tracker shows for each row is in
    "The tracker, row by row" at the end.
 4. **The version before the 2026 changes.** Two pull requests changed how the
    scripts behave in 2026: 56 (on `master` Apr 9) catches a failed `createData`
@@ -76,7 +77,7 @@ without the newer pre script, so it was not named.
 | 14 | src/cellscope/pipeline.py:16 to 17 | "Silent guessing is what made the old toolkit hard to trust" | wrong | Unknown NIDs are printed (row 12). A syscall whose number cannot be worked out is printed and bookmarked (`DefinePS3Syscalls` lines 291 to 293). The retail game run printed and bookmarked 2. | Removed. |
 | 15 | src/cellscope/ps3/libraries.py:11 to 13 | "Sony shipped 0x1C, 0x20 and 0x2C variants. Hardcoding one is why the old scripts desynced and produced garbage on unusual modules." | partly | It does use fixed sizes: the entry count is the table size divided by 0x2C for imports and 0x1C for exports (`AnalyzePs3Binary` lines 322, 338, 356, 367, and the same for exports). But 0x20 has no source, every entry in every test binary is 0x2C or 0x1C, and no case of it going wrong was found. | Removed. The docstring now cites psdevwiki and RPCS3 for the sizes. |
 | 16 | src/cellscope/ps3/moduleinfo.py:5 to 8 | It "located these structures by trusting one thing: a segment type, or a fixed arithmetic trick on program header 0", and "the whole run failed" on unusual binaries. | partly | It does find them by program header type (`AnalyzePs3Binary` lines 111 to 133), as RPCS3's loader does. No failure was found: it ran on all three real test binaries. It stopped only on the synthetic test image, which has no section headers (it looks for `.opd` by name). | Removed. |
-| 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | wrong, by issue titles | Its 24 issues are all closed. Two titles name an eboot ([4](https://github.com/clienthax/Ps3GhidraScripts/issues/4), [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20)). Eight are about a Ghidra version or the scripts not loading ([17](https://github.com/clienthax/Ps3GhidraScripts/issues/17), [21](https://github.com/clienthax/Ps3GhidraScripts/issues/21), [23](https://github.com/clienthax/Ps3GhidraScripts/issues/23), [55](https://github.com/clienthax/Ps3GhidraScripts/issues/55), [59](https://github.com/clienthax/Ps3GhidraScripts/issues/59), [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19), [52](https://github.com/clienthax/Ps3GhidraScripts/issues/52), [54](https://github.com/clienthax/Ps3GhidraScripts/issues/54)). Even if the five crash reports whose text was not read ([7](https://github.com/clienthax/Ps3GhidraScripts/issues/7), [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22), [24](https://github.com/clienthax/Ps3GhidraScripts/issues/24), [42](https://github.com/clienthax/Ps3GhidraScripts/issues/42), [46](https://github.com/clienthax/Ps3GhidraScripts/issues/46)) were all about an eboot, that would make seven, fewer than eight. No pull request mentions `EBOOT` or `SELF`. | Removed. |
+| 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | unproven | No count backs it. Two of its 24 issue titles name an eboot ([4](https://github.com/clienthax/Ps3GhidraScripts/issues/4), [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20)), but a title does not say what caused the report, and several reports have titles that name no cause. So the titles can neither show the statement nor rule it out. No pull request mentions `EBOOT` or `SELF`. | Removed. |
 | 18 | src/cellscope/errors.py:6 to 7 | The parser's error design is "the whole reason the old toolkit was painful to debug". | unproven | No evidence. An opinion stated as fact. | Removed. |
 
 Note on row 5: the claim is wrong as written. What is true, and what the
@@ -101,9 +102,9 @@ against real data. These were.
 ## The tracker, row by row
 
 What Ps3GhidraScripts' pull requests and issues say about each row. "Landed" means
-the change is on `master` at `ea29835`. Issues were read by title only (see "How
-each statement was checked"), so an issue is listed when its title bears on the
-row, and what its text says is not known.
+the change is on `master` at `ea29835`. Except for 1 and 19, issues were read by title only
+(see "How each statement was checked"), so an issue is listed when its title bears
+on the row, and what its text says is not known.
 
 | # | Tracker evidence |
 |---|---|
@@ -123,6 +124,6 @@ row, and what its text says is not known.
 | 14 | Backs it for `ea29835`. [56](https://github.com/clienthax/Ps3GhidraScripts/pull/56) (landed Apr 9, 2026) prints "Could not create data at" where a failed `createData` used to stop the script, and 62 shows unknown NIDs being printed. Issue [10](https://github.com/clienthax/Ps3GhidraScripts/issues/10) (2021, about the script not asking for `nids.txt`) might describe an older version that went on without names. Its text was not read. |
 | 15 | Nothing relevant. No pull request changes an entry size. |
 | 16 | Verdict holds, and the failure part has support. Issue [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22) reports a `NullPointerException` because `shData` is null. `Ps3ElfUtils.getSections` (lines 120 to 123) still reads every section header entry without a null check, so a file whose section headers are not where it expects can still stop the run. Issue [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) reports that the ELF header of an eboot was not found. Before 56 a failed `createData` also stopped the whole run. `d8893f6`, from before 56, ran to the end on all three real binaries. The synthetic image stops both versions at the same call (`applyDataForce` from `handleExec`, line 71), which 56 did not change. |
-| 17 | Changes the verdict from unproven to wrong, by issue titles (see the row). Issues [4](https://github.com/clienthax/Ps3GhidraScripts/issues/4) and [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) are the only titles that name an eboot. |
+| 17 | Does not settle it. Issues [4](https://github.com/clienthax/Ps3GhidraScripts/issues/4) and [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) are the only titles that name an eboot. An earlier version of this file counted titles and called the statement wrong. Counting titles cannot show how often something was the cause, so the verdict is unproven. In the two issues read in full, neither user had fed it an encrypted file: the user in [1](https://github.com/clienthax/Ps3GhidraScripts/issues/1) had decrypted the program first, and the user in [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19) got the same script loading error with three decrypted eboots. |
 | 18 | Nothing relevant. |
 | A to C | Nothing relevant. These are about CellScope. |

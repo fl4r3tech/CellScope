@@ -49,12 +49,12 @@ The work is split into chunks so a stop loses nothing:
 | ID | Area | Finding | Severity given | Status | Evidence and fix |
 |---|---|---|---|---|---|
 | A15 | Claims | Data files said to be identical through history, but upstream `54ab5e9` added 28 NIDs, and the pinned commit date is ambiguous | should fix | **confirmed** | Reproduced with a new inventory of its history (`tools/verification/history_audit.py`, output in `tests/data/ps3ghidrascripts_history.tsv`): `nids.txt` has two versions on its branches, 9,072 entries until `54ab5e9` (Nov 5, 2021) added 28, and `syscall.txt` has two, the second only with comment spelling fixed (`d3d76fa`). The pinned `ea29835` was written Nov 7, 2026 and committed Nov 15, 2026. No result changes: the runs used `ea29835` and `d8893f6`, and both files are the same in those two. Fix: the claims file gives both changes and both dates. Tests hold those sentences to the inventory. The packet's copy of the claims file is resynced in chunk 4. |
+| A16 | Tracker row 17 | Title counts cannot show root cause frequency, so the verdict should be unproven | should fix | **confirmed** | Right: the row compared two eboot titles with eight about loading or Ghidra versions and called the statement wrong, but a title does not give the cause, and several titles name none. Fix: the verdict is unproven again, and both tables say why. The statement itself was already removed from the code. The text of issues 1 and 19 could be read this time (neither user had fed it an encrypted file), the other 22 not. Test: row 17's verdict is `unproven` and neither table argues from title counts. |
 
 ## Later chunks
 
 | ID | Area | Finding | Severity given | Chunk | Status |
 |---|---|---|---|---|---|
-| A16 | Tracker row 17 | Title counts cannot show root cause frequency, so the verdict should be unproven | should fix | 3 | pending |
 | A17 | Tracker row 5 | Issues 5 and 41 hold real TOC evidence, and executables and PRXs need separating | should fix | 3 | pending |
 | A18 | Tracker rows 12, 14 | Issue 10 contradicts the speculation about NID names and the claim about pointing at the file | should fix | 3 | pending |
 | A19 | Tracker rows 3, 16 | Issue 22 was a wrong endianness choice and issue 24 a CTF binary with no root cause | should fix | 3 | pending |

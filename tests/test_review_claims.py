@@ -48,3 +48,24 @@ def test_a15_the_pinned_commit_is_given_both_dates():
     _, author, committed = next(c for c in _history("commit") if c[0] == PINNED)[:3]
     assert (author, committed) == ("2026-11-07", "2026-11-15")
     assert "written Nov 7, 2026, committed Nov 15, 2026" in _claims()
+
+
+def _row(number, table):
+    """Row *number* of the statements table or the tracker table."""
+    text = _read("docs", "PS3GHIDRASCRIPTS_CLAIMS.md")
+    start = {"statements": "## Statements about Ps3GhidraScripts",
+             "tracker": "## The tracker, row by row"}[table]
+    for line in text[text.index(start):].splitlines():
+        if line.startswith(f"| {number} |"):
+            return line
+    raise AssertionError(f"no row {number} in {table}")
+
+
+# Finding A16: issue titles cannot show how often something is the cause.
+
+def test_a16_the_most_common_report_claim_is_unproven():
+    verdict = _row(17, "statements").split(" | ")[3]
+    assert verdict.strip() == "unproven"
+    for table in ("statements", "tracker"):
+        row = _row(17, table)
+        assert "by issue titles" not in row and "by title count" not in row
