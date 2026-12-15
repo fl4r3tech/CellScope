@@ -155,3 +155,14 @@ def test_a25_the_baseline_run_is_documented_and_counted_right():
     script = _read("tools", "verification", "baseline_tests.py")
     for name in re.findall(r'"(test_\w+\.py)"', script):
         assert os.path.exists(os.path.join(ROOT, "tests", name)), name
+
+
+# Finding C5: both docs say the same about which issues were read.
+
+def test_c5_the_docs_agree_on_which_issues_were_read():
+    verification = _flat("docs", "VERIFICATION_v0.6.2.md")
+    assert "Only the titles of Ps3GhidraScripts' issues were read" not in verification
+    assert "The text of 22 of Ps3GhidraScripts' 24 issues was not read" in verification
+    assert "The text of two of them, 1 and 19, was read" in _claims()
+    # every reading that is not CellScope's own is marked
+    assert _claims().count("eviewer") >= 5
