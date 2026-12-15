@@ -32,9 +32,10 @@ def _cmd_analyze(args) -> int:
     pm = analyze(args.file, opts)
     print(pm.report())
 
-    if args.write_relocated and pm.relocations is not None and pm.relocations.changed:
+    image = pm.image_to_load() if args.write_relocated else None
+    if image is not None:
         with open(args.write_relocated, "wb") as fh:
-            fh.write(pm.elf.data)
+            fh.write(image)
         print(f"\nwrote {args.write_relocated} (relocated image: load THIS in Ghidra)")
     if args.write_nids and pm.nid_harvest is not None:
         pm.nid_harvest.save_json(args.write_nids)
@@ -282,6 +283,7 @@ def _cmd_nids(args) -> int:
 
 def _cmd_relocs(args) -> int:
     from .elf.elffile import ElfFile
+    from .elf.symbols import with_absolute_symbols
     from .ps3.relocs import (
         apply_relocations,
         needs_relocation,
@@ -316,7 +318,7 @@ def _cmd_relocs(args) -> int:
 
     if args.out:
         with open(args.out, "wb") as fh:
-            fh.write(result.data)
+            fh.write(with_absolute_symbols(ElfFile(result.data)) or result.data)
         print(
             f"\nwrote {args.out}\n"
             "Load this relocated image in Ghidra instead of the original .sprx. "

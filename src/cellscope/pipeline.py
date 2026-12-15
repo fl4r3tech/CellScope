@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .analysis.callsites import CallSiteIndex, CallSiteScanner
 from .analysis.xrefs import CodeAnalyzer, extract_strings
 from .elf.elffile import KIND_EXEC, KIND_PRX, KIND_SPU, ElfFile, find_embedded_spu_elfs
-from .elf.symbols import SymbolTable, apply_to_analyzer, parse_symbols
+from .elf.symbols import SymbolTable, apply_to_analyzer, parse_symbols, with_absolute_symbols
 from .extensions import Extension, report_lines as _ext_report_lines
 from .extensions import suggested_names as _ext_suggested_names
 from .ps3.libraries import LibraryTables, parse_libraries
@@ -107,6 +107,17 @@ class ProgramMap:
         e = self.elf.header.e_entry
         code = self.opd.code_for(e) if self.opd else None
         return code or e
+
+    def image_to_load(self) -> Optional[bytes]:
+        """The copy a disassembler should load instead of the file, or ``None``
+        when the file is fine as it is: relocated, and with symbol values that
+        are addresses."""
+        fixed = with_absolute_symbols(self.elf)
+        if fixed is not None:
+            return fixed
+        if self.relocations is not None and self.relocations.changed:
+            return bytes(self.elf.data)
+        return None
 
     def function_names(self) -> Dict[int, str]:
         """Every name we can justify, keyed by code address."""

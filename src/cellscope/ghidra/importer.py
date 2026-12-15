@@ -5,7 +5,9 @@ What it does, in order:
 1. Analyzes the file with the core (no Ghidra needed for this part).
 2. Picks what Ghidra should load. A PRX is relocated first and the relocated
    image is what gets imported, so Ghidra's own analysis sees real pointers
-   instead of zero-based ones. The relocated copy is kept next to the project.
+   instead of zero-based ones. Symbol values that are offsets into their
+   sections become addresses in it, the only kind Ghidra reads in a PRX. The
+   relocated copy is kept next to the project.
 3. Starts Ghidra headless through PyGhidra, creates or opens the project, and
    imports with the PowerPC 64-bit big-endian language, the right one for the
    PS3's PPU.
@@ -82,11 +84,12 @@ def ghidra_import(
     os.makedirs(project_dir, exist_ok=True)
 
     to_load = os.path.abspath(path)
-    if pm.relocations is not None and pm.relocations.changed:
+    image = pm.image_to_load()
+    if image is not None:
         stem, ext = os.path.splitext(program_name)
         to_load = os.path.join(project_dir, "%s.relocated%s" % (stem, ext or ".elf"))
         with open(to_load, "wb") as fh:
-            fh.write(pm.elf.data)
+            fh.write(image)
         log("cellscope: relocated image written to %s (this is what Ghidra loads)" % to_load)
 
     from ghidra.program.flatapi import FlatProgramAPI  # type: ignore
