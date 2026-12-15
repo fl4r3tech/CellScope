@@ -410,3 +410,39 @@ Tests: `tests/test_prx_section_symbols.py`, 8, on a hand-built PRX (`tests/synth
 What counts as a failed part: everything the Ghidra side reports as an error, a switch table by its last attempt (after auto-analysis, when that runs), an extension that stops, a relocation that was not applied, and auto-analysis stopping with an exception, after which the program is now still saved. A function that Ghidra refuses to create without giving a reason was skipped without a word and is now an error too.
 
 Tests: `tests/test_ghidra_import_exit.py`, 14, all four cases and the rules above. 3 hold behavior that `bb5ec4a` already had. `tools/ghidra_smoke.py` runs the command in Ghidra on the hand-built PRX, 6 more checks: exit code 1, 0 with `--allow-errors` and 0, each with the summary it should have, and the functions, the switch and a variable at their right places.
+
+### The runs, before (`bb5ec4a`) and after (`0bf55e9`)
+
+Two dumps of each of the 24 files. From CellScope: every field of every site, function, reference, descriptor, library entry, name, string, call site and warning. From Ghidra 12.2, after `ghidra-import`: every function with its body and signature, symbol, reference, instruction, data item, comment, bookmark and `r2` range. Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1.
+
+| | Before | After |
+|---|---|---|
+| 22 corpus programs, CellScope | 982 sites | no difference in any field |
+| 22 corpus programs, Ghidra | | no difference in any line, and the same errors |
+| Retail game, CellScope | 453 sites, 451 numbered, 5 named after their syscall | no difference in any field |
+| Retail game, Ghidra | 2,090,024 lines, 204 switch tables, 0 errors, exit code 0 | no difference in any line, exit code 0 |
+| SDK-built PRX, errors | 29, and 3 again after auto-analysis | 0 |
+| SDK-built PRX, switch tables | 1 of 4 | 4 of 4 |
+| SDK-built PRX, exit code | 0 | 0, now because nothing failed |
+| Ghidra smoke test | 53 of 53 | 59 of 59, the same 53 and 6 new |
+
+**What changed in the SDK-built PRX, in CellScope.** Sites, strings, descriptors, `r2`, call sites, libraries and warnings are the same.
+
+* **Functions, 847 to 841.** The 6 that went were at 0x20, 0x60, 0x80, 0xA0, 0xC0 and 0xE0, the offsets of 6 import stubs, each in the middle of a real function.
+* **Names.** Those 6 took their import names with them. The function at 0x40 was called `.cellFsOpen` and has its own name back. The 8 real stubs are now known by their symbols as well as by NID.
+* **References, 19,193 to 19,182.** The 11 that went are all branches counted a second time for one of the 6.
+* **Harvested names, 2 to 11.** The 8 imports and `module_info` can now be read from the symbol table. All 8 import names hash to their NIDs.
+
+**And in Ghidra.**
+
+* **Instructions, 27,008 to 65,260.** None was lost. 37,818 of the 38,252 new ones were under misplaced data. The other 434 each follow one of those, or are jumped to from one.
+* **Data.** The 1,199 items in code are gone, and none is left there. Outside the code 323 items made way for 1,417, the variables at their right places among them.
+* **Symbols.** 1,487 imported ones went from their offsets, and 1,480 are new, every one at its section's address plus its offset. That is 7 fewer: the labels of the 10 imported and exported functions now give way to CellScope's names for them (`imp_cellFsOpen`), and 3 variables whose labels had given way by mistake are back. New are 41 labels on the 3 switch tables, and 2,951 that Ghidra makes itself against 946 that went. The `OPD_` and `_slot` labels are the same, only some are no longer the first or second name at their address.
+* **Functions.** The 6 are gone. 15 have their own name instead of a variable's. 7 have another body: 4 that were cut short or had a hole, and the 3 with a switch, whose table is now left out of the body, as in the one that worked before.
+* **References.** 15,964 are new, 15,852 from the new instructions and the rest from analysis that now gets further. 108 went: 93 pointers that Ghidra had guessed inside data, nearly all of which now has a symbol that says how it is laid out, and 15 in code, from plain numbers such as 1500 that Ghidra took for addresses while data lay there.
+* **Bookmarks.** All 159 "Bad Instruction" marks are gone.
+* Comments and `r2` ranges are the same.
+
+**Seen, not fixed: the 11 corpus programs with symbols now exit with code 1.** CellScope takes a symbol that points at a descriptor for code and makes a function there (first noted in chunk 7b). The errors are the same as before: 12 to 935 in each program, all of them `body` overlaps. Stripped programs have none. Version 1.1 has a fix (`21a54ff`).
+
+A function at address 0 does not get its name from its symbol in CellScope, which takes the value 0 for "undefined". Ghidra does name it. There is one in the PRX.
