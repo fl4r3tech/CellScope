@@ -65,12 +65,12 @@ The work is split into chunks so a stop loses nothing:
 | B5 | Claims | Upstream issue 5 not readable by the reviewer | blocking | rejected | No defect claimed: the reviewer saw only a snippet of issue 5. It could not be opened here either (the fetch tool opens only pages a search returns, and the issue list was rate limited twice). What review A read in it is handled in A17, and the claim it bears on (row 5) now rests on the source at `ea29835`, with the reviewer's reading marked as such. Open: Sean can read issue 5 in a browser to confirm that reading. |
 | B6 | Claims | Upstream issues 20, 41, 10, 22, 24 not readable by the reviewer | blocking | rejected | No defect claimed: the reviewer could not open the issues, and they could not be opened here either. No statement in the claims file rests on their text now: 20 is listed by title only (rows 16 and 17), 41 is in row 5 (A17), 10 in row 14 (A18), 22 and 24 in row 16 (A19). Where review A read one, the row says it is a reviewer's reading. The verdicts rest on the source, the published history (A20) and the runs. Open: Sean can read 10, 20, 22, 24 and 41 in a browser to confirm those readings. |
 | B7 | Tests | Test files not readable by the reviewer | blocking | rejected | Not a defect: the test files are public (200 for `tests/test_syscall_sites.py` at `review/issue-3`). Run again in a clean worktree of `fe6f829`: 229 passed. The reviewer's question, whether the tests check the fixed behavior, is answered by A25: 18 of the 23 new ones fail on v0.6.1's code, with a published script. Reviews A and C did find weak tests (A2, A3 to A7, A9 to A14), and those now have tests of their own. On this head both runners pass 283, none skipped. |
+| B8 | Changelog | PSL1GHT TOC disclosure not checked by the reviewer | blocking | rejected | Not a defect: the disclosure was already in CHANGELOG v0.6.2 at `fe6f829` (Known limitations, "PSL1GHT programs still get the wrong `r2`") and in VERIFICATION section 7. Its facts were checked again by running it: this head gives 0x103F4 on the PSL1GHT sample, the saved Ps3GhidraScripts run has the same `r2`, and the private v1.1 line, where this is fixed, gives 0x4AA00. Reviews A and C found the same disclosure. |
 
 ## Later chunks
 
 | ID | Area | Finding | Severity given | Chunk | Status |
 |---|---|---|---|---|---|
-| B8 | Changelog | PSL1GHT TOC disclosure not checked by the reviewer | blocking | 4 | pending |
 | C5 | Claims | Claims removed or reworded, issue evidence is title only | minor | 3 | pending |
 | C6 | NID database | Coverage gap disclosed, "replaces" gone | none | 3 | pending |
 | C10 | Access | Upstream issue bodies were partly unreadable for the reviewer too | unverified | 3 | pending |
