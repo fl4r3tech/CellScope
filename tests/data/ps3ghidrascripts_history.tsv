@@ -133,7 +133,59 @@ pull	58	10e582a	same change as ef8a95c	Ghidra 12.1
 pull	60	a1fdaf9	no match	Update GitHub Actions
 pull	61	ed60e93	same change as ea29835	Update actions
 pull	62	36b0b07	same change as 81bedf0	README: document headless use
+path	.github/workflows/main.yml
+path	.gitignore
+path	Module.manifest
+path	README.md
+path	build.gradle
+path	data/nids.txt
+path	data/syscall.txt
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/.idea/Ps3GhidraScripts.iml
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/.idea/codeStyles/Project.xml
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/.idea/codeStyles/codeStyleConfig.xml
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/.idea/misc.xml
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/.idea/modules.xml
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/.idea/vcs.xml
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/.idea/workspace.xml
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/Module.manifest
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/README.md
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/data/nids.txt
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/data/syscall.txt
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/extension.properties
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/AnalyzePs3Binary.java
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/AssignPs3R2FromOpd.java
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/DefinePS3Syscalls.java
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/ElfSection.java
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/FindPs3JumptableTargets.py
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/FnidUtils.java
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/Ps3DataStructureTypes.java
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/ghidra_scripts/Ps3ElfUtils.java
+path	dist/ghidra_9.3_DEV_20210322_Ps3GhidraScripts.zip!Ps3GhidraScripts/lib/Ps3GhidraScripts.jar
+path	extension.properties
+path	ghidra_scripts/AnalyzePs3Binary.java
+path	ghidra_scripts/AssignPs3R2FromOpd.java
+path	ghidra_scripts/DefinePS3Syscalls.java
+path	ghidra_scripts/ElfSection.java
+path	ghidra_scripts/FindPs3JumptableTargets.py
+path	ghidra_scripts/FnidUtils.java
+path	ghidra_scripts/Ps3DataStructureTypes.java
+path	ghidra_scripts/Ps3DisableNoReturnDiscovery.java
+path	ghidra_scripts/Ps3ElfUtils.java
+path	gradle.properties
+path	gradle/wrapper/gradle-wrapper.jar
+path	gradle/wrapper/gradle-wrapper.properties
+path	gradlew
+path	gradlew.bat
+path	java/AnalyzePs3Binary.java
+path	java/DefinePS3Syscalls.java
+path	settings.gradle
 search	MakePpcSig	none
-search	EBOOT	221f86d
-search	relocation	221f86d
-search	checkCanceled	221f86d
+search	EBOOT	0eb1987 221f86d
+search	relocation	0eb1987 221f86d
+search	checkCanceled	0eb1987 221f86d
+search	word SELF	none
+search	decrypt	0eb1987 221f86d
+search	signature	0eb1987 221f86d
+search	FidDb	none
+search	license	0eb1987 14abe05 221f86d 7c4795f 91c6633

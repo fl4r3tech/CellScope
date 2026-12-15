@@ -134,7 +134,27 @@ def test_a20_the_searches_behind_the_absences_are_in_the_inventory():
     found = {row[0]: row[1] for row in _history("search")}
     assert found["MakePpcSig"] == "none"
     for term in ("EBOOT", "relocation", "checkCanceled"):
-        assert found[term] == "221f86d", term      # the first commit, no later one
+        # the first commit, and the copy of it inside the .zip that 0eb1987 added
+        assert found[term] == "0eb1987 221f86d", term
+
+
+# Finding R2-12: each absence is backed by the list of every file, or by a search.
+
+def test_r2_12_the_absences_rest_on_the_list_of_files():
+    found = {row[0]: row[1] for row in _history("search")}
+    assert found["word SELF"] == found["FidDb"] == "none"
+    assert found["signature"] == "0eb1987 221f86d"
+    paths = [row[0] for row in _history("path")]
+    assert any(".zip!" in p for p in paths)        # archives are opened
+    names = {re.split("[/!]", p)[-1].lower() for p in paths}
+    assert not [n for n in names if re.search("licen[sc]e|copying|notice|makeppcsig|sig[.]", n)]
+    assert {n for n in names if n.endswith(".py")} == {"findps3jumptabletargets.py"}
+
+
+def test_r2_12_the_claims_say_what_a_search_cannot_show():
+    claims = _flat("docs", "PS3GHIDRASCRIPTS_CLAIMS.md")
+    assert "a search finds a word and not what code does" in claims
+    assert "and no signature script, is in any of its" not in claims
 
 
 # Finding A21: the README says plainly which tool does not replace which.
