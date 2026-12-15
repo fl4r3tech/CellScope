@@ -223,3 +223,75 @@ def test_a12_a_0x28_export_entry_is_reported_not_decoded():
     t = parse_libraries(space, (0, 0), (ent, ent + 0x28))
     assert t.exported_symbols == []
     assert any("libent entry at 0x10200 skipped: size byte 0x28" in w for w in t.warnings)
+
+
+# Finding A13: an entry must fit in the table, and bad entries in a row are each
+# reported, not lost after the first.
+
+def _two_exports(first, second):
+    ent = BASE + 0x100
+    blobs = {
+        ent: first,
+        ent + len(first): second,
+        NAME: b"myLib\0",
+        TABLES: _words(0x11111111, 0x22222222),
+        TABLES + 0x10: _words(BASE + 0x400, BASE + 0x404),
+    }
+    return ent, _space(blobs)
+
+
+def test_a13_an_entry_that_runs_past_the_table_end_is_reported():
+    ent, space = _two_exports(_libent(0x1C, 0x0001, 1, 0, NAME, TABLES, TABLES + 0x10), b"")
+    # The table ends 0x10 bytes into the entry: its name and tables lie outside.
+    t = parse_libraries(space, (0, 0), (ent, ent + 0x10))
+    assert t.exported_symbols == []
+    assert any("libent entry at 0x10100" in w and "past the table end 0x10110" in w
+               for w in t.warnings)
+
+
+def test_a13_two_unsupported_entries_in_a_row_are_both_reported():
+    bad = _libent(0x20, 0x0001, 1, 0, NAME, TABLES, TABLES + 0x10)
+    ent, space = _two_exports(bad, bad)
+    t = parse_libraries(space, (0, 0), (ent, ent + 0x40))
+    assert t.exported_symbols == []
+    assert any("libent entry at 0x10100 skipped: size byte 0x20" in w for w in t.warnings)
+    assert any("libent entry at 0x10120 skipped: size byte 0x20" in w for w in t.warnings)
+
+
+def test_a13_a_good_entry_after_an_unsupported_one_is_read():
+    bad = _libent(0x20, 0x0001, 1, 0, NAME, TABLES, TABLES + 0x10)
+    good = _libent(0x1C, 0x0001, 2, 0, NAME, TABLES, TABLES + 0x10)
+    ent, space = _two_exports(bad, good)
+    t = parse_libraries(space, (0, 0), (ent, ent + 0x3C))
+    assert [s.nid for s in t.exported_symbols] == [0x11111111, 0x22222222]
+    assert len(t.warnings) == 1
+
+
+def test_a13_a_rejected_entry_is_stepped_over_whole_and_the_next_one_checked():
+    # Both entries decode but their tables are unmapped: each gets its own reason.
+    bad = _libent(0x1C, 0x0001, 1, 0, NAME, 0x7FFF0000, 0x7FFF0010)
+    ent, space = _two_exports(bad, bad)
+    t = parse_libraries(space, (0, 0), (ent, ent + 0x38))
+    rejected = [w for w in t.warnings if "rejected" in w]
+    assert [w.split(" rejected")[0] for w in rejected] == [
+        "libent entry at 0x10100", "libent entry at 0x1011C"]
+
+
+def test_a13_bytes_skipped_while_looking_for_an_entry_are_reported():
+    # A size byte of 0 cannot be stepped over, so the walk looks 4 bytes at a
+    # time for the next entry, and says which bytes it passed over when they
+    # are not all zero.
+    junk = b"\x00\x00\x00\x00" + b"\xAB" * 0x0C
+    good = _libent(0x1C, 0x0001, 2, 0, NAME, TABLES, TABLES + 0x10)
+    ent, space = _two_exports(junk, good)
+    t = parse_libraries(space, (0, 0), (ent, ent + 0x10 + 0x1C))
+    assert [s.nid for s in t.exported_symbols] == [0x11111111, 0x22222222]
+    assert any("0x10100 to 0x10110" in w for w in t.warnings)
+
+
+def test_a13_zero_padding_after_the_last_entry_adds_no_warning_beyond_its_own():
+    good = _libent(0x1C, 0x0001, 2, 0, NAME, TABLES, TABLES + 0x10)
+    ent, space = _two_exports(good, bytes(8))
+    t = parse_libraries(space, (0, 0), (ent, ent + 0x1C + 8))
+    assert [s.nid for s in t.exported_symbols] == [0x11111111, 0x22222222]
+    assert len(t.warnings) <= 1

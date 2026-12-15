@@ -31,8 +31,8 @@ separate variable tables at 0x1C and 0x20. An entry may export or import only
 variables: ``num_func`` is 0 and its tables still matter.
 
 Every entry is checked (name printable, counts sane, every table it uses
-mapped) before it is trusted. A bad entry is skipped with a recorded reason
-and the walk continues from the next 4-byte position.
+readable) before it is trusted. A bad entry is skipped with a recorded reason
+and the walk goes on to the next entry; ``_walk`` says how.
 """
 
 from __future__ import annotations
@@ -317,38 +317,71 @@ def _walk(
 ) -> Iterator[LibraryHeader]:
     """Walk a [start, end) table of variable-size headers.
 
-    The step comes from each entry's own ``struct_size``. If an entry fails to
-    decode we advance by 4 and retry rather than giving up. A single corrupt or
-    unexpected entry must not cost you the other forty.
+    The step comes from each entry's own ``struct_size``, as in RPCS3's loader.
+    A single corrupt or unexpected entry must not cost you the other forty, and
+    none may go missing without a word:
+
+    * an entry that does not fit before ``end`` is reported and ends the walk;
+    * an entry that decodes but fails the checks is reported and stepped over
+      whole (its size is a documented one);
+    * an entry with an undocumented size is reported and stepped over by its
+      own size byte when that is a plausible size, so the next entry is checked
+      and reported in turn;
+    * otherwise the walk looks for the next entry 4 bytes at a time, and
+      reports the bytes it passed over unless they are all zero (padding).
     """
     if start == 0 or end <= start:
         return
     addr = start
     guard = 0
     at_boundary = True  # where an entry should start: the table start or right after one
+    skip_from: Optional[int] = None  # first byte passed over while looking for an entry
+
+    def report_skipped(upto: int) -> None:
+        nonlocal skip_from
+        if skip_from is not None and upto > skip_from:
+            data = space.try_read(skip_from, upto - skip_from)
+            if data is None or any(data):
+                warnings.append(
+                    f"{what} bytes 0x{skip_from:X} to 0x{upto:X} skipped looking for the next entry"
+                )
+        skip_from = None
+
     while addr < end and guard < 8192:
         guard += 1
         h = decoder(space, addr)
         if h is None:
             if at_boundary:
-                size = space.try_read(addr, 1)
+                raw = space.try_read(addr, 1)
+                size = raw[0] if raw else 0
                 warnings.append(
                     f"{what} entry at 0x{addr:X} skipped: size byte "
-                    f"0x{size[0] if size else 0:02X} is not a documented {what} size"
+                    f"0x{size:02X} is not a documented {what} size"
                     " or the entry does not decode"
                 )
-            at_boundary = False
+                if size >= 0x10 and size % 4 == 0 and addr + size <= end:
+                    addr += size  # still at a boundary: the next entry is checked too
+                    continue
+                at_boundary = False
+                skip_from = addr
             addr += 4
             continue
+        if addr + h.struct_size > end:
+            report_skipped(addr)
+            warnings.append(
+                f"{what} entry at 0x{addr:X} rejected: its 0x{h.struct_size:X} bytes run "
+                f"past the table end 0x{end:X}"
+            )
+            return
+        report_skipped(addr)
         reason = _header_is_sane(space, h, exports=(what == "libent"))
         if reason:
             warnings.append(f"{what} entry at 0x{addr:X} rejected: {reason}")
-            at_boundary = False
-            addr += 4
-            continue
-        yield h
+        else:
+            yield h
         at_boundary = True
-        addr += h.struct_size if h.struct_size >= 4 else 4
+        addr += h.struct_size
+    report_skipped(min(addr, end))
 
 
 def _read_nid_addr_pairs(

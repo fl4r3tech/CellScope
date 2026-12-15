@@ -31,7 +31,10 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   `libraries.py`. psdevwiki only mentions a 0x28 export for 64 bit, with a
   question mark and no layout, so a 0x28 entry is reported, not decoded. The 0x20, 0x1C and 0x30 sizes CellScope also accepted have no
   source and appear in no program tested. An entry of any other size is now
-  listed in the warnings instead of skipped silently.
+  listed in the warnings instead of skipped silently, and so is each one after
+  it: the walk steps over a bad entry by its own size, reports an entry that
+  runs past the end of the table, and reports any bytes it passes over while
+  looking for the next entry.
 - **Import names are only taken from a symbol when the name hashes to the NID.**
   A stub's symbol is the stub's name, which PSL1GHT makes up
   (`ioPadGetData_stub` for `cellPadGetData`). v0.6.1 used 100 such names as NID
