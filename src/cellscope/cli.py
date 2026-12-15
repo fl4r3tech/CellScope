@@ -417,28 +417,66 @@ def _cmd_spu(args) -> int:
     return 0
 
 
+#: ghidra-import's exit codes. Argparse gives 2 for bad arguments too.
+IMPORT_OK, IMPORT_INCOMPLETE, IMPORT_NOT_DONE = 0, 1, 2
+
+_IMPORT_EXIT_CODES = """\
+exit codes:
+  0  finished, and every part of the import worked
+  1  finished and saved, but some parts failed: the summary at the end lists them
+     (0 with --allow-errors)
+  2  not done: bad arguments, a missing file, no Ghidra, a file it cannot
+     import, or it had to stop before the project was saved
+"""
+
+
 def _cmd_ghidra_import(args) -> int:
     from .extensions import load_extension
-    from .ghidra.importer import ghidra_import
+    from .ghidra import importer
 
-    opts = Options(
-        linear_sweep=not args.no_sweep,
-        nid_dirs=args.nids or (),
-        extensions=[load_extension(spec) for spec in (args.ext or ())])
-    res = ghidra_import(
-        args.file,
-        ghidra_dir=args.ghidra,
-        project_dir=args.project,
-        project_name=args.project_name,
-        options=opts,
-        auto_analyze=not args.no_analysis,
-        overwrite=args.overwrite,
-    )
+    try:
+        opts = Options(
+            linear_sweep=not args.no_sweep,
+            nid_dirs=args.nids or (),
+            extensions=[load_extension(spec) for spec in (args.ext or ())])
+    except Exception as exc:  # whatever the extension's own file raises
+        print(f"error: --ext: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return IMPORT_NOT_DONE
+    try:
+        res = importer.ghidra_import(
+            args.file,
+            ghidra_dir=args.ghidra,
+            project_dir=args.project,
+            project_name=args.project_name,
+            options=opts,
+            auto_analyze=not args.no_analysis,
+            overwrite=args.overwrite,
+        )
+    except CellScopeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return IMPORT_NOT_DONE
+    except OSError as exc:
+        if exc.filename:
+            raise  # main() words these, and returns 2
+        print(f"error: {exc}", file=sys.stderr)
+        return IMPORT_NOT_DONE
+    except Exception as exc:  # Ghidra's own errors arrive as Java exceptions
+        import traceback
+
+        traceback.print_exc()
+        print(f"error: the import stopped: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return IMPORT_NOT_DONE
     print()
     print(f"done: {res.program_path} in Ghidra project "
           f"{os.path.join(res.project_dir, res.project_name)}")
     print("open it in Ghidra with File > Open Project, then double-click the program.")
-    return 0
+    if not res.failures:
+        return IMPORT_OK
+    n = len(res.failures)
+    print(f"\nfailed: {n} {'part' if n == 1 else 'parts'} of the import. Everything else is in the project.")
+    for failure in res.failures:
+        print(f"  {failure}")
+    return IMPORT_OK if args.allow_errors else IMPORT_INCOMPLETE
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -541,7 +579,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     gi = sub.add_parser(
         "ghidra-import",
-        help="make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra)")
+        help="make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra)",
+        epilog=_IMPORT_EXIT_CODES,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     gi.add_argument("file", help="the decrypted ELF, PRX, or SPRX to import")
     gi.add_argument("--ghidra", metavar="DIR",
                     help="your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)")
@@ -553,6 +593,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="replace the program if the project already has it")
     gi.add_argument("--no-analysis", action="store_true",
                     help="skip Ghidra's own auto-analysis (faster, less complete)")
+    gi.add_argument("--allow-errors", action="store_true",
+                    help="exit with code 0 even when parts of the import failed (they are still listed)")
     gi.add_argument("--no-sweep", action="store_true", help="skip the linear function sweep")
     gi.add_argument("--nids", action="append", help="extra NID database directory")
     gi.add_argument("--ext", action="append", metavar="SPEC",

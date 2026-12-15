@@ -392,7 +392,19 @@ All 3 failed again after auto-analysis, for the same reason.
 Reading the values the wrong way is CellScope's fault in its own analysis, and fixed there. In Ghidra it is a limitation of the loader, worked around.
 
 * **CellScope** (`elf/symbols.py`). In a PRX, each symbol table is read for what it holds: the symbols that fit their section in only one reading vote, and when offsets win, the section's address is added. A PRX that stores addresses is left alone, and no other kind of file is touched. Thread-local symbols keep their offsets into `PT_TLS`.
-* **Ghidra limitation: its ELF loader adds a section's address to a symbol only in an object file (`ET_REL`).** A PRX has Sony's own type, 0xFFA4, so Ghidra takes the offsets as addresses. Worked around in the relocated copy that CellScope already writes for Ghidra: the symbol values in it are addresses. Nothing else in the copy changes. `analyze --write-relocated` and `relocs --out` write the same copy.
+* **Ghidra limitation: its ELF loader adds a section's address to a symbol only in an object file (`ET_REL`).** A PRX has Sony's own type, 0xFFA4, so Ghidra takes the offsets as addresses. (Ghidra 12.2's own source: `ElfHeader.isRelocatable()`, line 1533, tests for `ET_REL` alone, and `ElfLoadAdapter.getSectionSymbolRelativeOffset`, line 563, decides by it.) Worked around in the relocated copy that CellScope already writes for Ghidra: the symbol values in it are addresses. Nothing else in the copy changes. `analyze --write-relocated` and `relocs --out` write the same copy.
 * **Not covered:** a PRX loaded into Ghidra by hand, not through one of those copies, still gets Ghidra's misplaced symbols, and `PS3_Analyze` does not move them.
 
 Tests: `tests/test_prx_section_symbols.py`, 7, on a hand-built PRX (`tests/synthetic_prx_symbols.py`) whose stubs' offsets are the addresses of real functions and whose variable's offset is on the switch. 6 fail at `bb5ec4a`, 2 of those only because the function they call is new. The other one holds that an ordinary executable is taken at its word. At `bb5ec4a` the same program loses its switch in Ghidra with the real one's message.
+
+### The exit codes
+
+| Code | When |
+|---|---|
+| 0 | Finished, and every part worked. Also with `--allow-errors` when parts failed |
+| 1 | Finished and saved, but parts failed. The last lines say how many and list each one |
+| 2 | Not done: bad arguments, a missing file, no Ghidra, a file it cannot import (an encrypted one was 3 here), or it stopped before the project was saved. `--allow-errors` does not change it |
+
+What counts as a failed part: everything the Ghidra side reports as an error, a switch table by its last attempt (after auto-analysis, when that runs), an extension that stops, a relocation that was not applied, and auto-analysis stopping with an exception, after which the program is now still saved. A function that Ghidra refuses to create without giving a reason was skipped without a word and is now an error too.
+
+Tests: `tests/test_ghidra_import_exit.py`, 14, all four cases and the rules above. 3 hold behavior that `bb5ec4a` already had. `tools/ghidra_smoke.py` runs the command in Ghidra on the hand-built PRX, 6 more checks: exit code 1, 0 with `--allow-errors` and 0, each with the summary it should have, and the functions, the switch and a variable at their right places.

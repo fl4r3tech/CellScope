@@ -99,6 +99,8 @@ class ProgramMap:
     embedded_spu: List[Tuple[int, int]] = dataclasses.field(default_factory=list)
     stages: List[Stage] = dataclasses.field(default_factory=list)
     warnings: List[str] = dataclasses.field(default_factory=list)
+    #: Parts of the analysis that stopped with an error (also in ``warnings``).
+    failures: List[str] = dataclasses.field(default_factory=list)
 
     # -- convenience --------------------------------------------------------
 
@@ -349,6 +351,9 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
         warnings=warnings,
     )
 
+    if reloc_result is not None and reloc_result.applied < reloc_result.total:
+        pmap.failures.append("relocations: " + reloc_result.summary())
+
     nid_db = NidDatabase.load_default(opt.nid_dirs)
     with stage("libraries") as st:
         pmap.libraries = parse_libraries(
@@ -471,6 +476,7 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
                 warnings.append(f"extension {ext.name} failed: {type(exc).__name__}: {exc}")
                 st.detail = f"FAILED: {type(exc).__name__}: {exc}"
                 st.failed = True
+                pmap.failures.append(f"extension {ext.name}: {type(exc).__name__}: {exc}")
                 continue
             if result is not None:
                 pmap.extensions[ext.name] = result

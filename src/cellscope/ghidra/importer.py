@@ -26,7 +26,7 @@ import dataclasses
 import os
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 from ..elf.elffile import KIND_SPU
 from ..errors import CellScopeError
@@ -44,12 +44,33 @@ class ImportResult:
     apply_report: str
     auto_analyzed: bool
     load_delta: int = 0  # how far Ghidra placed the program from the file's addresses
+    #: Every part that failed while the rest went on. Empty: all of it worked.
+    failures: List[str] = dataclasses.field(default_factory=list)
 
 
 def default_project(path: str) -> tuple:
     """Next to the file, named after it: ``EBOOT.ELF`` -> ``EBOOT_cellscope``."""
     p = Path(path).resolve()
     return str(p.parent), p.stem + "_cellscope"
+
+
+def what_failed(pm: ProgramMap, first, redone=None, analysis_error: str = "") -> List[str]:
+    """Every part of an import that failed and left the program without something.
+
+    *first* is the report of applying the analysis, *redone* the one of applying
+    the switch tables again after auto-analysis. A switch is judged by the last
+    attempt: one that only worked the second time did not fail.
+    """
+    failed = list(pm.failures)
+    for error in first.errors:
+        if redone is not None and error.startswith("switch "):
+            continue
+        failed.append(error)
+    if analysis_error:
+        failed.append("auto-analysis: " + analysis_error)
+    if redone is not None:
+        failed.extend(redone.errors)
+    return failed
 
 
 def ghidra_import(
@@ -135,12 +156,17 @@ def ghidra_import(
                 report = apply_program_map(facade, pm, rebase_delta=delta, log=log)
             log(str(report))
 
+            redone, analysis_error = None, ""
             if auto_analyze:
                 t0 = time.time()
                 log("cellscope: running Ghidra auto-analysis (this is the slow part, and "
                     "Ghidra prints nothing until it ends) ...")
-                pyghidra.analyze(program, monitor)
-                log("cellscope:   auto-analysis done in %.0fs" % (time.time() - t0))
+                try:
+                    pyghidra.analyze(program, monitor)
+                    log("cellscope:   auto-analysis done in %.0fs" % (time.time() - t0))
+                except Exception as exc:  # what was applied before it is still worth saving
+                    analysis_error = "%s: %s" % (type(exc).__name__, exc)
+                    log("cellscope:   auto-analysis stopped: %s" % analysis_error)
                 with pyghidra.transaction(program, "cellscope: switch tables after analysis"):
                     facade.errors.clear()
                     redone = apply_switch_tables(facade, pm, rebase_delta=delta)
@@ -161,6 +187,7 @@ def ghidra_import(
         apply_report=str(report),
         auto_analyzed=auto_analyze,
         load_delta=delta,
+        failures=what_failed(pm, report, redone, analysis_error),
     )
 
 

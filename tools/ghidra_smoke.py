@@ -331,6 +331,71 @@ def test_v06(pyghidra, project, path, data, truth):
               typed and not bad, f"{len(typed) - len(bad)}/{len(typed)}" + (f", e.g. {bad[0]}" if bad else ""))
 
 
+def test_import_exit_codes(work):
+    """The command itself on a PRX shaped like an SDK-built one. Its symbols read
+    as addresses put data over the switch and functions where there are none."""
+    import contextlib
+    import io
+
+    import pyghidra
+    import synthetic_prx_symbols
+
+    from cellscope import cli
+
+    data, truth = synthetic_prx_symbols.build()
+    prx, project_dir = work / "section_symbols.prx", work / "gi_symbols"
+    prx.write_bytes(data)
+    bad = work / "bad_extension.py"
+    bad.write_text(
+        "class Result:\n"
+        "    def apply_to_ghidra(self, *args, **kwargs):\n"
+        "        raise ValueError('boom')\n\n\n"
+        "class Bad:\n"
+        "    name = 'bad'\n\n"
+        "    def run(self, pm, options):\n"
+        "        return Result()\n\n\n"
+        "EXT = Bad()\n", encoding="utf-8")
+
+    def run(extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["ghidra-import", str(prx), "--project", str(project_dir),
+                             "--project-name", "gi", "--overwrite"] + extra)
+        if VERBOSE:
+            print(out.getvalue())
+        return code, out.getvalue()
+
+    ext = ["--ext", "%s:EXT" % bad]
+    code, text = run(ext)
+    check("GI   exit code: 1 when a part failed, and the summary names it",
+          code == 1 and "failed: 1 part of the import" in text and "extension bad: boom" in text, "exit %s" % code)
+    code, text = run(["--allow-errors"] + ext)
+    check("GI   exit code: 0 with --allow-errors, with the same summary",
+          code == 0 and "failed: 1 part of the import" in text, "exit %s" % code)
+    code, text = run([])
+    failed = text[text.find("\nfailed: "):].strip().splitlines() if "\nfailed: " in text else []
+    check("GI   exit code: 0 when everything worked", code == 0 and not failed,
+          "exit %s%s" % (code, ", " + failed[1].strip() if len(failed) > 1 else ""))
+
+    with pyghidra.open_project(str(project_dir), "gi") as project:
+        with pyghidra.program_context(project, "/section_symbols.prx") as program:
+            space = program.getAddressFactory().getDefaultAddressSpace()
+            fm = program.getFunctionManager()
+            found = sorted(int(f.getEntryPoint().getOffset()) for f in fm.getFunctions(True))
+            refs = program.getReferenceManager().getReferencesFrom(space.getAddress(truth["bctr"]))
+            cases = sorted({int(r.getToAddress().getOffset()) for r in refs
+                            if str(r.getReferenceType()) == "COMPUTED_JUMP"})
+            label = program.getSymbolTable().getSymbols(space.getAddress(0x1040))
+            labels = [str(s.getName()) for s in label]
+    want = sorted(truth["functions"].values())
+    check("GI   section-relative symbols: functions only where the code has them",
+          found == want, "%s want %s" % ([hex(a) for a in found], [hex(a) for a in want]))
+    check("GI   section-relative symbols: the switch is applied, every case",
+          cases == sorted(truth["cases"]), "%d of %d cases" % (len(cases), len(truth["cases"])))
+    check("GI   section-relative symbols: a data symbol is at its address",
+          "g_counters" in labels, str(labels))
+
+
 def test_ghidra_import(work, data):
     """The one-command import, into its own project, in this same Ghidra."""
     from cellscope.ghidra.importer import ghidra_import
@@ -504,13 +569,17 @@ def main(argv=None):
                     traceback.print_exc()
                 print()
 
-        print("[GI  ] cellscope ghidra-import on synthetic.prx")
-        try:
-            test_ghidra_import(work, prx)
-        except Exception:
-            check("GI   harness", False, traceback.format_exc().strip().splitlines()[-1])
-            traceback.print_exc()
-        print()
+        for what, fn, fn_args in (
+            ("synthetic.prx", test_ghidra_import, (work, prx)),
+            ("a PRX with section-relative symbols", test_import_exit_codes, (work,)),
+        ):
+            print("[GI  ] cellscope ghidra-import on " + what)
+            try:
+                fn(*fn_args)
+            except Exception:
+                check("GI   harness", False, traceback.format_exc().strip().splitlines()[-1])
+                traceback.print_exc()
+            print()
     finally:
         if args.keep:
             print(f"project kept at {work}")

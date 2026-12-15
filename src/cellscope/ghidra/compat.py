@@ -130,6 +130,8 @@ class GhidraFacade:
                 from ghidra.program.model.symbol import SourceType  # type: ignore
 
                 fn.setName(name, SourceType.USER_DEFINED)
+            if fn is None:
+                self.errors.append("function 0x%08X %s: Ghidra did not create it" % (address, name))
             return fn is not None
         except Exception as exc:
             self.errors.append("function 0x%08X %s: %s" % (address, name, exc))
