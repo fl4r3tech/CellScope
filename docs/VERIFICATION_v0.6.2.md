@@ -209,10 +209,9 @@ are outside every function, so Ghidra leaves them as bytes, with the comment).
   which is the low half of the first descriptor's 64-bit code address, not a
   TOC. CellScope v0.6.x reads PSL1GHT's 64-bit descriptors as 32-bit ones. This
   does not touch the syscall or NID results above. It is not fixed in v0.6.2.
-* **The text of 22 of Ps3GhidraScripts' 24 issues was not read.** All 24 are
-  closed. Issues 1 and 19 were read, the others by title only, so a detail in one
-  that bears on a claim may not have been seen. Where a reviewer of the pull
-  request read one, the claims file gives that as the reviewer's reading.
+* **The text of 17 of Ps3GhidraScripts' 24 issues was not read.** All 24 are
+  closed. Issues 1, 5, 10, 19, 22, 24 and 41 were read, the others by title only, so
+  a detail in one that bears on a claim may not have been seen.
   Every pull request was checked
   ([PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md), "The tracker, row by
   row").

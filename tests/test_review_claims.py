@@ -85,7 +85,8 @@ def test_a17_the_tracker_row_says_there_were_toc_reports():
     row = _row(5, "tracker")
     assert "Nothing that changes it" not in row
     assert "/issues/5)" in row and "/issues/41)" in row
-    assert "reviewer" in row          # whose reading of the text it rests on
+    assert "Both were read" in row and "reviewer" not in row
+    assert "some functions got no `r2` at all" in row
 
 
 # Finding A18: the script never went on without nids.txt, it asked for the file.
@@ -162,7 +163,10 @@ def test_a25_the_baseline_run_is_documented_and_counted_right():
 def test_c5_the_docs_agree_on_which_issues_were_read():
     verification = _flat("docs", "VERIFICATION_v0.6.2.md")
     assert "Only the titles of Ps3GhidraScripts' issues were read" not in verification
-    assert "The text of 22 of Ps3GhidraScripts' 24 issues was not read" in verification
-    assert "The text of two of them, 1 and 19, was read" in _claims()
-    # every reading that is not CellScope's own is marked
-    assert _claims().count("eviewer") >= 5
+    assert "The text of 17 of Ps3GhidraScripts' 24 issues was not read" in verification
+    assert "The text of seven of them, 1, 5, 10, 19, 22, 24 and 41, was read" in _claims()
+    assert "Issues 1, 5, 10, 19, 22, 24 and 41 were read" in verification
+    # the only readings that are not CellScope's own are about issue 4
+    for number in range(1, 17):
+        assert "eviewer" not in _row(number, "tracker"), number
+    assert "eviewer" in _row(17, "tracker")
