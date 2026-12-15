@@ -39,8 +39,8 @@ it.**
    29, 41, 42, 46, 47, 52, 54, 55, 59) are all closed issues: the same page with the
    Closed filter lists exactly these 24, with their titles and comment counts. The
    text of seven of them, 1, 5, 10, 19, 22, 24 and 41, was read on Dec 14, 2026 (5, 10,
-   22, 24 and 41 from screenshots of every comment; long lines of logs and code are
-   cut off in them). The text of the other 17 could not be read here, so each of
+   22, 24 and 41 from screenshots of every comment, where long lines of logs and code
+   are cut off). The text of the other 17 could not be read here, so each of
    those counts as evidence only for what its title says. What the tracker shows for each row is in
    "The tracker, row by row" at the end.
 4. **The version before the 2026 changes.** Two pull requests changed how the
