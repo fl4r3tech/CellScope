@@ -23,6 +23,7 @@ import bisect
 import dataclasses
 import json
 import os
+import re
 from typing import Dict, Iterable, List, Optional
 
 
@@ -189,6 +190,16 @@ RPCS3_SPELLINGS: Dict[int, str] = {
     496: "_sys_prx_get_module_id_by_name",
 }
 
+
+
+def spelling_key(name: str) -> str:
+    """*name* without a leading underscore or a trailing version number.
+
+    ``_sys_prx_load_module`` and ``sys_process_exit3`` (RPCS3) and
+    ``sys_prx_load_module`` and ``sys_process_exit`` (psdevwiki) name the same
+    call: they differ only in spelling, so their keys are equal.
+    """
+    return re.sub(r"\d+$", "", name.lstrip("_"))
 
 @dataclasses.dataclass
 class SyscallStub:

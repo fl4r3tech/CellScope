@@ -174,3 +174,15 @@ def test_syscalls_are_reported_without_code_analysis():
     without = analyze(data, Options(analyze_code=False))
     assert without.syscalls, "no syscalls without code analysis"
     assert {s.addr for s in without.syscalls} <= {s.addr for s in with_code.syscalls}
+
+
+# Finding A1: 13 names are the same call spelled differently, no more.
+def test_rpcs3_spellings_differ_only_by_underscore_or_version():
+    from cellscope.ps3.syscalls import RPCS3_SPELLINGS, SEED_SYSCALLS, spelling_key
+
+    assert sorted(RPCS3_SPELLINGS) == [3, 41, 52, 341, 480, 481, 482, 483, 484,
+                                       486, 494, 495, 496]
+    for number, rpcs3 in RPCS3_SPELLINGS.items():
+        assert rpcs3 != SEED_SYSCALLS[number]
+        assert spelling_key(rpcs3) == spelling_key(SEED_SYSCALLS[number]), number
+    assert len(SEED_SYSCALLS) - len(RPCS3_SPELLINGS) == 99

@@ -79,7 +79,9 @@ Engine-specific analyses plug in as [extensions](#extensions).
 - ELF symbol tables, from `.symtab` and `.dynsym` or through `PT_DYNAMIC` when
   the section headers are gone
 - Syscalls: every `sc` in the analyzed code, numbered from the value `r11` holds
-  there, and named from a table of 112 numbers that psdevwiki and RPCS3 agree on
+  there, and named from a table of 112 numbers that psdevwiki and RPCS3 both
+  name the same call (99 with the same spelling, 13 where RPCS3 adds a leading
+  underscore or a version number)
 
 **NID extraction from the binary itself**
 
