@@ -99,9 +99,10 @@ leaves unnumbered.
 
 **Functions named after their syscall: 5 on the retail game.** The first v0.6.2
 draft named 24 and the first review fix 8. Each of the 24 was decoded with
-Capstone 6, and a name stayed only when the function sets up one call, makes it
-and returns ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), row A7 and "Chunk 4b"). The
-sites and their numbers did not change.
+Capstone 6, and a name stayed only when the function makes one call on every path
+and returns its result ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), rows A7 and
+R2-4, and "Chunk 4b"). One of the 5 fixes an argument: `sys_spu_thread_write_ls`
+is always called with a size of 4. The sites and their numbers did not change.
 
 **Where they disagree, and who is right:**
 

@@ -83,8 +83,9 @@ Engine-specific analyses plug in as [extensions](#extensions).
 - Syscalls: every `sc` in the analyzed code, numbered from the value `r11` holds
   there, and named from a table of 112 numbers that psdevwiki and RPCS3 both
   name the same call (99 with the same spelling, 13 where RPCS3 adds a leading
-  underscore or a version number). A function is named after its syscall only
-  when it does nothing but make that call
+  underscore or a version number). A small unnamed function is named after its
+  syscall only when every path makes that one call and returns its result. It may
+  move, widen or fix arguments and save `errno`, and nothing else
 
 **NID extraction from the binary itself**
 

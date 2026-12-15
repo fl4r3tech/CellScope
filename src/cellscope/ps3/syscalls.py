@@ -546,45 +546,88 @@ def find_syscall_stubs(space, table: Optional[SyscallTable] = None) -> List[Sysc
     return find_syscalls_in_space(space, table)
 
 
-# What a syscall wrapper's body may hold besides the ``sc``: argument setup
-# with immediates and register moves, compares and branches for the error
-# path, and memory access only through the stack (r1) or the thread pointer
-# (r13, where errno lives). A store through any other register, an indexed
-# access or other arithmetic is work of its own, so the function is not a
-# wrapper and keeps its own name. The same goes for two things that stay in
-# registers and on the stack: multiplying a value (a sleep in milliseconds is
-# not sys_timer_usleep), and loading r3 from the stack after the ``sc`` (the
-# function returns something other than the syscall's result).
-_WRAPPER_MOVES = ("mr", "or", "extsw", "extsh", "extsb")
+# What a syscall wrapper may do besides the ``sc``. Anything not listed is work
+# of its own, and the function keeps its own name.
+#
+# Before the call, with no way around it:
+#   * put a constant in a register (``li`` / ``lis``)
+#   * move a register, or sign or zero extend one to its type
+#   * set up the stack frame, load from it, and save registers on it
+# After the call, on every path:
+#   * return, with ``r3`` still holding what the kernel returned. Widening it
+#     from 32 to 64 bits is allowed, any other write of it is not
+#   * compare, branch forward, and store through the stack (r1) or the thread
+#     pointer (r13, where errno lives)
+#   * put back the link register and the stack frame
+#
+# Adding to, scaling, shifting or masking a value is refused on both sides: a
+# sleep in milliseconds is not sys_timer_usleep.
+_WIDENS_ARGUMENT = ("extsw", "extsh", "extsb")
 
 
-def _only_syscall_setup(space, lo: int, hi: int, sc: int) -> bool:
+def _wrapper_step(ins, called: bool) -> bool:
+    """Whether a wrapper may hold *ins* before (or, *called*, after) its ``sc``."""
     from ..analysis import ppc
 
-    if hi <= lo:
-        return False
-    for x in range(lo, hi, 4):
-        word = space.try_u32(x)
+    m, cat = ins.mnemonic, ins.category
+    if cat in (ppc.CAT_NOP, ppc.CAT_COMPARE) or m == "mtlr":
+        return True
+    if cat == ppc.CAT_STORE:
+        return ins.ra == 1 or (called and ins.ra == 13)
+    if m == "addi" and ins.rt == ins.ra == 1:
+        return True  # opens or closes the stack frame
+    zero_extends = m == "rldicl" and ins.sh == 0 and ins.mb == 32
+    if called and ins.rt == 3:
+        return ins.ra == 3 and (m == "extsw" or zero_extends)
+    if cat == ppc.CAT_LOAD:
+        return ins.ra == 1 or (called and ins.ra == 13)
+    return m in ("li", "lis", "mr", "mflr") or m in _WIDENS_ARGUMENT or zero_extends
+
+
+def _only_makes_the_call(space, lo: int, hi: int, sc: int) -> bool:
+    """Whether every path through ``[lo, hi)`` makes the call at *sc* and returns its result."""
+    from ..analysis import ppc
+
+    x, before = lo, set()
+    while x != sc:
+        word = space.try_u32(x) if lo <= x < hi and x not in before else None
         if word is None:
             return False
+        before.add(x)
         ins = ppc.decode(word, x)
-        cat = ins.category
-        if ins.mnemonic == "mulli":
+        if ins.category == ppc.CAT_BRANCH and not ins.link:
+            x = ins.target
+        elif _wrapper_step(ins, called=False):
+            x += 4
+        else:
+            return False  # a conditional branch too: it may skip the call
+
+    stack, after = [sc + 4], set()
+    while stack:
+        x = stack.pop()
+        if x in after:
+            continue
+        word = space.try_u32(x) if lo <= x < hi else None
+        if word is None or x in before or x == sc:
+            return False  # leaves the function, or goes back to call again
+        after.add(x)
+        ins = ppc.decode(word, x)
+        if ins.link:
             return False
-        if cat == ppc.CAT_LOAD and x > sc and ins.rt == 3 and ins.ra == 1:
+        if ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND):
+            if ins.target is None or ins.target <= x:
+                return False
+            stack.append(ins.target)
+            if ins.category == ppc.CAT_BRANCH:
+                continue
+        elif ins.category == ppc.CAT_BRANCH_REG:
+            if (ins.raw >> 1) & 0x3FF != 16:
+                return False  # bctr: goes somewhere else. bclr returns
+            if ins.branches_always:
+                continue
+        elif not _wrapper_step(ins, called=True):
             return False
-        if cat in (ppc.CAT_IMM, ppc.CAT_COMPARE, ppc.CAT_NOP, ppc.CAT_SYSCALL,
-                   ppc.CAT_ROTATE):
-            continue
-        if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND, ppc.CAT_BRANCH_REG) and not ins.link:
-            continue
-        if cat == ppc.CAT_SPR:
-            continue
-        if cat in (ppc.CAT_LOAD, ppc.CAT_STORE) and ins.ra in (1, 13):
-            continue
-        if cat == ppc.CAT_OTHER and ins.mnemonic in _WRAPPER_MOVES:
-            continue
-        return False
+        stack.append(x + 4)
     return True
 
 
@@ -592,10 +635,12 @@ def annotate_functions(stubs: Iterable[SyscallStub], analyzer) -> int:
     """Name each unnamed syscall wrapper after its syscall. Returns the count.
 
     A wrapper is a leaf function of at most :data:`WRAPPER_MAX_INSNS`
-    instructions whose only ``sc`` has a known number and whose other
-    instructions only set up the call (see :func:`_only_syscall_setup`). A
-    function that does more than that keeps its own (or no) name: the syscall
-    is noted at the ``sc`` instead.
+    instructions whose only ``sc`` has a known number, that makes the call on
+    every path and returns its result, and that does no other work (see
+    :func:`_wrapper_step` for what is allowed). The name says which call the
+    function makes. It does not say the function passes every argument
+    through: one may be a constant. A function that does more than that keeps
+    its own (or no) name: the syscall is noted at the ``sc`` instead.
     """
     by_fn: Dict[int, List[SyscallStub]] = {}
     for stub in stubs:
@@ -609,7 +654,7 @@ def annotate_functions(stubs: Iterable[SyscallStub], analyzer) -> int:
         site = sites[0]
         if site.number is None or fn.calls or fn.insn_count > WRAPPER_MAX_INSNS:
             continue
-        if not _only_syscall_setup(analyzer.space, fn.start, fn.end, site.addr):
+        if not _only_makes_the_call(analyzer.space, fn.start, fn.end, site.addr):
             continue
         fn.name = site.display_name
         fn.syscall = site.number

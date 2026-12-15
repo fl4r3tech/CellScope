@@ -375,9 +375,10 @@ leaves unnumbered.
 
 **Functions named after their syscall: 5 on the retail game.** The first v0.6.2
 draft named 24 and the first review fix 8. Each of the 24 was decoded with
-Capstone 6, and a name stayed only when the function sets up one call, makes it
-and returns ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), row A7 and "Chunk 4b"). The
-sites and their numbers did not change.
+Capstone 6, and a name stayed only when the function makes one call on every path
+and returns its result ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), rows A7 and
+R2-4, and "Chunk 4b"). One of the 5 fixes an argument: `sys_spu_thread_write_ls`
+is always called with a size of 4. The sites and their numbers did not change.
 
 **Where they disagree, and who is right:**
 
@@ -600,8 +601,12 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   database names all 203 imports and CellScope's names 57.
 - **Syscall sites in Ghidra get a comment** at the `sc` saying which call it
   makes.
-- **Only a real syscall wrapper is named after its syscall.** The function may set
-  up the call, make it and return, nothing more. An earlier draft of this release
+- **A function is named after its syscall only when it makes that one call on every
+  path and returns its result.** Before the call it may move an argument, widen it
+  or set it to a constant. After it, it may widen the result and save `errno`.
+  Arithmetic, shifts, a way around the call or a different return value leave it
+  unnamed. The name does not promise that every argument is passed through: one of
+  the 5 below always sends a size of 4. An earlier draft of this release
   named any small function with one syscall in it, 24 on the retail game, and most
   of those names were wrong for the whole function: a wait loop was called
   `sys_timer_usleep`. Each of the 24 was decoded with Capstone, which shares no
