@@ -73,6 +73,12 @@ class HarvestedPair:
     # nothing about which hash is the right one.
     hash_checked: bool = False
 
+    @property
+    def strength(self) -> Tuple[bool, bool]:
+        """Sorts a name read from a symbol above one found by hashing, and a name
+        that did not have to hash (an export's) above one that did."""
+        return self.exact, not self.hash_checked
+
     def __str__(self) -> str:  # pragma: no cover - human output
         kind = "" if self.exact else " (inferred)"
         return f"0x{self.nid:08X}  {self.library or '-':<24} {self.name}{kind}"
@@ -98,11 +104,15 @@ class HarvestResult:
         return [p for p in self.pairs if not p.exact]
 
     def merge(self, other: "HarvestResult") -> None:
-        known = {(p.nid, p.name) for p in self.pairs}
+        """Add *other*'s pairs. Of two with the same NID and name the one that
+        says more stays, so the order of the files does not matter."""
+        at = {(p.nid, p.name): i for i, p in enumerate(self.pairs)}
         for p in other.pairs:
-            if (p.nid, p.name) not in known:
+            i = at.setdefault((p.nid, p.name), len(self.pairs))
+            if i == len(self.pairs):
                 self.pairs.append(p)
-                known.add((p.nid, p.name))
+            elif p.strength > self.pairs[i].strength:
+                self.pairs[i] = p
         for lib in other.libraries:
             if lib not in self.libraries:
                 self.libraries.append(lib)
@@ -463,8 +473,8 @@ def harvest_corpus(
         for fn in sorted(filenames):
             if fn.lower().endswith(CORPUS_EXTENSIONS):
                 paths.append(os.path.join(dirpath, fn))
-        if not recursive:
-            dirnames[:] = []
+        # os.walk gives folders in the disk's order, which is not the same everywhere.
+        dirnames[:] = sorted(dirnames) if recursive else []
 
     for path in paths:
         try:

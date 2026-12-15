@@ -590,6 +590,9 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **A module's own exports are named** (`module_start`, `module_stop`,
   `module_info` and three more): their NIDs are fixed values, not hashes. The
   names are RPCS3's.
+- **A NID corpus gives the same result in any order.** An export is better evidence
+  than an import with the same name, and is now kept when the import is read first.
+  Folders are read in name order on every system.
 
 ##### Added
 
