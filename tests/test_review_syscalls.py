@@ -103,3 +103,17 @@ def test_shift_and_rotate_forms_into_r11_are_writes():
     rlwnm = (23 << 26) | (3 << 21) | (11 << 16) | (4 << 11) | (0 << 6) | (31 << 1)
     for w in (srawi, sradi, cntlzw, rlwimi, rlwnm):
         assert ppc.decode(w).rt == 11, hex(w)
+
+
+# Finding A5: a conditional call may clobber r11.
+def test_a_conditional_call_between_li_and_sc_leaves_the_site_unknown():
+    f = BASE + 0x300
+    callee = BASE + 0x500
+    words = [S.li(11, 801), S.cmpwi(3, 0)]
+    words.append(_bc_link(f + 4 * len(words), callee))
+    join = f + 4 * (len(words) + 2)
+    words.append(S.bne(f + 4 * len(words), join))  # a merge, so all-paths runs
+    words.append(S.NOP)
+    words += [S.SC, S.BLR]
+    an, sites = _sites({f: words, callee: [S.li(11, 5), S.BLR]}, [f])
+    assert [s.number for s in sites] == [None]

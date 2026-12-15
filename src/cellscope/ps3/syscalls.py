@@ -293,7 +293,7 @@ def _number_on_every_path(space, lo: int, hi: int, sc_addr: int) -> Optional[int
     point gets no number from it. This walks backwards instead, over every way
     into each instruction (the one before it, when that falls through, and
     every branch in the function that targets it). A path that reaches the
-    function's start, a call, another ``sc`` or any other write of ``r11``
+    function's start, a call (conditional ones too), another ``sc`` or any other write of ``r11``
     before an ``li r11`` gives no answer, and so do two different numbers.
     """
     from ..analysis import ppc
@@ -345,7 +345,8 @@ def _number_on_every_path(space, lo: int, hi: int, sc_addr: int) -> Optional[int
                 return None
             continue
         if (_writes_r11(ins) or ins.category == ppc.CAT_SYSCALL
-                or (ins.link and ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_REG))):
+                or (ins.link and ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND,
+                                                  ppc.CAT_BRANCH_REG))):
             return None
         if not ways_in(x):
             return None
