@@ -26,9 +26,10 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   each table, not only its first and last: a table that crosses a gap in memory
   or runs past the file's bytes was read in part with no warning, and is now
   rejected with one.
-- **Only documented library entry sizes are read.** Exports are 0x1C (and 0x28,
-  which psdevwiki gives for 64 bit), imports 0x2C, with the sources in
-  `libraries.py`. The 0x20, 0x1C and 0x30 sizes CellScope also accepted have no
+- **Only documented library entry sizes are read.** Exports are 0x1C and
+  imports 0x2C, the two layouts psdevwiki gives, with the sources in
+  `libraries.py`. psdevwiki only mentions a 0x28 export for 64 bit, with a
+  question mark and no layout, so a 0x28 entry is reported, not decoded. The 0x20, 0x1C and 0x30 sizes CellScope also accepted have no
   source and appear in no program tested. An entry of any other size is now
   listed in the warnings instead of skipped silently.
 - **Import names are only taken from a symbol when the name hashes to the NID.**

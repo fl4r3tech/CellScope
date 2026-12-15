@@ -13,8 +13,10 @@ loader does, ``rpcs3/Emu/Cell/PPUModule.cpp``). Only documented sizes are
 accepted:
 
 * exports (libent): 0x1C, psdevwiki's ``_scelibent_1C`` and the size in a
-  PRX built with Sony's SDK; 0x28, which psdevwiki gives for 64-bit with a
-  question mark.
+  PRX built with Sony's SDK. psdevwiki also mentions 0x28 ("?or 0x28 in
+  64bits?") but gives no layout for it, RPCS3's loader has no layout of its own
+  (it reads every export with one struct and only steps by the size byte), and
+  no program tested has one, so a 0x28 entry is reported, not decoded.
 * imports (libstub): 0x2C, psdevwiki's ``_scelibstub_2C`` and
   ``sizeof(ppu_prx_module_info)`` in RPCS3. Every import entry in the test
   programs (a retail game, PSL1GHT and Rust builds, an SDK-built PRX) is 0x2C.
@@ -63,7 +65,7 @@ MODULE_SPECIAL_NIDS: Dict[int, str] = {
 }
 
 # The documented entry sizes (see the module docstring for the sources).
-LIBENT_SIZES = (0x1C, 0x28)
+LIBENT_SIZES = (0x1C,)
 LIBSTUB_SIZES = (0x2C,)
 
 

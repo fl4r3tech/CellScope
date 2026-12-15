@@ -207,3 +207,19 @@ def test_a11_an_export_counts_its_tls_entries_in_the_table_length():
     tail = BASE + SIZE - 4
     t = _parse_export(1, 1, tail, tail, {tail: _words(BASE + 0x400)})
     assert _rejected(t, "export nid table runs off the end of memory")
+
+
+# Finding A12: no source gives a 0x28 export layout, so a 0x28 entry is
+# reported, not decoded with the 0x1C fields and a guess at the rest.
+
+def test_a12_a_0x28_export_entry_is_reported_not_decoded():
+    ent = BASE + 0x200
+    space = _space({
+        ent: _libent(0x28, 0x0001, 1, 0, NAME, TABLES, TABLES + 0x10),
+        NAME: b"myLib\0",
+        TABLES: _words(0x55555555),
+        TABLES + 0x10: _words(BASE + 0x600),
+    })
+    t = parse_libraries(space, (0, 0), (ent, ent + 0x28))
+    assert t.exported_symbols == []
+    assert any("libent entry at 0x10200 skipped: size byte 0x28" in w for w in t.warnings)

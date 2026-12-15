@@ -131,12 +131,12 @@ def test_the_documented_sizes_are_read():
     stub, ent = BASE + 0x100, BASE + 0x200
     space = _space({
         stub: _libstub(0x2C, 1, 0, NAME, TABLES, TABLES + 0x10, 0, 0),
-        ent: _libent(0x28, 0x0001, 1, 0, NAME, TABLES, TABLES + 0x10),
+        ent: _libent(0x1C, 0x0001, 1, 0, NAME, TABLES, TABLES + 0x10),
         NAME: b"myLib\0",
         TABLES: _words(0x55555555),
         TABLES + 0x10: _words(BASE + 0x600),
     })
-    t = parse_libraries(space, (stub, stub + 0x2C), (ent, ent + 0x28))
+    t = parse_libraries(space, (stub, stub + 0x2C), (ent, ent + 0x1C))
     assert [(s.is_import, s.nid) for s in t.symbols] == [(True, 0x55555555), (False, 0x55555555)]
     assert not t.warnings
 
