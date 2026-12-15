@@ -176,7 +176,7 @@ def assess_patch_site(
     for ins in ppc.decode_stream(data, addr):
         if ins.category == ppc.CAT_SPR and ins.mnemonic in ("mtctr",):
             clobbered.append(f"+{ins.addr - addr}: sets ctr")
-        elif ins.rt == 12 and ins.category in (ppc.CAT_IMM, ppc.CAT_LOAD, ppc.CAT_ROTATE):
+        elif ins.rt == 12 and ppc.writes_rt(ins):
             clobbered.append(f"+{ins.addr - addr}: writes r12")
     if clobbered:
         if out.verdict == SAFE:

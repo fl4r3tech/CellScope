@@ -369,12 +369,6 @@ class _FlowState:
         return spans
 
 
-# Categories that write their ``rt`` register.
-_WRITES_RT = frozenset(
-    (ppc.CAT_IMM, ppc.CAT_LOAD, ppc.CAT_LOAD_INDEXED, ppc.CAT_ROTATE, ppc.CAT_OTHER)
-)
-
-
 @dataclasses.dataclass(frozen=True)
 class Ref:
     frm: int  # instruction address
@@ -895,9 +889,7 @@ class CodeAnalyzer:
         # Whatever this instruction wrote into rt, it is no longer the value
         # loaded out of a jump table, or a range-checked index, unless this
         # step just marked it as one. A compare on it is stale too.
-        if ins.category in _WRITES_RT or (
-            ins.category == ppc.CAT_SPR and ins.mnemonic.startswith("mf")
-        ):
+        if ppc.writes_rt(ins):
             if state.touched != ins.rt:
                 state.jt.pop(ins.rt, None)
             state.wrote[ins.rt] = ins.addr
@@ -1103,9 +1095,8 @@ class CodeAnalyzer:
 
         # Anything we don't model destroys its destination register. Being
         # conservative here is what keeps false references out of the graph.
-        regs.set(ins.rt, None)
-        if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
-            regs.set(ins.ra, None)  # lfsu, stfdux ...: the base moved
+        if ppc.writes_rt(ins):
+            regs.set(ins.rt, None)
 
     def _apply_load(self, ins: ppc.Insn, regs: RegisterFile, fn: Function) -> None:
         # The TOC restore idiom. On PPC64 ELFv1 a call that may cross modules
@@ -1123,7 +1114,8 @@ class CodeAnalyzer:
         #
         # With more than one TOC in the module, "re-seed" means *this*
         # function's own TOC, the one it entered with, never a global one.
-        if ins.rt == 2 and ins.ra == 1 and self._cur_toc is not None:
+        writes_rt = ppc.writes_rt(ins)  # not for lfs, lfd: those fill a float register
+        if writes_rt and ins.rt == 2 and ins.ra == 1 and self._cur_toc is not None:
             regs.set(2, self._cur_toc)
             return
 
@@ -1137,13 +1129,14 @@ class CodeAnalyzer:
                 )
                 fn.data_refs.add(ea)
                 # Follow one level: a TOC slot almost always holds a pointer.
-                if ins.width in (4, 8):
+                if writes_rt and ins.width in (4, 8):
                     pointed = self.space.try_u32(ea if ins.width == 4 else ea + 4)
                     if pointed and self.space.is_mapped(pointed):
                         regs.set(ins.rt, pointed)
                         self._record_data(ins.addr, pointed, fn, kind=REF_INDIRECT)
                         return
-        regs.set(ins.rt, None)
+        if writes_rt:
+            regs.set(ins.rt, None)
 
     def _apply_load_indexed(
         self, ins: ppc.Insn, regs: RegisterFile, fn: Function, state: _FlowState
@@ -1152,6 +1145,7 @@ class CodeAnalyzer:
         a = 0 if ins.ra == 0 else regs.get(ins.ra)
         b = regs.get(ins.rb)
         update = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra != 0
+        writes_rt = ppc.writes_rt(ins)  # not for lfsx, lfdx
         if a is not None and b is not None:
             ea = (a + b) & 0xFFFFFFFF
             value = None
@@ -1160,9 +1154,14 @@ class CodeAnalyzer:
                 fn.data_refs.add(ea)
                 if ins.width in (4, 8):
                     value = self.space.try_u32(ea if ins.width == 4 else ea + 4)
-            regs.set(ins.rt, value)
+            if writes_rt:
+                regs.set(ins.rt, value)
             if update:
                 regs.set(ins.ra, ea)
+            return
+        if not writes_rt:
+            if update:
+                regs.set(ins.ra, None)
             return
         # One side known and pointing at memory, the other unknown: an indexed
         # read out of a table. This is the jump table read of a switch.

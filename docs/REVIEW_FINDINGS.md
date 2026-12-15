@@ -630,7 +630,31 @@ Measured on the 22 corpus programs, the retail game and the SDK-built PRX. In th
 | L2 | Unusual library entries are tested on hand-built tables only | No wrong output known. No real program shows that the reading is right | 0 of the 24 files have one, and 0 of the 33 ELFs in RPCS3's `ps3autotests` (`b5cff06`). The PRX has the one export entry, 0x1C bytes, with functions and a variable | No such program to test with. The code for them is `_header_is_sane` (`ps3/libraries.py`) and the size lists above it | open |
 | L3 | An SDK-built PRX loaded into Ghidra by hand | Wrong output. After `PS3_Analyze.py` and auto-analysis: 20 errors, 1 of 4 switch tables, 27,008 instructions where `ghidra-import` gets 65,260 | Every PRX whose symbols are offsets (the one tested) | Ghidra's loader takes the offsets for addresses. `ghidra_import` loads a corrected copy (`ghidra/importer.py`, `image_to_load`). `PS3_Analyze.py` works on what is loaded and never moves them (`ghidra/apply.py`, `apply_program_map`) | open |
 | L4 | The entry point of a PSL1GHT program is given as its descriptor | Wrong output: 0x10000000, which is data, in the report and as `entry_code` in the JSON. Functions and references are not affected, since the code has a descriptor in `.opd` too | 14 of the 14 PSL1GHT programs | `ProgramMap.entry_point` (`pipeline.py` line 108) only looks in the descriptor table. This descriptor is in `.rodata` | open |
-| L5 | Float loads can hide a reference | Wrong and missing output, and not only for float loads. Any instruction whose register field names a float or vector register, or no register, wipes the general register of that number, or puts a float's bits in it | Retail game: 129,626 instructions, 3,909 of them while that register held a known value. SDK-built PRX: 3,599 and 94 | No rule for which instructions write a general register. `_WRITES_RT` goes by category (`analysis/xrefs.py` line 373), and `lfs` is a plain load (`analysis/ppc.py` line 118). The same guess is made in `callsites.py` (237), `sigs.py` (161, 164), `hooks.py` (179) and `ps3/syscalls.py` (298) | open |
+| L5 | Float loads can hide a reference | Wrong and missing output, and not only for float loads. Any instruction whose register field names a float or vector register, or no register, wipes the general register of that number, or puts a float's bits in it | Retail game: 129,626 instructions, 3,909 of them while that register held a known value. SDK-built PRX: 3,599 and 94 | No rule for which instructions write a general register. `_WRITES_RT` goes by category (`analysis/xrefs.py` line 373), and `lfs` is a plain load (`analysis/ppc.py` line 118). The same guess is made in `callsites.py` (237), `sigs.py` (161, 164), `hooks.py` (179) and `ps3/syscalls.py` (298) | **fixed** |
 | L6 | `struct` can give wrong field offsets after a load or store that moves its base | Wrong output: fields at offsets they do not have, true ones missing | Retail game, the struct behind `r3`, `r4` and `r5` of every function: 2,485 of about 27,600 accesses at a wrong offset | `_walk_insns` (`analysis/structs.py` line 476) never moves the base. It also keeps the offset of a saved register after a loop that moves it, so it is right for the first round only | open |
 
 Fixed in the order L5, L6, L4, L3, L2: wrong analysis first.
+
+### L5: which register an instruction writes
+
+**Fix.** `ppc.writes_rt` answers it in one place, from the opcode, and all six parts that track registers ask it: the code walk, call arguments, syscall numbers, signatures, hook sites and (L6) `struct`. Nothing from v1.1 was needed. An instruction the decoder does not know still counts as a write. `lfsu`, `stfdu`, `lfsx` and the others are now read as the loads and stores they are, so their address is a reference too. The other way around, `mflr r3` was not taken as a write by the argument walk, and is now.
+
+**Test.** `tests/test_registers_an_instruction_writes.py`, 9 plain tests, all failing at `fd9877b`. One goes through every opcode and holds the rule to Capstone. The only writes it does not know are in ISA 3.0 and 3.1, newer than the PS3's processor. A test of chunk 6a said that `lfsu r11` before an `sc` makes `r11` unknown. The displacement is a constant, so it is known, and the test says so now.
+
+**Runs, `fd9877b` and after.** Every new and every removed data reference was worked out again by a script that decodes with Capstone and shares no code with CellScope.
+
+| | Before | After |
+|---|---|---|
+| Corpus, sites, `allpaths.py` | 982 of 982 | the same |
+| Retail game, sites | 453, 451 numbered, `allpaths.py` 451 of 451 | the same |
+| Retail game, references | 255,600 | 270,210. 14,285 new ones from data, all right. 362 new branches, calls and cases, from the switch tables below. 37 gone, all wrong |
+| Retail game, references to strings | 10,843 | 13,612 |
+| Retail game, switch tables | 204 | 211, the 7 new ones bounded by a compare |
+| Retail game, known call arguments | | 3,677 more, none lost, none changed |
+| Retail game, `r2` | | right on 17 more functions. They had the main TOC, and every one of their callers uses the other one |
+| SDK-built PRX, references | 19,182 | 20,037, all 855 new ones right |
+| SDK-built PRX, sites, functions, switch tables | 7, 841, 4 of 4 | the same |
+| The 14 PSL1GHT programs | | 111 or 112 more references each (106 or 107 from data, all right), and 1 more switch table |
+| Rust `http-server`, release | | 18 more references. The script can't follow the `r2` there, checked by hand. The other 6 Rust programs: no difference |
+
+Functions, names and import counts are the same in all 24 files. `ghidra-import` of the retail game, the PRX, the PSL1GHT sample and the Rust server: exit code 0, 0 errors. Ghidra gains 3,777 instructions in the retail game, the cases of the 7 switch tables. In the retail game 27 of 18,349 signatures now hide 41 low halves of addresses they used to keep.

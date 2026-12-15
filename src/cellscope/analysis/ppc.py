@@ -116,7 +116,9 @@ _LOADS: Dict[int, Tuple[str, int, bool]] = {
     42: ("lha", 2, False),
     43: ("lhau", 2, False),
     48: ("lfs", 4, False),
+    49: ("lfsu", 4, False),
     50: ("lfd", 8, False),
+    51: ("lfdu", 8, False),
 }
 _STORES: Dict[int, Tuple[str, int, bool]] = {
     36: ("stw", 4, False),
@@ -126,7 +128,9 @@ _STORES: Dict[int, Tuple[str, int, bool]] = {
     44: ("sth", 2, False),
     45: ("sthu", 2, False),
     52: ("stfs", 4, False),
+    53: ("stfsu", 4, False),
     54: ("stfd", 8, False),
+    55: ("stfdu", 8, False),
 }
 
 # X-form indexed loads and stores (primary opcode 31) -> (mnemonic, width).
@@ -145,6 +149,10 @@ _LOADS_X: Dict[int, Tuple[str, int]] = {
     311: ("lhzux", 2),
     343: ("lhax", 2),
     375: ("lhaux", 2),
+    535: ("lfsx", 4),
+    567: ("lfsux", 4),
+    599: ("lfdx", 8),
+    631: ("lfdux", 8),
 }
 _STORES_X: Dict[int, Tuple[str, int]] = {
     151: ("stwx", 4),
@@ -155,19 +163,42 @@ _STORES_X: Dict[int, Tuple[str, int]] = {
     247: ("stbux", 1),
     407: ("sthx", 2),
     439: ("sthux", 2),
+    663: ("stfsx", 4),
+    695: ("stfsux", 4),
+    727: ("stfdx", 8),
+    759: ("stfdux", 8),
+    983: ("stfiwx", 4),
 }
 
-# Float loads and stores that also move their base register. Their data register
-# is an FPR, so nothing but the base write is modeled (CAT_OTHER).
-_FP_UPDATE_D: Dict[int, str] = {49: "lfsu", 51: "lfdu", 53: "stfsu", 55: "stfdu"}
-_FP_UPDATE_X: Dict[int, str] = {567: "lfsux", 631: "lfdux", 695: "stfsux", 759: "stfdux"}
+# Loads and stores whose data register is a float register, not a general one.
+FLOAT_FORMS = frozenset(
+    ("lfs", "lfsu", "lfsx", "lfsux", "lfd", "lfdu", "lfdx", "lfdux",
+     "stfs", "stfsu", "stfsx", "stfsux", "stfd", "stfdu", "stfdx", "stfdux", "stfiwx")
+)
+
+# Primary opcodes that never write a general register: traps (2 and 3), vector
+# math (4), branches and CR logic (19), stmw (47), float loads and stores (48 to 55), float math
+# (59 and 63).
+_NO_GPR_OPCODES = frozenset((2, 3, 4, 19, 47, *range(48, 56), 59, 63))
+
+# The same under primary opcode 31, by extended opcode. The register field names
+# a vector register, the register a store reads, or nothing at all.
+_NO_GPR_X = frozenset((
+    6, 38, 7, 39, 71, 103, 359, 519, 551, 775, 807,  # lvsl, lvsr, lvebx ... lvrxl
+    135, 167, 199, 231, 487, 647, 679, 903, 935,  # stvebx ... stvrxl
+    150, 214,  # stwcx., stdcx.
+    660, 661, 662, 725, 918,  # stdbrx, stswx, stwbrx, stswi, sthbrx
+    54, 86, 246, 278, 982, 1014,  # dcbst, dcbf, dcbtst, dcbt, icbi, dcbz
+    342, 374, 822,  # dst, dstst, dss
+    598, 854,  # sync and lwsync, eieio
+))
 
 # Load and store forms that also write the effective address back into rA.
 UPDATE_FORMS = frozenset(
     ("lwzu", "lbzu", "lhzu", "lhau", "ldu",
      "lwzux", "lbzux", "lhzux", "lhaux", "lwaux", "ldux",
      "stwu", "stbu", "sthu", "stdu", "stwux", "stbux", "sthux", "stdux",
-     *_FP_UPDATE_D.values(), *_FP_UPDATE_X.values())
+     "lfsu", "lfdu", "lfsux", "lfdux", "stfsu", "stfdu", "stfsux", "stfdux")
 )
 
 
@@ -383,11 +414,6 @@ def decode(word: int, addr: int = 0) -> Insn:
         ins.imm = d16(w)
         return ins
 
-    if op in _FP_UPDATE_D:
-        ins.mnemonic = _FP_UPDATE_D[op]
-        ins.imm = d16(w)
-        return ins
-
     if op == 58:  # DS-form loads: ld / ldu / lwa
         sub = w & 3
         ins.mnemonic = {0: "ld", 1: "ldu", 2: "lwa"}.get(sub, "ld?")
@@ -443,9 +469,6 @@ def decode(word: int, addr: int = 0) -> Insn:
             ins.mnemonic, ins.width = _STORES_X[x]
             ins.category = CAT_STORE_INDEXED
             return ins
-        if x in _FP_UPDATE_X:
-            ins.mnemonic = _FP_UPDATE_X[x]
-            return ins
         if x in (266, 10, 138, 202, 234):
             ins.mnemonic = {266: "add", 10: "addc", 138: "adde", 202: "addze",
                             234: "addme"}[x]
@@ -488,6 +511,29 @@ def decode(word: int, addr: int = 0) -> Insn:
 
     ins.mnemonic = f"op{op}"
     return ins
+
+
+_MAY_WRITE_RT = frozenset(
+    (CAT_IMM, CAT_LOAD, CAT_LOAD_INDEXED, CAT_ROTATE, CAT_OTHER)
+)
+
+
+def writes_rt(ins: Insn) -> bool:
+    """Whether the general register numbered ``ins.rt`` may be changed.
+
+    ``lfs f9, 0(r3)`` has 9 in that field and leaves ``r9`` alone. So do float
+    and vector math, stores, and cache hints. An instruction the decoder does
+    not know counts as a write, because a value kept by mistake is worse than
+    one that was lost. The base register of an update form is a separate write:
+    see :data:`UPDATE_FORMS`.
+    """
+    if ins.category == CAT_SPR:
+        return ins.mnemonic.startswith("mf")
+    if ins.category not in _MAY_WRITE_RT:
+        return False
+    op = opcd(ins.raw)
+    return op not in _NO_GPR_OPCODES and not (
+        op == 31 and (xo10(ins.raw) in _NO_GPR_X or ins.mnemonic in FLOAT_FORMS))
 
 
 def decode_stream(data: bytes, base_addr: int = 0) -> List[Insn]:

@@ -157,10 +157,10 @@ def classify_instructions(
             if ins.ra == toc_reg:
                 wildcard = True
             # A load into a register invalidates any address it was building.
-            if ins.category == ppc.CAT_LOAD:
+            if ppc.writes_rt(ins):
                 building.pop(ins.rt, None)
         else:
-            if ins.category not in (ppc.CAT_BRANCH_REG, ppc.CAT_SPR):
+            if ppc.writes_rt(ins):
                 building.pop(ins.rt, None)
         keep.append(not wildcard)
     return keep

@@ -294,10 +294,7 @@ def _writes_r11(ins) -> bool:
     """Whether a decoded instruction can change ``r11``."""
     from ..analysis import ppc
 
-    writes_rt = ins.category in (
-        ppc.CAT_IMM, ppc.CAT_LOAD, ppc.CAT_LOAD_INDEXED, ppc.CAT_ROTATE, ppc.CAT_OTHER
-    ) or (ins.category == ppc.CAT_SPR and ins.mnemonic.startswith("mf"))
-    if writes_rt and ins.rt == 11:
+    if ppc.writes_rt(ins) and ins.rt == 11:
         return True
     # lwzu, stdu and the like move their base register too.
     return ins.mnemonic in ppc.UPDATE_FORMS and ins.ra == 11

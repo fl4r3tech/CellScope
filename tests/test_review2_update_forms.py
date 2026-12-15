@@ -50,9 +50,8 @@ def test_every_update_form_writes_its_base():
 
 def test_an_update_of_r11_before_the_sc_drops_the_old_number():
     # A displacement is a constant, so ``lwzu r3, 8(r11)`` leaves 801 + 8 in r11
-    # and the walk may say so. An index register or a float form gives unknown.
-    known = {name: 801 + 8 for name in list(DISPLACED.values()) + ["ldu", "stdu"]
-             if "f" not in name}
+    # and the walk may say so. An index register gives unknown.
+    known = {name: 801 + 8 for name in list(DISPLACED.values()) + ["ldu", "stdu"]}
     wrong = []
     for name, w in _forms(3, 11):
         f = BASE + 0x100
