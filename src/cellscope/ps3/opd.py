@@ -172,6 +172,29 @@ def _entry_in_32bit_form(
     return OpdEntry(entry, code, toc)
 
 
+def entry_code_outside_table(
+    space: AddressSpace, entry: int, table: Optional[OpdTable] = None
+) -> Optional[int]:
+    """The code address in an entry point descriptor that is in no table.
+
+    The kernel reads ``{u32 code, u32 r2}`` at ``e_entry``, wherever that is.
+    PSL1GHT puts the pair in ``.rodata``, away from ``.opd``, and writes the
+    code address twice, because its ``_start`` loads ``r2`` itself. A real
+    ``r2`` in the second word is only believed when the file has no table at
+    all: one that was found has already been asked about its own slots.
+    """
+    if not entry or space.is_executable(entry):
+        return None
+    if table and table.start <= entry < table.end:
+        return None  # a slot the table rejected: no code address is made up
+    code, second = space.try_u32(entry), space.try_u32(entry + 4)
+    if not code or second is None or code % 4 or not space.is_executable(code):
+        return None
+    if second == code or (not table and _plausible_descriptor_pair(space, code, second)):
+        return code
+    return None
+
+
 def _detect_entry_size(space: AddressSpace, start: int, end: int) -> int:
     """Choose between the 8-byte PPU32 form and the 24-byte true ELFv1 form."""
     scores = {}

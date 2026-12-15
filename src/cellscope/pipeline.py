@@ -33,7 +33,7 @@ from .ps3.libraries import LibraryTables, parse_libraries
 from .ps3.moduleinfo import MetadataResult, parse_metadata
 from .ps3.nid import NidDatabase
 from .ps3.nidharvest import HarvestResult, apply_to_tables, harvest_corpus, harvest_file
-from .ps3.opd import OpdTable, find_opd_table, resolve_toc_base
+from .ps3.opd import OpdTable, entry_code_outside_table, find_opd_table, resolve_toc_base
 from .ps3.prototypes import PrototypeDatabase, attach as _attach_prototypes
 from .ps3.relocs import RelocationResult, needs_relocation, relocate_file
 from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscalls, find_syscalls_in_space
@@ -108,7 +108,7 @@ class ProgramMap:
     def entry_point(self) -> int:
         e = self.elf.header.e_entry
         code = self.opd.code_for(e) if self.opd else None
-        return code or e
+        return code or entry_code_outside_table(self.elf.address_space, e, self.opd) or e
 
     def image_to_load(self) -> Optional[bytes]:
         """The copy a disassembler should load instead of the file, or ``None``
