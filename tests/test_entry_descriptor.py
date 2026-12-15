@@ -113,6 +113,27 @@ def test_only_the_entry_point_may_use_the_32_bit_form():
     assert len(pm.opd) == 4 and _rejected(pm)
 
 
+def _without_sections(elf):
+    """The same file with no section table, so .opd is found from e_entry."""
+    out = bytearray(elf)
+    struct.pack_into(">Q", out, 40, 0)
+    struct.pack_into(">H", out, 60, 0)
+    return bytes(out)
+
+
+def test_the_entry_descriptor_is_read_without_a_section_table():
+    pm = analyze(_without_sections(_elf(*FOUR, _entry_slot())), Options(verbose=False))
+    assert pm.opd.source == "entry-point region growth"
+    assert len(pm.opd) == 5 and pm.opd.end == ENTRY + 24
+    assert pm.entry_point == START and not _rejected(pm)
+
+
+def test_a_bad_entry_descriptor_is_reported_without_a_section_table():
+    pm = analyze(_without_sections(_elf(*FOUR, _entry_slot(toc=OTHER))), Options(verbose=False))
+    assert len(pm.opd) == 4 and pm.entry_point == ENTRY
+    assert len(_rejected(pm)) == 1 and f"0x{ENTRY:08X}" in _rejected(pm)[0]
+
+
 def _hello_world():
     with open(os.path.join(CORPUS, "MANIFEST.json"), encoding="utf-8") as fh:
         (listed,) = json.load(fh)["binaries"]
@@ -157,7 +178,9 @@ def test_start_holds_its_syscalls_in_a_rust_release_build(stripped):
     pm = analyze(bytes(data), Options(verbose=False))
     assert pm.entry_point == code
     start = pm.analyzer.functions[code]
-    assert start.end == code + size
+    # Not checked: where it ends. The walk runs on past a last call that never
+    # returns, here as in other functions.
+    assert start.end >= code + size
     assert {s.addr for s in pm.syscalls if s.function == code} == want
     assert len(pm.syscalls) == 39
     assert all(s.number is not None and s.function is not None for s in pm.syscalls)

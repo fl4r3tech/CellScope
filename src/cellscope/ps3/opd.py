@@ -142,6 +142,29 @@ def _read_table(
     return entries, bad
 
 
+def _entry_in_32bit_form(
+    space: AddressSpace, entry: int, start: int, end: int, entries: List[OpdEntry]
+) -> Optional[OpdEntry]:
+    """The entry point's descriptor when a 64-bit table holds it in the 32-bit form.
+
+    rust-ps3's linker step writes ``{u32 code, u32 toc}`` over the first
+    doubleword of the slot ``e_entry`` points at and leaves every other slot
+    ``{u64 code, u64 toc, ...}``. The 64-bit reading of that one slot is not an
+    address. Only that slot is tried, and the pair must pass the usual check and
+    name an r2 that the table's other descriptors use, so a bad entry descriptor
+    stays rejected.
+    """
+    size = C.SIZEOF_OPD_ENTRY64
+    if not start <= entry <= end - size or (entry - start) % size:
+        return None
+    code, toc = space.try_u32(entry), space.try_u32(entry + 4)
+    if code is None or toc is None or not _plausible_descriptor_pair(space, code, toc):
+        return None
+    if all(e.toc != toc for e in entries):
+        return None
+    return OpdEntry(entry, code, toc)
+
+
 def _detect_entry_size(space: AddressSpace, start: int, end: int) -> int:
     """Choose between the 8-byte PPU32 form and the 24-byte true ELFv1 form."""
     scores = {}
@@ -194,6 +217,12 @@ def find_opd_table(
     if sec is not None and sec.sh_addr and sec.sh_size:
         size = _detect_entry_size(space, sec.sh_addr, sec.sh_addr + sec.sh_size)
         entries, bad = _read_table(space, sec.sh_addr, sec.sh_addr + sec.sh_size, size)
+        if bad and size == C.SIZEOF_OPD_ENTRY64 and all(e.descriptor != entry for e in entries):
+            found = _entry_in_32bit_form(
+                space, entry, sec.sh_addr, sec.sh_addr + sec.sh_size, entries)
+            if found is not None:
+                entries = sorted(entries + [found], key=lambda e: e.descriptor)
+                bad -= 1
         if entries:
             toc, conf = _derive_toc(entries)
             tbl = OpdTable(
@@ -207,25 +236,38 @@ def find_opd_table(
     # -- strategy 2: region containing the entry point
     region = space.region_for(entry) if entry else None
     if region is not None and not region.executable:
-        # Grow outward from the entry point across valid descriptors.
-        size = _detect_entry_size(space, entry, min(region.end, entry + 0x400))
-        lo = entry
-        while lo - size >= region.vaddr:
-            probe, bad = _read_table(space, lo - size, lo, size)
-            if not probe:
-                break
-            lo -= size
-        hi = entry
-        limit = region.vaddr + region.filesz
-        while hi + size <= limit:
-            probe, bad = _read_table(space, hi, hi + size, size)
-            if not probe:
-                break
-            hi += size
-        entries, bad = _read_table(space, lo, hi, size)
-        if len(entries) >= 4:
-            toc, conf = _derive_toc(entries)
-            return OpdTable(entries, size, lo, hi, "entry-point region growth", toc, conf, warnings)
+        # Grow outward from the entry point across valid descriptors. The size is
+        # judged from the entry point on, where an entry descriptor in the 32-bit
+        # form looks like an 8-byte table, so 24 is tried when 8 finds nothing.
+        detected = _detect_entry_size(space, entry, min(region.end, entry + 0x400))
+        for size in dict.fromkeys((detected, C.SIZEOF_OPD_ENTRY64)):
+            lo = entry
+            while lo - size >= region.vaddr:
+                probe, bad = _read_table(space, lo - size, lo, size)
+                if not probe:
+                    break
+                lo -= size
+            hi = entry
+            limit = region.vaddr + region.filesz
+            while hi + size <= limit:
+                probe, bad = _read_table(space, hi, hi + size, size)
+                if not probe:
+                    break
+                hi += size
+            entries, bad = _read_table(space, lo, hi, size)
+            if size == C.SIZEOF_OPD_ENTRY64 and lo < hi == entry:
+                # The descriptors before the entry point's are good, its own is not.
+                found = _entry_in_32bit_form(space, entry, lo, entry + size, entries)
+                if found is not None:
+                    entries.append(found)
+                    hi += size
+                elif len(entries) >= 4:
+                    warnings.append(
+                        f"the entry point's descriptor at 0x{entry:08X} failed validation")
+            if len(entries) >= 4:
+                toc, conf = _derive_toc(entries)
+                return OpdTable(entries, size, lo, hi, "entry-point region growth",
+                                toc, conf, warnings)
 
     # -- strategy 3: longest valid run in read-only data
     best: Optional[OpdTable] = None
