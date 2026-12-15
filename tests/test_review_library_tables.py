@@ -88,3 +88,43 @@ def test_a9_a_whole_readable_table_still_passes():
     t = parse_libraries(space, (0, 0), (ent, ent + 0x1C))
     assert [s.nid for s in t.exported_symbols] == [1, 2]
     assert not t.warnings
+
+
+# Finding A10: a variable's own STT_OBJECT symbol still names an exported variable.
+
+def _harvest_case():
+    from cellscope.elf.symbols import ElfSymbol, SymbolTable
+    from cellscope.ps3.libraries import LibraryTables, Symbol
+    from cellscope.ps3.nid import nid_for_name
+
+    func, var = 0x2000, 0x3000
+    tables = LibraryTables(symbols=[
+        Symbol("myLib", nid_for_name("myFunc"), None, "func", 0x4000, func, code_addr=func),
+        Symbol("myLib", nid_for_name("myTable"), None, "var", 0x4004, var),
+    ])
+    syms = SymbolTable([
+        ElfSymbol(".myFunc", func, 0, 0x12, 0, 1, ".symtab"),     # STT_FUNC, global
+        ElfSymbol("myTable", var, 0x40, 0x11, 0, 2, ".symtab"),   # STT_OBJECT, global
+        ElfSymbol("_local_label", var, 0, 0x00, 0, 2, ".symtab"),  # STT_NOTYPE, local
+    ])
+    return syms, tables
+
+
+def test_a10_an_exported_variable_is_named_from_its_object_symbol():
+    from cellscope.ps3.nidharvest import harvest_from_symbols
+
+    syms, tables = _harvest_case()
+    pairs = harvest_from_symbols(syms, tables)
+    assert sorted((p.name, p.address) for p in pairs) == [("myFunc", 0x2000), ("myTable", 0x3000)]
+
+
+def test_a10_an_object_symbol_never_names_a_function_entry():
+    from cellscope.elf.symbols import ElfSymbol, SymbolTable
+    from cellscope.ps3.libraries import LibraryTables, Symbol
+    from cellscope.ps3.nidharvest import harvest_from_symbols
+
+    # A data symbol sharing a function's address is not the function's name.
+    tables = LibraryTables(symbols=[Symbol("myLib", 0x12345678, None, "func", 0x4000, 0x2000,
+                                           code_addr=0x2000)])
+    syms = SymbolTable([ElfSymbol("some_data", 0x2000, 4, 0x11, 0, 1, ".symtab")])
+    assert harvest_from_symbols(syms, tables) == []

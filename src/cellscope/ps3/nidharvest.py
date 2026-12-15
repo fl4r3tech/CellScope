@@ -197,18 +197,27 @@ def harvest_from_symbols(
     # function (a section-relative local label in a PRX does), and the first
     # one seen would win. ELFv1's code symbol is the function's name with a
     # leading dot (``.cellFsOpen``); the dot is not part of the name.
+    #
+    # A variable or TLS entry is named from data (STT_OBJECT) symbols, kept
+    # in their own index so a data symbol never names a function and a
+    # function never names a variable.
     by_addr: Dict[int, str] = {}
+    var_by_addr: Dict[int, str] = {}
     for sym in symbols.symbols:
-        if not sym.name or not sym.is_defined or not sym.is_function:
+        if not sym.name or not sym.is_defined:
             continue
-        name = sym.name[1:] if sym.name.startswith(".") and len(sym.name) > 1 else sym.name
-        for addr in _address_candidates(sym.value, opd):
-            by_addr.setdefault(addr, name)
+        if sym.is_function:
+            name = sym.name[1:] if sym.name.startswith(".") and len(sym.name) > 1 else sym.name
+            for addr in _address_candidates(sym.value, opd):
+                by_addr.setdefault(addr, name)
+        elif sym.is_object:
+            var_by_addr.setdefault(sym.value, sym.name)
 
     pairs: List[HarvestedPair] = []
     for entry in tables.symbols:
+        index = by_addr if entry.kind == "func" else var_by_addr
         for addr in filter(None, (entry.code_addr, entry.target)):
-            name = by_addr.get(addr)
+            name = index.get(addr)
             if name and entry.is_import:
                 name = _import_name_matching(name, entry.nid)
             if name:

@@ -91,6 +91,10 @@ class ElfSymbol:
         return self.sym_type == STT_FUNC
 
     @property
+    def is_object(self) -> bool:
+        return self.sym_type == STT_OBJECT
+
+    @property
     def is_defined(self) -> bool:
         return self.shndx != 0 and self.value != 0
 

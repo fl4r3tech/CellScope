@@ -36,7 +36,9 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   (`ioPadGetData_stub` for `cellPadGetData`). v0.6.1 used 100 such names as NID
   names in one PSL1GHT program. In a PRX, the two module entry points were named
   after local labels at the same address. Every import and export name CellScope
-  now gives on the test programs is checked against its NID.
+  now gives on the test programs is checked against its NID. Exported variables
+  are still named from their own data symbols, which this fix first dropped
+  along with the labels.
 - **A module's own exports are named** (`module_start`, `module_stop`,
   `module_info` and three more): their NIDs are fixed values, not hashes. The
   names are RPCS3's.
