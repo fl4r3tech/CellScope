@@ -84,3 +84,19 @@ def test_both_commands_that_write_the_image_write_addresses(tmp_path):
         assert cli.main(args + [out]) == 0
         with open(out, "rb") as fh:
             assert _raw_values(fh.read()) == list(ADDRESSES.values())
+
+
+def test_a_fixed_nid_keeps_its_name_whatever_the_symbol_is_called():
+    # The SDK calls it __psp_moduleinfo. With the symbol at its address it would
+    # otherwise become the name of the NID in `--write-nids`.
+    from cellscope.elf.symbols import ElfSymbol, SymbolTable
+    from cellscope.ps3.libraries import LibraryTables, Symbol
+    from cellscope.ps3.nidharvest import harvest_from_symbols
+
+    symbols = SymbolTable([ElfSymbol("__psp_moduleinfo", 0x3FDC4, 52, 0x11, 0, 12, ".symtab"),
+                           ElfSymbol("g_shared", 0x4000, 4, 0x11, 0, 12, ".symtab")])
+    tables = LibraryTables(symbols=[
+        Symbol("", 0xD7F43016, None, "var", 0x100, 0x3FDC4, is_import=False),
+        Symbol("", 0x12345678, None, "var", 0x104, 0x4000, is_import=False)])
+    assert [(p.nid, p.name) for p in harvest_from_symbols(symbols, tables)] == [
+        (0xD7F43016, "module_info"), (0x12345678, "g_shared")]

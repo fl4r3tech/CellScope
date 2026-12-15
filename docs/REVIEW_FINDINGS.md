@@ -395,7 +395,9 @@ Reading the values the wrong way is CellScope's fault in its own analysis, and f
 * **Ghidra limitation: its ELF loader adds a section's address to a symbol only in an object file (`ET_REL`).** A PRX has Sony's own type, 0xFFA4, so Ghidra takes the offsets as addresses. (Ghidra 12.2's own source: `ElfHeader.isRelocatable()`, line 1533, tests for `ET_REL` alone, and `ElfLoadAdapter.getSectionSymbolRelativeOffset`, line 563, decides by it.) Worked around in the relocated copy that CellScope already writes for Ghidra: the symbol values in it are addresses. Nothing else in the copy changes. `analyze --write-relocated` and `relocs --out` write the same copy.
 * **Not covered:** a PRX loaded into Ghidra by hand, not through one of those copies, still gets Ghidra's misplaced symbols, and `PS3_Analyze` does not move them.
 
-Tests: `tests/test_prx_section_symbols.py`, 7, on a hand-built PRX (`tests/synthetic_prx_symbols.py`) whose stubs' offsets are the addresses of real functions and whose variable's offset is on the switch. 6 fail at `bb5ec4a`, 2 of those only because the function they call is new. The other one holds that an ordinary executable is taken at its word. At `bb5ec4a` the same program loses its switch in Ghidra with the real one's message.
+* **Seen on the way, and fixed:** with its symbol in the right place, the export `module_info` was harvested under the SDK's name for it, `__psp_moduleinfo`, and `--write-nids` wrote that down as the name of a NID that is the same in every module. A module's own exports now keep their fixed names there.
+
+Tests: `tests/test_prx_section_symbols.py`, 8, on a hand-built PRX (`tests/synthetic_prx_symbols.py`) whose stubs' offsets are the addresses of real functions and whose variable's offset is on the switch. 7 fail at `bb5ec4a`, 2 of those only because the function they call is new. The other one holds that an ordinary executable is taken at its word. At `bb5ec4a` the same program loses its switch in Ghidra with the real one's message.
 
 ### The exit codes
 

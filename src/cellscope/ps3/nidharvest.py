@@ -288,6 +288,10 @@ def harvest_from_symbols(
             name = index.get(addr)
             if name and entry.is_import:
                 name = _import_name_matching(name, entry.nid, variant or DEFAULT_VARIANT)
+            elif name:
+                # A module's own exports have fixed NIDs with one name each,
+                # whatever this module calls the symbol (__psp_moduleinfo).
+                name = MODULE_SPECIAL_NIDS.get(entry.nid, name)
             if name:
                 pairs.append(
                     HarvestedPair(
