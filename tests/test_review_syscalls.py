@@ -127,3 +127,26 @@ def test_only_the_exact_sc_word_is_a_syscall_site():
         assert sites == [], hex(word)
     an, sites = _sites({f: [S.li(11, 801), S.SC, S.BLR]}, [f])
     assert [s.number for s in sites] == [801]
+
+
+# Finding A7: a leaf with one sc that does other work is not a wrapper.
+def test_a_leaf_that_stores_through_an_argument_is_not_a_wrapper():
+    f = BASE + 0x600
+    words = [S.li(11, 141), S.SC, S.lwz(9, 4, 0), S.add(9, 9, 3),
+             S.stw(9, 4, 0), S.BLR]
+    an, sites = _sites({f: words}, [f])
+    assert [s.number for s in sites] == [141]
+    assert annotate_functions(sites, an) == 0
+    assert an.functions[f].name == ""
+
+
+def test_sony_and_errno_shaped_wrappers_still_take_the_name():
+    sony = BASE + 0x600  # li, sc, sign extend, return
+    errno = BASE + 0x700  # frame, li, sc, compare, store errno through r13
+    words_s = [S.li(11, 141), S.SC, 0x7C6307B4, S.BLR]
+    words_e = [S.stdu(1, 1, -0x70), S.li(11, 141), S.SC, S.cmpwi(3, 0)]
+    words_e.append(S.bne(errno + 4 * len(words_e), errno + 4 * (len(words_e) + 2)))
+    words_e += [S.stw(3, 13, -0x7000), S.addi(1, 1, 0x70), S.BLR]
+    an, sites = _sites({sony: words_s, errno: words_e}, [sony, errno])
+    assert annotate_functions(sites, an) == 2
+    assert an.functions[sony].name == an.functions[errno].name == "sys_timer_usleep"

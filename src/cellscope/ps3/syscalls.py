@@ -445,11 +445,47 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
     return out
 
 
+# What a syscall wrapper's body may hold besides the ``sc``: argument setup
+# with immediates and register moves, compares and branches for the error
+# path, and memory access only through the stack (r1) or the thread pointer
+# (r13, where errno lives). A store through any other register, an indexed
+# access or other arithmetic is work of its own, so the function is not a
+# wrapper and keeps its own name.
+_WRAPPER_MOVES = ("mr", "or", "extsw", "extsh", "extsb")
+
+
+def _only_syscall_setup(space, lo: int, hi: int) -> bool:
+    from ..analysis import ppc
+
+    if hi <= lo:
+        return False
+    for x in range(lo, hi, 4):
+        word = space.try_u32(x)
+        if word is None:
+            return False
+        ins = ppc.decode(word, x)
+        cat = ins.category
+        if cat in (ppc.CAT_IMM, ppc.CAT_COMPARE, ppc.CAT_NOP, ppc.CAT_SYSCALL,
+                   ppc.CAT_ROTATE):
+            continue
+        if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND, ppc.CAT_BRANCH_REG) and not ins.link:
+            continue
+        if cat == ppc.CAT_SPR:
+            continue
+        if cat in (ppc.CAT_LOAD, ppc.CAT_STORE) and ins.ra in (1, 13):
+            continue
+        if cat == ppc.CAT_OTHER and ins.mnemonic in _WRAPPER_MOVES:
+            continue
+        return False
+    return True
+
+
 def annotate_functions(stubs: Iterable[SyscallStub], analyzer) -> int:
     """Name each unnamed syscall wrapper after its syscall. Returns the count.
 
     A wrapper is a leaf function of at most :data:`WRAPPER_MAX_INSNS`
-    instructions whose only ``sc`` has a known number. A function that does
+    instructions whose only ``sc`` has a known number and whose other
+    instructions only set up the call (see :func:`_only_syscall_setup`). A function that does
     more than that keeps its own (or no) name: the syscall is noted at the
     ``sc`` instead.
     """
@@ -464,6 +500,8 @@ def annotate_functions(stubs: Iterable[SyscallStub], analyzer) -> int:
             continue
         site = sites[0]
         if site.number is None or fn.calls or fn.insn_count > WRAPPER_MAX_INSNS:
+            continue
+        if not _only_syscall_setup(analyzer.space, fn.start, fn.end):
             continue
         fn.name = site.display_name
         fn.syscall = site.number
