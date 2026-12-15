@@ -615,3 +615,22 @@ On Linux at `2a4904b`, the last commit that changes code, with Ghidra 12.2, Temu
 | Ghidra smoke test | 59 of 59 | 59 of 59 |
 
 What `ghidra-import` prints for the retail game and the PRX is the same as in chunk 7c, line for line, apart from times and file names.
+
+## Chunk 7e: every known limitation, fixed
+
+Start: `fd9877b`, 388 tests with both runners, 0 skipped. The maintainer's decision: v0.6.2 ships with its known limitations fixed. Only what no code can change stays, stated as a fact.
+
+### The six, reproduced at `fd9877b` before any fix
+
+Measured on the 22 corpus programs, the retail game and the SDK-built PRX. In the order of the CHANGELOG.
+
+| # | Limitation | What it does | How common | Root cause | State |
+|---|---|---|---|---|---|
+| L1 | Others can't check the retail game and SDK-built PRX numbers | Nothing wrong in the tool | Those two files, always | The files are commercial or built with a licensed SDK. No code can change it | a fact |
+| L2 | Unusual library entries are tested on hand-built tables only | No wrong output known. No real program shows that the reading is right | 0 of the 24 files have one, and 0 of the 33 ELFs in RPCS3's `ps3autotests` (`b5cff06`). The PRX has the one export entry, 0x1C bytes, with functions and a variable | No such program to test with. The code for them is `_header_is_sane` (`ps3/libraries.py`) and the size lists above it | open |
+| L3 | An SDK-built PRX loaded into Ghidra by hand | Wrong output. After `PS3_Analyze.py` and auto-analysis: 20 errors, 1 of 4 switch tables, 27,008 instructions where `ghidra-import` gets 65,260 | Every PRX whose symbols are offsets (the one tested) | Ghidra's loader takes the offsets for addresses. `ghidra_import` loads a corrected copy (`ghidra/importer.py`, `image_to_load`). `PS3_Analyze.py` works on what is loaded and never moves them (`ghidra/apply.py`, `apply_program_map`) | open |
+| L4 | The entry point of a PSL1GHT program is given as its descriptor | Wrong output: 0x10000000, which is data, in the report and as `entry_code` in the JSON. Functions and references are not affected, since the code has a descriptor in `.opd` too | 14 of the 14 PSL1GHT programs | `ProgramMap.entry_point` (`pipeline.py` line 108) only looks in the descriptor table. This descriptor is in `.rodata` | open |
+| L5 | Float loads can hide a reference | Wrong and missing output, and not only for float loads. Any instruction whose register field names a float or vector register, or no register, wipes the general register of that number, or puts a float's bits in it | Retail game: 129,626 instructions, 3,909 of them while that register held a known value. SDK-built PRX: 3,599 and 94 | No rule for which instructions write a general register. `_WRITES_RT` goes by category (`analysis/xrefs.py` line 373), and `lfs` is a plain load (`analysis/ppc.py` line 118). The same guess is made in `callsites.py` (237), `sigs.py` (161, 164), `hooks.py` (179) and `ps3/syscalls.py` (298) | open |
+| L6 | `struct` can give wrong field offsets after a load or store that moves its base | Wrong output: fields at offsets they do not have, true ones missing | Retail game, the struct behind `r3`, `r4` and `r5` of every function: 2,485 of about 27,600 accesses at a wrong offset | `_walk_insns` (`analysis/structs.py` line 476) never moves the base. It also keeps the offset of a saved register after a loop that moves it, so it is right for the first round only | open |
+
+Fixed in the order L5, L6, L4, L3, L2: wrong analysis first.
