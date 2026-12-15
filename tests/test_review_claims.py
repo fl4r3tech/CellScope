@@ -98,3 +98,15 @@ def test_a18_no_speculation_about_a_version_without_names():
     row = _row(14, "tracker")
     assert "`askFile`" in row and "`0eb1987`" in row
     assert "0eb1987" in {c[0] for c in _history("commit")}
+
+
+# Finding A19: issues 22 and 24 show no API break and no failure on a program
+# loaded the way the README says.
+
+def test_a19_issues_22_and_24_are_not_used_as_evidence_of_failures():
+    assert "/issues/24)" not in _row(3, "tracker")
+    row = _row(16, "tracker")
+    assert "has support" not in row
+    assert "not evidence" in row
+    assert "/issues/22)" in row and "/issues/24)" in row
+    assert "BIG endian" in row        # what its README says about 22's cause
