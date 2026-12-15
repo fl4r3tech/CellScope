@@ -96,7 +96,7 @@ CellScope's warning is right: there is no address to give those 20 names to. Not
 
 Every removed line was traced to its commit (`7d43faa`, and `acc32cd` for the NID sources) and to the row that gives the reason. Two pieces went without one:
 
-* **"inspired by" in the credit to Ps3GhidraScripts.** Claims row 7 finds only "and replaces" wrong, but the rewording took the credit out too ("started after working with"). Unintended. Suggested: put it back.
+* **"inspired by" in the credit to Ps3GhidraScripts.** Claims row 7 finds only "and replaces" wrong, but the rewording took the credit out too ("started after working with"). Unintended. Put back in chunk 4b.
 * **"They also inherit Ghidra's PPC64 weaknesses."** It sat between two statements that were checked and removed, and no row gives a verdict on it. Suggested: leave it out, since it is a claim about another tool with no evidence, and give it a row.
 
 The rest was meant: the replacement and "every API change" wording (rows 1 and 3), the stack trace (row 4), the lost TOC references and the strings that depend on them (row 5), `MakePpcSig.py` (row 6), the syscall shape and "cannot go stale" (row A), and the import pairs as ground truth (review A23). No section, command or install step was lost. README.md is not changed here, its wording is Sean's.
@@ -115,3 +115,7 @@ The rest was meant: the replacement and "every API change" wording (rows 1 and 3
 The rule now also refuses a multiplication and a load of `r3` from the stack after the `sc`. Nothing else was tightened. The 5 that stay (`sys_timer_usleep`, `sys_process_kill`, `sys_process_getpid`, `sys_ppu_thread_yield`, `sys_spu_thread_write_ls`) only load immediates, widen a value, and save and restore the link register around the call. The last one also fixes the fourth argument, the size, at 4.
 
 Measured on the retail game before and after: 453 sites, 451 numbered, the same address and number at every site. Only the three function names went. Tests: one for each refused shape, both of which fail on the old rule, and one that a wrapper saving the link register keeps its name.
+
+### The credit to Ps3GhidraScripts
+
+v0.6.1 said "CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`". "inspired by" is back in README.md. "and replaces" stays out: claims row 7 finds it wrong, issue #3 asked for it to go, and the next sentence says CellScope does not replace it. A test holds both.

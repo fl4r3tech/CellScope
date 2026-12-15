@@ -445,7 +445,7 @@ docs. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to get started.
 
 Written by **FL4R3 (Sean Hill)**.
 
-CellScope was started after working with clienthax's `Ps3GhidraScripts`.
+CellScope was inspired by clienthax's `Ps3GhidraScripts`.
 CellScope does not replace `Ps3GhidraScripts`: on the retail game in
 [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), its 9,100 entry NID
 database named all 203 imports, where CellScope's 155 entry seed table named 57.
