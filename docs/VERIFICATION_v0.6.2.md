@@ -160,12 +160,14 @@ numbers both name, the names are equal except 146 above.
 | different names | 0 | 0 | 0 |
 
 Where the counts come from: `compare_imports.py` reads the list of entries from
-the ELF's own import and export tables, with a walker that shares no code with
-CellScope, so an entry CellScope leaves out would be counted as left out. None was
-in the two programs run again on Dec 14, 2026: the retail game has 203 entries and
-the PSL1GHT sample 166, all imports, and CellScope lists every one. The first
-version of the script went through CellScope's own list and could not have shown
-this. Ps3GhidraScripts' names are taken from the `FNID_` labels its script puts on
+the ELF's own import and export tables with its own walker, not CellScope's. Entries
+are matched one by one, by the address of the NID word, and each one's NID, library,
+kind, direction and address slot are compared. The script fails when CellScope leaves
+an entry out, lists one twice, adds one or describes one differently. Run this way on
+Dec 15, 2026, the retail game has 203 entries and the PSL1GHT sample 166, all imports,
+and CellScope lists every one with the same details. The first version of the script
+went through CellScope's own list, and the second matched by NID alone, where a missing
+entry and a duplicate could cancel out. Neither could have shown this. Ps3GhidraScripts' names are taken from the `FNID_` labels its script puts on
 each NID, which hold only what its `nids.txt` gave, so a name from the ELF's symbols
 or from Ghidra's analysis cannot be counted as one of its. The retail game cannot
 be shipped, so nobody else can repeat that column. The PSL1GHT column can be
@@ -180,7 +182,8 @@ NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
   hashes all of them with its own copy of the hash, and these two programs were run
   through it again on Dec 14, 2026. The SDK-built PRX was run through it on Dec 15:
   11 entries, 11 names from each tool, the same 11, and all of them hash. For a PRX
-  the script reads the entries from the NID labels, not from the file's tables.
+  the script reads the entries from the NID labels, not from the file's tables, so
+  there it compares the NID at each address and nothing else about the entry.
 * **Ps3GhidraScripts names every import here.**
   Its 9,100 entry database names every import here, and CellScope's seed table
   (about 155 entries) names 57 of the retail game's 203. Ps3GhidraScripts is

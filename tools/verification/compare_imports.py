@@ -3,7 +3,11 @@
 Usage: python3 compare_imports.py SRC BINARY STATE OUT.json
 
 The list of entries comes from the ELF itself, read by the small walker below,
-not from CellScope: an entry CellScope leaves out is reported, not skipped.
+not from CellScope. An entry is the NID word at one address, so two entries with
+the same NID stay apart, and each one's NID, library, kind (function, variable,
+TLS), direction and address slot are compared with what CellScope says. An entry
+CellScope leaves out, lists twice, adds or describes differently is reported.
+The exit code is 1 for any of those, and for a name that does not hash.
 SRC is the CellScope src folder and STATE is what DumpPs3State.java wrote.
 
 Ps3GhidraScripts' names are read from the `FNID_` labels AnalyzePs3Binary puts on
@@ -15,7 +19,7 @@ with a hash written out below so that a mistake in CellScope's cannot hide.
 
 A PRX keeps its table pointers in relocations, which the walker does not apply.
 For a PRX the entries are the NID words that carry a label, and the report says
-"labels only".
+"labels only". Only the NID at each address is compared then.
 """
 import collections
 import hashlib
@@ -30,6 +34,7 @@ MODULE_NIDS = {
     0x3AB9A95E: "module_exit", 0xBC9A0086: "module_start",
     0xAB779874: "module_stop", 0xD7F43016: "module_info",
 }
+NO_NAME = "<NONAME>"  # what CellScope calls the module's own, unnamed, export entry
 PT_PROC_PRX = 0x60000002
 ET_SCE_PPURELEXEC = 0xFFA4
 
@@ -64,7 +69,7 @@ class Image:
         raise ValueError(f"0x{addr:X} is not in the file")
 
     def entries(self):
-        """{address of the NID word: NID} for every import and export."""
+        """{address of the NID word: entry} for every import and export."""
         ent, ent_end, stub, stub_end = self.read(self.prx_info + 0x10, ">4I")
         found = {}
         for at, end, is_import in ((ent, ent_end, False), (stub, stub_end, True)):
@@ -74,16 +79,31 @@ class Image:
                     at += 4
                     continue
                 counts = self.read(at + 6, ">3H")  # functions, variables, TLS
-                if is_import:
-                    tables = self.read(at + 0x14, ">6I")[::2]
-                    spans = list(zip(tables, counts))
-                else:
-                    spans = [(self.read(at + 0x14, ">I")[0], sum(counts))]
-                for table, n in spans:
-                    for i in range(n):
-                        found[table + 4 * i] = self.read(table + 4 * i, ">I")[0]
+                name, *tables = self.read(at + 0x10, ">7I" if is_import else ">3I")
+                library, first = self.text(name), 0
+                for k, (kind, n) in enumerate(zip(("func", "var", "tls"), counts)):
+                    if is_import:              # a pair of tables for each kind
+                        (nids, slots), first = tables[2 * k:2 * k + 2], 0
+                    else:                      # one pair, the kinds in a row
+                        nids, slots = tables
+                    for i in range(first, first + n):
+                        if nids + 4 * i in found:
+                            raise ValueError(f"two entries use the NID word at 0x{nids + 4 * i:X}")
+                        found[nids + 4 * i] = {
+                            "nid": self.read(nids + 4 * i, ">I")[0], "library": library,
+                            "kind": kind, "import": is_import, "slot": slots + 4 * i}
+                    first += n
                 at += size
         return found
+
+    def text(self, addr):
+        out = b""
+        while addr and len(out) < 128:
+            c = self.read(addr + len(out), ">c")[0]
+            if c == b"\0":
+                break
+            out += c
+        return out.decode("latin-1")
 
 
 def labels(state):
@@ -97,32 +117,67 @@ def labels(state):
     return out
 
 
+def cellscope_entries(libraries):
+    """CellScope's list: each symbol with the address of its NID word."""
+    nid_at = {}
+    for headers, is_import in ((libraries.imports, True), (libraries.exports, False)):
+        for h in headers:
+            if is_import:
+                pairs = [(h.nid_table, h.addr_table, h.num_func),
+                         (h.var_nid_table, h.var_addr_table, h.num_var),
+                         (h.tls_nid_table, h.tls_addr_table, h.num_tls)]
+            else:
+                pairs = [(h.nid_table, h.addr_table, h.num_func + h.num_var + h.num_tls)]
+            for nids, slots, n in pairs:
+                for i in range(n):
+                    nid_at[is_import, slots + 4 * i] = nids + 4 * i
+    return [{"at": nid_at.get((s.is_import, s.table_addr)), "nid": s.nid,
+             "library": "" if s.library == NO_NAME else s.library or "", "kind": s.kind, "import": s.is_import,
+             "slot": s.table_addr, "name": s.name or ""} for s in libraries.symbols]
+
+
 def compare(image, label_at, mine):
-    """*mine* is [(nid, name or "")], CellScope's own list."""
+    """*mine* is what :func:`cellscope_entries` gives."""
     labels_only = image.type == ET_SCE_PPURELEXEC or image.prx_info is None
-    entries = ({a: image.read(a, ">I")[0] for a in label_at} if labels_only
+    entries = ({a: {"nid": image.read(a, ">I")[0]} for a in label_at} if labels_only
                else image.entries())
     rows = collections.Counter()
-    bad, diffs = [], []
-    left = collections.defaultdict(list)
-    for nid, name in mine:
-        left[nid].append(name)
-    for addr, nid in sorted(entries.items()):
-        listed = bool(left[nid])
-        ours = left[nid].pop() if listed else ""
+    bad, diffs, missing, wrong, extra = [], [], [], [], []
+
+    def hashes(tool, name, nid):
+        fits = name_fits(name, nid)
+        rows[f"{tool} names that " + ("hash" if fits else "DO NOT hash")] += 1
+        if not fits:
+            bad.append((tool, f"0x{nid:08X}", name))
+
+    listed = {}
+    for e in mine:
+        if e["at"] in entries and e["at"] not in listed:
+            listed[e["at"]] = e
+            continue
+        # A second one for the same entry, or one the file does not have.
+        extra.append((f"0x{e['nid']:08X}", e["library"], e["name"]))
+        if e["name"]:
+            hashes("CellScope", e["name"], e["nid"])
+    for addr, entry in sorted(entries.items()):
+        nid, own = entry["nid"], listed.get(addr)
+        ours = own["name"] if own else ""
         theirs = label_at.get(addr, "")
         if theirs.endswith(f"_0x{nid:08X}"):
             theirs = ""
-        if not listed:
+        if own is None:
             rows["entries CellScope leaves out"] += 1
+            missing.append((f"0x{addr:X}", f"0x{nid:08X}", entry.get("library", "")))
+        else:
+            off = [f"{k}: {own[k]!r}, the file has {v!r}" for k, v in entry.items() if own[k] != v]
+            if off:
+                rows["entries CellScope describes differently"] += 1
+                wrong.append((f"0x{addr:X}", f"0x{nid:08X}", off))
         if addr not in label_at:
             rows["entries with no Ps3GhidraScripts label"] += 1
         for tool, name in (("CellScope", ours), ("Ps3GhidraScripts", theirs)):
             if name:
-                fits = name_fits(name, nid)
-                rows[f"{tool} names that " + ("hash" if fits else "DO NOT hash")] += 1
-                if not fits:
-                    bad.append((tool, f"0x{nid:08X}", name))
+                hashes(tool, name, nid)
         kind = ("same name" if ours and ours == theirs else
                 "DIFFERENT" if ours and theirs else
                 "only CellScope named" if ours else
@@ -130,13 +185,17 @@ def compare(image, label_at, mine):
         rows[kind] += 1
         if kind != "same name":
             diffs.append((f"0x{nid:08X}", ours, theirs))
-    extra = [(f"0x{nid:08X}", name) for nid, names in left.items() for name in names]
     if extra:
-        rows["CellScope entries not in the file's tables"] = len(extra)
+        rows["CellScope entries with no entry of their own"] = len(extra)
     return {"entry list": "labels only" if labels_only else "read from the file",
             "entries": len(entries), "rows": dict(sorted(rows.items())),
-            "names that do not hash": bad, "not in the file's tables": extra,
+            "names that do not hash": bad, "left out by CellScope": missing,
+            "described differently": wrong, "with no entry of their own": extra,
             "differences": diffs}
+
+
+FAILURES = ("names that do not hash", "left out by CellScope", "described differently",
+            "with no entry of their own")
 
 
 def main(argv):
@@ -145,12 +204,12 @@ def main(argv):
     from cellscope.pipeline import Options, analyze
     with open(binary, "rb") as f:
         image = Image(f.read())
-    mine = [(s.nid, s.name or "") for s in analyze(binary, Options()).libraries.symbols]
-    result = compare(image, labels(state), mine)
+    libraries = analyze(binary, Options()).libraries
+    result = compare(image, labels(state), cellscope_entries(libraries))
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
     print(json.dumps({k: v for k, v in result.items() if k != "differences"}, indent=1))
-    return 1 if result["names that do not hash"] else 0
+    return 1 if any(result[k] for k in FAILURES) else 0
 
 
 if __name__ == "__main__":

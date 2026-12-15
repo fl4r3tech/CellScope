@@ -10,8 +10,9 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   names, with `SRC` the CellScope `src` folder.
 * `python3 compare_imports.py SRC BINARY STATE OUT.json` compares import and
   export names, and hashes every name either tool gives against its NID, the
-  ones both agree on included. It exits with 1 when a name does not hash. The
-  entry list is read from the ELF, so entries CellScope leaves out are counted.
+  ones both agree on included. The entry list is read from the ELF and matched
+  entry by entry. It exits with 1 when a name does not hash, or when CellScope
+  leaves an entry out, lists one twice, adds one or describes one differently.
 * `python3 allpaths.py BINARY STATE ADDRESS...` checks, for each `sc`, whether
   every path into it loads the same `r11`. It runs without CellScope: Capstone 6
   decodes the instructions (`pip install "capstone>=6"`) and the script reads the

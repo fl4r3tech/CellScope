@@ -26,10 +26,11 @@ SCRIPT = os.path.join(ROOT, "tools", "verification", "compare_imports.py")
 
 
 
-def _run_compare(wrong=None, drop_last_symbol=False):
+def _run_compare(wrong=None, drop_last_symbol=False, change=""):
     """Run the script on the synthetic executable, every entry labeled with
     CellScope's own name. *wrong* renames one entry in both tools.
-    *drop_last_symbol* makes CellScope leave one entry out."""
+    *drop_last_symbol* makes CellScope leave one entry out. *change* is code run
+    on CellScope's own list, ``syms``, in the script's process."""
     with tempfile.TemporaryDirectory() as d:
         binary, state, out = (os.path.join(d, n) for n in ("a.elf", "state.tsv", "out.json"))
         with open(binary, "wb") as f:
@@ -61,6 +62,8 @@ def analyze(*args, **kwargs):
         s.name = wrong.get(s.name, s.name)
     if {drop_last_symbol!r}:
         pm.libraries.symbols.pop()
+    syms = pm.libraries.symbols
+    exec({change!r})
     return pm
 pipeline.analyze = analyze
 runpy.run_path(sys.argv[0], run_name="__main__")
@@ -133,6 +136,7 @@ def test_a24_an_entry_cellscope_leaves_out_is_reported():
     assert result["entry list"] == "read from the file"
     assert result["entries"] == total
     assert "entries CellScope leaves out" not in result["rows"]
-    _, result, total = _run_compare(drop_last_symbol=True)
+    code, result, total = _run_compare(drop_last_symbol=True)
+    assert code == 1  # R2-9: an entry left out is a failure by itself
     assert result["entries"] == total
     assert result["rows"]["entries CellScope leaves out"] == 1
