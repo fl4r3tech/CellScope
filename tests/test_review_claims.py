@@ -256,3 +256,12 @@ def test_public_files_that_name_ps3ghidrascripts_are_all_covered():
                     if re.search(r"ps3ghidrascripts|old toolkit|old script", fh.read(), re.I):
                         found.add(os.path.relpath(path, ROOT).replace(os.sep, "/"))
     assert found <= known, sorted(found - known)
+
+
+# Finding R2-13: Ps3GhidraScripts finds .opd by address, not by name.
+
+def test_r2_13_the_opd_search_is_described_by_address():
+    for doc in ("PS3GHIDRASCRIPTS_CLAIMS.md", "VERIFICATION_v0.6.2.md"):
+        text = _flat("docs", doc)
+        assert "lines 51 to 62" in text, doc
+        assert "looks for `.opd` by" not in text, doc

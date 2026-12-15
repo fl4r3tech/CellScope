@@ -209,8 +209,11 @@ NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
 | SDK-built PRX (2 functions, 1 variable) | 3 of 3 | 3 of 3 | 3 of 3 |
 | synthetic export file (an entry with 0 functions, 2 variables) | 0 of 2 | 2 of 2 | not run (below) |
 
-Ps3GhidraScripts stops on the synthetic file with "Could not find OPD": it looks
-for `.opd` by section name, and the synthetic image has no section headers. Its
+Ps3GhidraScripts stops on the synthetic file with "Could not find OPD". It takes the
+section that holds the entry pointer as `.opd`, by address and not by name
+(`AnalyzePs3Binary.java` lines 51 to 62), and the synthetic image has no section
+headers to search. It then goes on with address 0 and stops with an exception at line
+71, because nothing is mapped there. That says nothing about exports. Its
 source settles the question instead: `createExportEnts` reads
 `num_func + num_var + num_tlsvar` NIDs for every entry (`AnalyzePs3Binary.java`
 lines 591 and 611) and skips none for having no functions, so it handles them.
