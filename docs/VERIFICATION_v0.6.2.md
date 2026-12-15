@@ -74,7 +74,8 @@ test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
 `53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`. The Ghidra runs here and in
-section 6 were made at `fe6f829` and have not been repeated since the review fixes.
+section 6 were first made at `fe6f829` and repeated on Dec 15, 2026 at `a6d98e2`,
+after the review fixes, with the same results.
 
 ## 3. Syscalls
 
@@ -166,7 +167,9 @@ NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
   203 names) and the PSL1GHT sample (66 and 166), the ones both agree on included.
   `compare_imports.py` first hashed only the names CellScope did not have. It now
   hashes all of them with its own copy of the hash, and these two programs were run
-  through it again on Dec 14, 2026. The SDK-built PRX was not.
+  through it again on Dec 14, 2026. The SDK-built PRX was run through it on Dec 15:
+  11 entries, 11 names from each tool, the same 11, and all of them hash. For a PRX
+  the script reads the entries from the NID labels, not from the file's tables.
 * **Ps3GhidraScripts names every import here.**
   Its 9,100 entry database names every import here, and CellScope's seed table
   (about 155 entries) names 57 of the retail game's 203. Ps3GhidraScripts is
@@ -212,6 +215,8 @@ cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --ove
   syscall sites commented 453
   auto-analysis done in 139s, saved, exit code 0, 319 s in all
 ```
+
+The run at `a6d98e2` gave every count above again (auto-analysis took 108 s).
 
 Read back from the saved project: language `PowerPC:BE:64:64-32addr`, 18,350
 functions, all 451 numbered `sc` sites disassembled (the 2 shared entries above

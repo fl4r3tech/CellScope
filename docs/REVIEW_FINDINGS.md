@@ -137,7 +137,7 @@ All 453 sites were run through the Capstone 6 version, with `sc` taken as keepin
 
 ### The independent check cannot be skipped
 
-The tests that run `allpaths.py` skipped when Capstone 6 was missing, so a run could pass with nothing independent checked. They fail now, with the install command in the message. `.github/workflows/tests.yml` is new (the repo had no workflow) and installs `capstone==6.0.0a11` before both test runners. The `dev` extra, README.md and CONTRIBUTING.md name the same version, and a test holds all four to it. The workflow's commands were run by hand on Linux with Python 3.10: 1 failure without Capstone, none with it. The workflow itself has not run on GitHub yet.
+The tests that run `allpaths.py` skipped when Capstone 6 was missing, so a run could pass with nothing independent checked. They fail now, with the install command in the message. `.github/workflows/tests.yml` is new (the repo had no workflow) and installs `capstone==6.0.0a11` before both test runners. The `dev` extra, README.md and CONTRIBUTING.md name the same version, and a test holds all four to it. The workflow's commands were run by hand on Linux with Python 3.10: 1 failure without Capstone, none with it. The workflow itself had not run on GitHub at that point.
 
 ### Every public statement about Ps3GhidraScripts has a row
 
@@ -147,3 +147,23 @@ All public text was searched for the project's name and for wording that points 
 * Row 20, "A stale table baked into a release is exactly the failure this toolkit exists to avoid": still in README.md and in the NID data README until now. It does not name Ps3GhidraScripts, but read beside row 12 it can only point at its table. Removed in both.
 
 Two tests hold this: every quoted sentence must still be in its file, and no other public file may name the project without being added to the list.
+
+## Chunk 5: the last runs at `a6d98e2`
+
+Run on Dec 15, 2026, on Linux with Ghidra 12.2 and JDK 25, the same downloads as the runs at `fe6f829` (same SHA-256).
+
+| Check | Recorded | Now |
+|---|---|---|
+| Tests, both runners | 293, 0 skipped | 293, 0 skipped |
+| Ghidra smoke test | 53 of 53 | 53 of 53 |
+| Retail game: `sc` sites, numbered, wrapper names | 453, 451, 5 | 453, 451, 5 |
+| Retail game: imports, named by CellScope | 203, 57 | 203, 57 |
+| Retail game: every count `ghidra-import` prints | at `fe6f829` | the same, except wrapper names, 24 then and 5 now (A7) |
+| SDK-built PRX: `sc` sites, numbered | 7, 7 | 7, 7 |
+| SDK-built PRX: imports, exports, all named | 8, 3 | 8, 3 |
+| SDK-built PRX: functions | 847 | 847 |
+
+* **SDK-built PRX, names.** `compare_imports.py` was run on the PRX for the first time since it was rewritten: 11 entries, 11 names from each tool, the same 11, all hash.
+* **SDK-built PRX, one reference more than at `fe6f829`** (19,193, was 19,192). At `srawi r9, r8, 5` the old decoder took `r8` as the register written, so it lost the 0 in `r8`. The fix for operations that write RA keeps it, and the `addi r8, r8, 1` after it now gives a known value. No site, name or function changed.
+* **SDK-built PRX, errors while applying.** `ghidra-import` finishes with exit code 0 but reports 29 errors, and 3 of 4 switch tables not applied. The run at `fe6f829` prints the same lines, so the review fixes did not cause it. The errors printed are overlaps and duplicate names at the import stubs. NOT fixed.
+* **CI.** The workflow already had `windows-latest` next to `ubuntu-latest` and read-only permissions. Its two actions are now pinned to full commits.
