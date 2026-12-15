@@ -396,8 +396,6 @@ you trust, because an extension is ordinary Python code.
   Overlaps are flagged in `warnings`, not silently resolved.
 - **Float fields and float arguments are under-reported**, because the tracker
   follows the general-purpose registers, not the floating-point ones.
-- **PSL1GHT programs get the wrong `r2`.** CellScope reads their 64 bit function
-  descriptors as 32 bit ones. Syscalls and NID names are not affected.
 - Vector and Cell-specific instructions decode generically. That is enough for
   signatures and references, but it is not a full disassembler.
 

@@ -64,6 +64,16 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   that the other descriptors use. Any other bad descriptor is still rejected and
   reported. In the Rust release programs tested, the 198 syscall sites in
   `_start` now belong to it, with the same numbers as before.
+- **PSL1GHT programs get the right `r2`.** `r2` points 0x8000 past the start of
+  the TOC, and in a small program that is past the end of everything mapped.
+  CellScope rejected every function descriptor for that and took a code address
+  for `r2`, 0x103F4 on the PSL1GHT test program. Ps3GhidraScripts sets the same value.
+  The right one is 0x4AA00. CellScope now accepts such an `r2` and never takes a
+  code address for one, with or without a section table. On the 7 PSL1GHT programs
+  tested, every function that has a descriptor is now found, and the references
+  through the TOC, their strings and the switch tables come with it. Rust debug
+  builds had an `r2` that was 8 too high from the same fault. The `r2` of the retail
+  game and of the PRX did not change.
 
 ### Added
 
@@ -125,11 +135,6 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 
 ### Known limitations
 
-- **PSL1GHT programs still get the wrong `r2`.** CellScope v0.6.x reads PSL1GHT's
-  64 bit function descriptors as 32 bit ones, so on the PSL1GHT test program it
-  sets `r2` to 0x103F4, which is not a TOC. Ps3GhidraScripts sets the same value.
-  The syscall and NID results above do not depend on it. It is not fixed in this
-  release ([docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), section 7).
 - **`ghidra-import` of a PRX built with Sony's SDK prints errors and still exits
   with code 0.** On the one such PRX tested it reports 29 errors and does not
   apply 3 of the 4 switch tables it found. The errors printed are overlaps and

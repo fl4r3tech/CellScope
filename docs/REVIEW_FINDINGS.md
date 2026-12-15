@@ -42,7 +42,7 @@ The work is split into chunks so a stop loses nothing:
 | A14 | Entry sizes | The rejection test does not cover the old 0x1C import size | should fix | **confirmed** | Reproduced by mutation: with 0x1C put back in `LIBSTUB_SIZES`, all 266 tests passed. Fix (test only, the code was right): `test_review_library_tables.py` checks that each size CellScope accepted before v0.6.2 and dropped (imports 0x1C and 0x30, exports 0x20, and now 0x28, see A12) is reported and gives no symbols. Putting back 0x1C imports or 0x20 exports now fails it. |
 | C3 | Library tables | Variable-only exports kept, both tables sanity checked | none | rejected | Review C reports no defect, and the claim holds on head: `test_an_export_entry_with_only_variables_keeps_them` and the import twin pass. But "both tables sanity checked" was too generous: the checks looked only at each table's first and last word (A9), the tests could not tell the two tables apart (A11), and variable names from data symbols were lost (A10). All three are fixed with tests. The 22 corpus programs of `v1.1` have no export entries, so this is still covered by synthetic tables only. |
 | C4 | Entry sizes | Only documented sizes accepted | none | rejected | Review C reports no defect. Its list (exports 0x1C and 0x28, imports 0x2C) was right about the code at `fe6f829`, but 0x28 has no documented layout, so it is now reported, not read (A12), and the dropped sizes are all tested (A14). Measured on the 22 corpus programs of `v1.1`, before (`30c42ce`) and after this chunk: every import entry is 0x2C, there are no exports, and the 3,396 symbols and 12 warnings are the same. |
-| C9 | Edges | PSL1GHT TOC disclosed, real binaries with 0x28 exports and non 0x2C imports untested | minor | **confirmed** | Confirmed: the gaps are real. The PSL1GHT `r2` disclosure is in place (CHANGELOG Known limitations, VERIFICATION section 7). No program tested has a 0x28 export or a non 0x2C import In the 22 corpus programs of `v1.1` all imports are 0x2C and there are no exports. Per `libraries.py`, the SDK-built PRX on the PC has 0x1C exports, and its imports and the retail game's are all 0x2C. Those sizes are now reported, not read (A12, A14), so a real file with one cannot be misread silently. The `r11` merge part was measured in chunk 1 (C2: 982 sites on the corpus). Fix: a Known limitations entry says the unusual entry checks are tested on hand-built tables only. Seen on the way, not from this row: the 3 Rust programs (and their stripped copies) each have 3 import entries with function address table 0 in the file, rejected with a warning at `30c42ce` and now alike, not looked into yet. |
+| C9 | Edges | PSL1GHT TOC disclosed, real binaries with 0x28 exports and non 0x2C imports untested | minor | **confirmed** | Confirmed: the gaps are real. The PSL1GHT `r2` disclosure is in place (CHANGELOG Known limitations, VERIFICATION section 7). It is fixed in chunk 7b, so neither lists it now. No program tested has a 0x28 export or a non 0x2C import In the 22 corpus programs of `v1.1` all imports are 0x2C and there are no exports. Per `libraries.py`, the SDK-built PRX on the PC has 0x1C exports, and its imports and the retail game's are all 0x2C. Those sizes are now reported, not read (A12, A14), so a real file with one cannot be misread silently. The `r11` merge part was measured in chunk 1 (C2: 982 sites on the corpus). Fix: a Known limitations entry says the unusual entry checks are tested on hand-built tables only. Seen on the way, not from this row: the 3 Rust programs (and their stripped copies) each have 3 import entries with function address table 0 in the file, rejected with a warning at `30c42ce` and now alike, not looked into yet. |
 
 ## Chunk 3: claims, NID checks, baseline tests, reviewer access
 
@@ -127,7 +127,7 @@ The v0.6.2 CHANGELOG, README.md, VERIFICATION, the review packet and the reply d
 * 0x28 exports are reported, not read (A12).
 * Pull request 38 landed, 33 of 38 (A20). 23 new tests, 18 fail on v0.6.1, 10 of 12 for syscall discovery (A25).
 * 5 functions on the retail game are named after their syscall, 24 in the first draft (A7), with the reason.
-* Known limitations: the wrong `r2` on PSL1GHT programs (C9) and the missed `_start` in some Rust programs (chunk 4a, fixed in chunk 7a).
+* Known limitations: the wrong `r2` on PSL1GHT programs (C9, fixed in chunk 7b) and the missed `_start` in some Rust programs (chunk 4a, fixed in chunk 7a).
 
 The packet's copies of the claims file, VERIFICATION and the CHANGELOG were made by hand and had fallen behind. `tools/verification/build_packet.py` writes them now, with the table of findings in section 7, and a test fails when the packet differs from its sources. A second test holds the numbers above in the CHANGELOG and the packet.
 
@@ -268,7 +268,7 @@ Listed as a known limitation since v0.6.2 was first drafted (C9, B8). The mainta
 
 | Where | Finding | Status | Evidence and fix |
 |---|---|---|---|
-| TOC (`r2`) | All 14 PSL1GHT programs of the corpus get `r2` 0x103F4, which is the address of `_start` | **confirmed**, not fixed yet | Reproduced at `0aaf8bb`, with and without a section table. |
+| TOC (`r2`) | All 14 PSL1GHT programs of the corpus get `r2` 0x103F4, which is the address of `_start` | **confirmed, fixed** | Reproduced at `0aaf8bb`, with and without a section table. All 14 now get the `r2` of their own descriptors. Tests: `tests/test_toc_past_the_end.py`, 9, of which 6 fail at `0aaf8bb`. The other 3 hold the `r2` of programs shaped like the retail game and the SDK-built PRX, and the rejection of an `r2` with nothing mapped 0x8000 before it. |
 
 **Which programs.** An `r2` points 0x8000 past the start of the TOC. When the TOC and what follows it in its segment are smaller than that, `r2` lies past the end of the mapped data. That is so in every PSL1GHT program of the corpus: 7 programs and their stripped copies. The 4 Rust debug programs have the same fault with another result. Their `r2` is 0x82A48 (`hello-world`) and 0x929F8 (`http-server`) in every descriptor, and CellScope says 0x82A50 and 0x92A00.
 
@@ -299,3 +299,59 @@ A PSL1GHT program's entry point is a descriptor of its own, outside `.opd`, and 
 **The explanation given until now was wrong.** The CHANGELOG, README.md and VERIFICATION said that CellScope reads the 64-bit descriptors as 32-bit ones, and that 0x103F4 is the low half of the first descriptor's code address. The first descriptor's code address is 0x10200. The value comes from the entry point's own descriptor, which is a 32-bit one.
 
 **Also found: without a section table the fault has a second cause.** The table is then looked for by a scan (`find_opd_table`, strategy 3) that steps 24 bytes at a time from the start of the segment. `.opd` starts 0x2D8 bytes in, which is not a multiple of 24, so the scan steps past every descriptor. Accepting the `r2` alone would fix 1 of the 7 programs there.
+
+**The fix.** Three changes in `src/cellscope/ps3/opd.py`:
+
+* A descriptor's `r2` is accepted when it is mapped, or when the address 0x8000 before it is.
+* The second word of the entry point's descriptor counts as evidence for `r2` only when it is not an address in code.
+* Outside a run of good descriptors, the scan tries every 8-byte boundary.
+
+The maintainer agreed on Dec 15, 2026 that the 4 Rust debug programs, which are not PSL1GHT, are corrected by the same rule.
+
+**The test program.** `psl1ght-sys-threadtest.elf` (open source, MIT, with newlib's BSD-style licenses) is now in `tests/corpus` beside the Rust one, with its source, checksum and license notices. It is the PSL1GHT sample of VERIFICATION. The retail game and the PRX cannot be shipped, so the tests hold the value, the evidence and the confidence on hand-built programs of the same shape. On the real files the runs below hold them.
+
+### The runs, before (`0aaf8bb`) and after (`e538dda`)
+
+Every field of every site, function, reference, descriptor, library entry, name, string, call site and warning was compared.
+
+| | Before | After |
+|---|---|---|
+| Retail game | `r2` 0x724C38, 453 sites, 451 numbered, 18,349 functions, 255,600 references | no difference in any field |
+| SDK-built PRX | `r2` 0x6E280, 7 sites, 847 functions, 19,193 references | no difference in any field |
+| 4 Rust release programs | | no difference in any field |
+| 22 corpus programs, sites | 982, all numbered, all inside functions | the same addresses and numbers |
+| `allpaths.py` agrees | 982 of 982 | 982 of 982, retail game 451 of 451, PRX 7 of 7 |
+
+The other 18 programs differ. All of it follows from the table being read. The symbols of the programs, which CellScope does not need for this, say which side is right.
+
+| Program | Wrong `r2` | Right `r2` | Functions | Wrong starts gone | True starts found | References |
+|---|---|---|---|---|---|---|
+| `audio-audiosync` | 0x103F4 | 0x4A700 | 340 to 391 | 173 | 224 | 4,606 to 6,194 |
+| `graphics-blitting` | 0x103F4 | 0x5DD00 | 746 to 937 | 366 | 557 | 6,261 to 8,478 |
+| `network-httptest` | 0x103F4 | 0x4BC00 | 537 to 587 | 189 | 239 | 5,611 to 7,270 |
+| `spu-spurs` | 0x103F4 | 0x4B400 | 467 to 518 | 180 | 231 | 5,174 to 6,745 |
+| `spu-sputhread` | 0x103F4 | 0x4A500 | 324 to 375 | 174 | 225 | 4,523 to 6,062 |
+| `sys-msgdialog` | 0x103F4 | 0x5DA00 | 715 to 902 | 337 | 524 | 5,752 to 7,584 |
+| `sys-threadtest` | 0x103F4 | 0x4AA00 | 375 to 426 | 178 | 229 | 4,726 to 6,264 |
+| Rust `hello-world`, debug | 0x82A50 | 0x82A48 | 1,373 to 1,722 | 183 | 532 | 14,643 to 17,826 |
+| Rust `http-server`, debug | 0x92A00 | 0x929F8 | 1,398 to 1,753 | 191 | 546 | 15,310 to 18,558 |
+
+These are the stripped copies. With symbols the code functions and their references are now the same as in the stripped copy.
+
+* **Descriptors.** PSL1GHT programs had 59 to 167 false ones, pairs of import stub pointers read as `{code, r2}`, each giving one stub a wrong `r2` of its own. They are gone, and 375 to 937 real ones are read. The Rust debug programs had none and have 132 and 131.
+* **Functions.** Every address that has a descriptor is now a function, in all 9 programs. In the PSL1GHT programs there is no other code function. No function that went was at such an address: the old ones were guesses of the sweep, most of them inside real functions. 15 functions of the 2 Rust debug programs with symbols end earlier, each now where a symbol says a function ends.
+* **Sites.** 45 to 57 sites in each PSL1GHT program move to another function. All 370 sites of the 7 programs with symbols are now in the function whose symbol covers them. Before, 36 were.
+* **References.** The only TOC references were 17 to 24 per program, all to 0x103F4, the address of `_start`. They are gone. New are 332 to 495 TOC loads, the data and the 36 to 82 strings behind them, 11 to 14 switch tables with the branches in their cases, and 4 to 7 calls through pointers. In the Rust debug programs each TOC load moved down by one 8-byte slot, and what was read through it changed with it: 50 strings instead of 31, and 52 instead of 31.
+* **5 references of `graphics-blitting` are gone and not replaced.** They are loads through `r30` at 0x14998 to 0x149A8, and its step at 0x14C70, which adds 0x10 on each turn of a loop. The cases of the switch in that function were not followed before, so `r30` looked constant.
+* **Names.** Functions of programs with symbols now have their symbol's name. Before, a symbol only named its descriptor. That includes the import stubs: one called `imp_sys_prx_stop_module` is now `sysPrxStopModule`, PSL1GHT's name for it. The import list keeps the NID name. 27 more imports have a NID name: `sys_config_start` and 5 others in 3 programs, and 9 `inet_` names in `network-httptest`. Each hashes to its NID. No NID name was lost or changed. `compare_imports.py` on the PSL1GHT sample: 72 names, was 66, all the same as Ps3GhidraScripts gives.
+* **Entry point.** The Rust debug programs now report `_start`'s code, as the release ones do since chunk 7a.
+* **Warnings.** 2 are gone: "no .opd section and entry point did not land in a descriptor table" (PSL1GHT), and "no descriptor table located" (Rust debug). None is new.
+
+**Without a section table** the 7 PSL1GHT programs and the 2 Rust debug programs get the same `r2` as with one.
+
+**Ghidra 12.2**, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1. Smoke test 53 of 53. `ghidra-import` of 4 of the changed programs, before and after, exit code 0 each time. In the PSL1GHT sample `r2` was 0x103F4 at 842 of 925 functions and a wrong value of its own at the other 83. It is 0x4AA00 at all 851 now. The PRX prints the same lines as before. The retail game was not imported again, because the analysis that goes in is the same in every field.
+
+**Seen, not fixed:**
+
+* In a PSL1GHT program with symbols, CellScope also lists a function at each descriptor that has a symbol, 425 in the sample, because it takes the symbol's address for code. Ghidra prints 424 errors about them, before and after.
+* The entry point of a PSL1GHT program is still given as the address of its descriptor, 0x10000000, not as the code at 0x103F4.

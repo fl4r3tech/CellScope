@@ -152,11 +152,11 @@ numbers both name, the names are equal except 146 above.
 | import and export entries | 203 | 166 | 11 |
 | CellScope v0.6.1 names | 57 | 166 | 10 |
 | CellScope v0.6.1 names that are wrong (do not hash to the NID) | 0 | 100 | 2 |
-| CellScope v0.6.2 names | 57 | 66 | 11 |
+| CellScope v0.6.2 names | 57 | 72 | 11 |
 | CellScope v0.6.2 names that are wrong | 0 | 0 | 0 |
 | Ps3GhidraScripts names | 203 | 166 | 11 |
-| same name in both | 57 | 66 | 11 |
-| named by Ps3GhidraScripts only | 146 | 100 | 0 |
+| same name in both | 57 | 72 | 11 |
+| named by Ps3GhidraScripts only | 146 | 94 | 0 |
 | named by CellScope only | 0 | 0 | 0 |
 | different names | 0 | 0 | 0 |
 
@@ -178,10 +178,11 @@ repeated from PSL1GHT's `sys/threadtest` source.
 NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
 
 * **No name either tool gives is wrong.** Every one hashes to its NID on the retail game (57 and
-  203 names) and the PSL1GHT sample (66 and 166), the ones both agree on included.
+  203 names) and the PSL1GHT sample (72 and 166), the ones both agree on included.
   `compare_imports.py` first hashed only the names CellScope did not have. It now
   hashes all of them with its own copy of the hash, and these two programs were run
-  through it again on Dec 14, 2026. The SDK-built PRX was run through it on Dec 15:
+  through it again on Dec 14, 2026, the PSL1GHT sample once more on Dec 15 after its
+  `r2` was fixed. The SDK-built PRX was run through it on Dec 15:
   11 entries, 11 names from each tool, the same 11. The 8 imports hash. The 3 exports
   (`module_start`, `module_stop` and `module_info`) are fixed NIDs that no name hashes
   to, so they are held to RPCS3's list instead and counted apart. For a PRX
@@ -193,11 +194,13 @@ NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
   better at this, by a wide margin. The README now says so. CellScope cannot copy
   that database: the repository has no license file, so it may not be
   redistributed. The gap is open.
-* **PSL1GHT sample, 100 names v0.6.1 gave and v0.6.2 does not.** v0.6.1 took the
+* **PSL1GHT sample, the 100 wrong names v0.6.1 gave.** v0.6.1 took the
   symbol at each import stub as the function's name. PSL1GHT calls the stub for
   `cellPadGetData` `ioPadGetData_stub` (and `__ioPadInit` for `cellPadInit`), so
   those were the stubs' names, not the functions'. v0.6.2 only uses a stub's
-  symbol when the name hashes to the NID.
+  symbol when the name hashes to the NID. 6 of the 100 entries now have their right
+  name that way (`sys_config_start` and 5 more), because the descriptors those
+  symbols point at are read since the `r2` fix. The other 94 have none.
 * **SDK-built PRX, exports.** v0.6.1 named `module_start` and `module_stop` after
   two local labels that share their addresses, and left `module_info` unnamed.
   v0.6.2 takes only function symbols, drops ELFv1's leading dot, and names the
@@ -244,10 +247,6 @@ are outside every function, so Ghidra leaves them as bytes, with the comment).
 
 ## 7. What this does not settle
 
-* **The PSL1GHT sample's TOC is wrong in both tools.** Both set `r2 = 0x103F4`,
-  which is the low half of the first descriptor's 64-bit code address, not a
-  TOC. CellScope v0.6.x reads PSL1GHT's 64-bit descriptors as 32-bit ones. This
-  does not touch the syscall or NID results above. It is not fixed in v0.6.2.
 * **The text of 17 of Ps3GhidraScripts' 24 issues was not read.** All 24 are
   closed. Issues 1, 5, 10, 19, 22, 24 and 41 were read, the others by title only, so
   a detail in one that bears on a claim may not have been seen.
