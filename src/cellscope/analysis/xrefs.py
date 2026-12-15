@@ -27,6 +27,7 @@ is the whole point of doing it here rather than asking Ghidra nicely.
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 from typing import Callable, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -486,6 +487,10 @@ class CodeAnalyzer:
         self.toc_conflicts: List[int] = []
         # Functions first reached by settle_tocs, through a corrected r2.
         self.settled_new = 0
+        # Starts of functions found any way (calls, descriptors, symbols) that
+        # a walk stops at. Filled by split_overruns; see there.
+        self._stops: Set[int] = set()
+        self.split_count = 0
         # Carry switch range checks across merge points (see _FlowState.merge).
         # Turned off only to walk a function again when that turned out unsafe.
         self._merge_bounds = True
@@ -533,7 +538,11 @@ class CodeAnalyzer:
         sits right after this one. Following it as an internal branch would
         swallow the other function into this one.
         """
-        return target != start and self.toc_of is not None and self.toc_of(target) is not None
+        if target == start:
+            return False
+        if target in self._stops:
+            return True
+        return self.toc_of is not None and self.toc_of(target) is not None
 
     def entry_toc(self, start: int, inherited: Optional[int] = None) -> Tuple[Optional[int], str]:
         """r2 on entry to *start*: its descriptor's, else the caller's, else the main TOC."""
@@ -1430,6 +1439,48 @@ class CodeAnalyzer:
         if drop:
             self._link_callers()
         return len(drop)
+
+    def split_overruns(self, max_rounds: int = 4) -> int:
+        """Walk again every function whose body runs into another one's start.
+
+        A function that ends by calling something that never returns (a panic,
+        an assert) has no return at its end, so its walk carries on into the
+        next function. A descriptor marks where that one starts, but code built
+        by LLVM gives descriptors only to functions whose address is taken: in
+        a Rust program 174 functions ran into a neighbor that was known only
+        as a call target. Once every call target is known, each function that
+        overlaps one is walked again and stops there, as at a descriptor.
+
+        Sweep results are not stops: prune_overlaps already settles those.
+        Returns how many functions were walked again.
+        """
+        redone = 0
+        for _ in range(max_rounds):
+            stops = {a for a, f in self.functions.items() if f.source != "sweep"}
+            self._stops = stops
+            starts = sorted(stops)
+            todo = []
+            for fn in self.functions.values():
+                i = bisect.bisect_right(starts, fn.start)
+                if i < len(starts) and starts[i] < fn.end:
+                    todo.append(fn)
+            if not todo:
+                break
+            gone = {fn.start for fn in todo}
+            self.refs = [r for r in self.refs if r.func not in gone]
+            self.refs_to = {}
+            for r in self.refs:
+                self.refs_to.setdefault(r.to, []).append(r)
+            for fn in todo:
+                del self.functions[fn.start]
+                inherited = fn.toc if fn.toc_from == "caller" else None
+                again = self.analyze_function(fn.start, fn.name, fn.source, inherited)
+                if again is not None and fn.toc_from == "caller":
+                    again.toc_from = "caller"
+                redone += 1
+        self.split_count += redone
+        self._link_callers()
+        return redone
 
     def settle_tocs(self, max_rounds: int = 8) -> int:
         """Give every function without a descriptor the r2 its callers pass.

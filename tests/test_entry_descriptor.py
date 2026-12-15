@@ -175,9 +175,7 @@ def _check_start_holds_its_syscalls(stripped):
     pm = analyze(bytes(data), Options(verbose=False))
     assert pm.entry_point == code
     start = pm.analyzer.functions[code]
-    # Not checked: where it ends. The walk runs on past a last call that never
-    # returns, here as in other functions.
-    assert start.end >= code + size
+    assert start.end == code + size, "it stops after its last call, which never returns"
     assert {s.addr for s in pm.syscalls if s.function == code} == want
     assert len(pm.syscalls) == 39
     assert all(s.number is not None and s.function is not None for s in pm.syscalls)

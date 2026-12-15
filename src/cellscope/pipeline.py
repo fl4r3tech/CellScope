@@ -448,7 +448,11 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             pruned = analyzer.prune_overlaps()
             if pruned:
                 detail += f" - {pruned} overlapping"
+        split = analyzer.split_overruns()
         settled = analyzer.settle_tocs()
+        split += analyzer.split_overruns()
+        if split:
+            detail += f", {split} ended at the next function's start"
         if settled:
             detail += f", {settled} re-walked with their callers' r2"
             if analyzer.settled_new:
