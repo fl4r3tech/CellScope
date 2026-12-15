@@ -261,3 +261,41 @@ No function that holds one of the 982 sites has a computed jump, `_start` includ
 
 * The end of `_start` is too far, past 5 small functions after it in `rust-hello-world-release`. The walk runs on after a last call that never returns. 10 other functions of that program overlap the next one in the same way at `8fa3327`, so it is not about the descriptor.
 * The 4 Rust debug programs have no descriptor table in CellScope. Their `r2` lies past the end of the mapped data, so every descriptor fails the check. Their 4 sites each are inside functions.
+
+## Chunk 7b: the wrong `r2` on PSL1GHT programs
+
+Listed as a known limitation since v0.6.2 was first drafted (C9, B8). The maintainer decided on Dec 15, 2026 that v0.6.2 fixes it.
+
+| Where | Finding | Status | Evidence and fix |
+|---|---|---|---|
+| TOC (`r2`) | All 14 PSL1GHT programs of the corpus get `r2` 0x103F4, which is the address of `_start` | **confirmed**, not fixed yet | Reproduced at `0aaf8bb`, with and without a section table. |
+
+**Which programs.** An `r2` points 0x8000 past the start of the TOC. When the TOC and what follows it in its segment are smaller than that, `r2` lies past the end of the mapped data. That is so in every PSL1GHT program of the corpus: 7 programs and their stripped copies. The 4 Rust debug programs have the same fault with another result. Their `r2` is 0x82A48 (`hello-world`) and 0x929F8 (`http-server`) in every descriptor, and CellScope says 0x82A50 and 0x92A00.
+
+**The check that rejects them**, at `0aaf8bb`: `src/cellscope/ps3/opd.py` line 109, `and space.is_mapped(toc)`, in `_plausible_descriptor_pair`. All descriptors of the table fail it, so the good table is thrown away.
+
+**Where the wrong value comes from.** `resolve_toc_base`, lines 341 to 346:
+
+```
+entry = elf.header.e_entry
+if entry and not space.is_executable(entry):
+    toc = space.try_u32(entry + 4)
+    if toc and space.is_mapped(toc):
+        votes.append((toc, "entry point descriptor +4", 0.85))
+```
+
+A PSL1GHT program's entry point is a descriptor of its own, outside `.opd`, and holds the code address twice. It has no `r2` in it. `_start` loads `r2` itself. The check asks only whether the address is mapped, and code is mapped. In the Rust debug programs the value is the last resort, `.toc` + 0x8000 at 50%, and is 8 too high because the 8 bytes of `.got` come before `.toc`.
+
+**The values**, from `psl1ght-sys-threadtest.elf` (data ends at 0x43278):
+
+| | Wrong | Right |
+|---|---|---|
+| `r2` | 0x103F4 | 0x4AA00 |
+| Read from | the second word of the entry point's descriptor at 0x10000000, `000103F4 000103F4` | all 426 slots of `.opd` at 0x402D8, the first `00000000 00010200 00000000 0004AA00 00010200 0004AA00` |
+| What is there | `._start`, the first instruction the program runs | 0x8000 past 0x42A00, where `.got` starts at 0x42AC8 |
+| The program itself | `_start` overwrites it with its first instruction, `li r2, 0` | `_start` loads it at 0x10434, `ld r2, 8(r2)` from 0x40370, which holds 0x4AA00 |
+| `ld rX, off(r2)` in the code that land in `.got` | 0 of 372 | 371 of 372, the other one is that load in `_start` |
+
+**The explanation given until now was wrong.** The CHANGELOG, README.md and VERIFICATION said that CellScope reads the 64-bit descriptors as 32-bit ones, and that 0x103F4 is the low half of the first descriptor's code address. The first descriptor's code address is 0x10200. The value comes from the entry point's own descriptor, which is a 32-bit one.
+
+**Also found: without a section table the fault has a second cause.** The table is then looked for by a scan (`find_opd_table`, strategy 3) that steps 24 bytes at a time from the start of the segment. `.opd` starts 0x2D8 bytes in, which is not a multiple of 24, so the scan steps past every descriptor. Accepting the `r2` alone would fix 1 of the 7 programs there.
