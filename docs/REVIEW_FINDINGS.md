@@ -631,7 +631,7 @@ Measured on the 22 corpus programs, the retail game and the SDK-built PRX. In th
 | L3 | An SDK-built PRX loaded into Ghidra by hand | Wrong output. After `PS3_Analyze.py` and auto-analysis: 20 errors, 1 of 4 switch tables, 27,008 instructions where `ghidra-import` gets 65,260 | Every PRX whose symbols are offsets (the one tested) | Ghidra's loader takes the offsets for addresses. `ghidra_import` loads a corrected copy (`ghidra/importer.py`, `image_to_load`). `PS3_Analyze.py` works on what is loaded and never moves them (`ghidra/apply.py`, `apply_program_map`) | open |
 | L4 | The entry point of a PSL1GHT program is given as its descriptor | Wrong output: 0x10000000, which is data, in the report and as `entry_code` in the JSON. Functions and references are not affected, since the code has a descriptor in `.opd` too | 14 of the 14 PSL1GHT programs | `ProgramMap.entry_point` (`pipeline.py` line 108) only looks in the descriptor table. This descriptor is in `.rodata` | open |
 | L5 | Float loads can hide a reference | Wrong and missing output, and not only for float loads. Any instruction whose register field names a float or vector register, or no register, wipes the general register of that number, or puts a float's bits in it | Retail game: 129,626 instructions, 3,909 of them while that register held a known value. SDK-built PRX: 3,599 and 94 | No rule for which instructions write a general register. `_WRITES_RT` goes by category (`analysis/xrefs.py` line 373), and `lfs` is a plain load (`analysis/ppc.py` line 118). The same guess is made in `callsites.py` (237), `sigs.py` (161, 164), `hooks.py` (179) and `ps3/syscalls.py` (298) | **fixed** |
-| L6 | `struct` can give wrong field offsets after a load or store that moves its base | Wrong output: fields at offsets they do not have, true ones missing | Retail game, the struct behind `r3`, `r4` and `r5` of every function: 2,485 of about 27,600 accesses at a wrong offset | `_walk_insns` (`analysis/structs.py` line 476) never moves the base. It also keeps the offset of a saved register after a loop that moves it, so it is right for the first round only | open |
+| L6 | `struct` can give wrong field offsets after a load or store that moves its base | Wrong output: fields at offsets they do not have, true ones missing | Retail game, the struct behind `r3`, `r4` and `r5` of every function: 2,485 of 26,832 accesses at a wrong offset | `_walk_insns` (`analysis/structs.py` line 476) never moves the base. It also keeps the offset of a saved register after a loop that moves it, so it is right for the first round only | **fixed** |
 
 Fixed in the order L5, L6, L4, L3, L2: wrong analysis first.
 
@@ -658,3 +658,20 @@ Fixed in the order L5, L6, L4, L3, L2: wrong analysis first.
 | Rust `http-server`, release | | 18 more references. The script can't follow the `r2` there, checked by hand. The other 6 Rust programs: no difference |
 
 Functions, names and import counts are the same in all 24 files. `ghidra-import` of the retail game, the PRX, the PSL1GHT sample and the Rust server: exit code 0, 0 errors. Ghidra gains 3,777 instructions in the retail game, the cases of the 7 switch tables. In the retail game 27 of 18,349 signatures now hide 41 low halves of addresses they used to keep.
+
+### L6: `struct` after a load or store that moves its base
+
+**Fix** (`analysis/structs.py`, `_walk_insns`). The base takes its new offset, also when it is the parent in `--via-field`. Forms with an index register move it by an unknown amount, so it is dropped. Every other write of a register now clears all that was known about it, by the rule of L5: `stwx r3` was taken for a write of `r3`, and `mflr r0` was not taken for one of `r0`. After a loop that moves a saved register, or where a path with the move meets one without it, there is no one offset any more, so the register is dropped there. What the first round reads is kept. Nothing from v1.1 was needed.
+
+**Test.** `tests/test_struct_moving_base.py`, 8 plain tests. 7 fail before the fix. The other one guards the first round of a loop.
+
+**Runs.** The struct behind `r3`, `r4` and `r5` of every function, before and after, each changed access worked out again from the instructions with Capstone.
+
+| | Gone | New |
+|---|---|---|
+| Retail game, 26,832 accesses before, 29,807 after | 2,657: 2,485 had a wrong offset, 172 hang on how often a loop ran or which path was taken | 5,632, all right |
+| SDK-built PRX | 8, all wrong | 40, all right |
+| Each PSL1GHT program | 9, all wrong | 2, all right |
+| Rust programs | 0 | 0 |
+
+Fields marked as pointers: 50 more in the retail game, 1 or 8 in each Rust program. `lwz r3, 0(r3)` lost the mark, because the load replaced its own base. Nothing outside `struct` uses this walk: every other field of all 24 files is the same as after L5, sites and `allpaths.py` too, so Ghidra gets the same.

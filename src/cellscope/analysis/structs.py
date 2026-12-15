@@ -435,6 +435,11 @@ class StructRecoverer:
         result only becomes live after the ``bl``.
         """
         merge_points = {i.target for i in insns if i.target is not None}
+        # Where each address is first jumped to from code in front of it.
+        jumped_from: Dict[int, int] = {}
+        for i in insns:
+            if i.target is not None and not i.link and i.target > i.addr:
+                jumped_from.setdefault(i.target, i.addr)
 
         class _Fn:  # minimal stand-in so accesses attribute to the right function
             start = func_start
@@ -452,8 +457,37 @@ class StructRecoverer:
         # Registers holding a value loaded *out of* the struct, so we can tell
         # which fields are pointers: a loaded value later used as a base is one.
         loaded_from: Dict[int, int] = {}
+        # Registers that were moved along the struct (lwzu, stwu, addi r9, r9, 8),
+        # and where. Where a path with the move meets one without it, or a loop
+        # that holds the move ends, the offset is not known any more.
+        moved: Dict[int, int] = {}
+
+        def forget(reg: int) -> None:
+            for table in (taint, parent, loaded_from, moved):
+                table.pop(reg, None)
+
+        def forget_moved_since(addr: int) -> None:
+            for r in [r for r, at in moved.items() if at >= addr]:
+                forget(r)
+
+        def put(reg: int, src: int, by: int, at: int) -> None:
+            """*reg* now holds what *src* held, plus *by*."""
+            old = [(table, table.get(src)) for table in (taint, parent)]
+            field, since = loaded_from.get(src), moved.get(src)
+            forget(reg)
+            for table, t in old:
+                if t is not None and 0 <= t.offset + by < MAX_SANE_OFFSET:
+                    table[reg] = _Taint(t.offset + by, t.depth)
+            if field is not None and not by:
+                loaded_from[reg] = field
+            if by and reg == src:
+                since = at
+            if since is not None and (reg in taint or reg in parent):
+                moved[reg] = since
 
         for ins in insns:
+            if ins.addr in jumped_from:
+                forget_moved_since(jumped_from[ins.addr])
             if ins.addr in merge_points:
                 for table in (taint, parent):
                     for r in list(table):
@@ -462,14 +496,19 @@ class StructRecoverer:
                 loaded_from.clear()
 
             cat = ins.category
+            writes_rt = ppc.writes_rt(ins)
+            # lwzu r9, 4(r3) and stwu r9, 4(r3) leave r3 + 4 in r3.
+            moves_base = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1)
 
             # -- following a pointer field into the child struct -----------
             if via_field is not None and cat == ppc.CAT_LOAD and ins.ra in parent:
                 p = parent[ins.ra]
-                if p.offset + ins.imm == via_field and ins.width in (4, 8):
+                if writes_rt:
+                    forget(ins.rt)
+                if moves_base:
+                    put(ins.ra, ins.ra, ins.imm, ins.addr)
+                if writes_rt and p.offset + ins.imm == via_field and ins.width in (4, 8):
                     taint[ins.rt] = _Taint(0, p.depth)
-                    continue
-                taint.pop(ins.rt, None)
                 continue
 
             # -- loads / stores -------------------------------------------
@@ -477,8 +516,9 @@ class StructRecoverer:
                 # `lfs f9, 0(r31)` names an FPR, not r9. Letting a float load
                 # write the GPR taint/loaded_from maps invents pointer fields out
                 # of coincidental register numbers.
-                is_fp = ins.mnemonic in ("lfs", "lfd", "stfs", "stfd")
+                is_fp = ins.mnemonic in ppc.FLOAT_FORMS
                 t = taint.get(ins.ra)
+                field = None
                 if t is not None and ins.ra != 1:
                     offset = t.offset + ins.imm
                     if 0 <= offset < MAX_SANE_OFFSET:
@@ -488,44 +528,32 @@ class StructRecoverer:
                                 size=ins.width or 4,
                                 is_write=(cat == ppc.CAT_STORE),
                                 signed=ins.mnemonic in ("lha", "lhau", "lwa"),
-                                is_float=ins.mnemonic in ("lfs", "lfd", "stfs", "stfd"),
+                                is_float=is_fp,
                                 site=ins.addr,
                                 func=fn.start,
                                 depth=depth,
                             )
                         )
-                        if cat == ppc.CAT_LOAD and not is_fp:
-                            loaded_from[ins.rt] = offset
+                        field = offset
                 elif ins.ra in loaded_from and not is_fp:
                     # The base register was itself loaded out of the struct, so the
                     # field it came from holds a pointer. Record that, but do not
                     # invent an access at the far end: we do not know that type.
                     layout.pointer_offsets.add(loaded_from[ins.ra])
-                if cat == ppc.CAT_LOAD and not is_fp:
-                    taint.pop(ins.rt, None)
-                    if ins.ra not in taint:
-                        loaded_from.pop(ins.rt, None)
+                if writes_rt:
+                    forget(ins.rt)
+                    if field is not None:
+                        loaded_from[ins.rt] = field
+                if moves_base:
+                    put(ins.ra, ins.ra, ins.imm, ins.addr)
                 continue
 
             # -- pointer arithmetic ---------------------------------------
             if cat == ppc.CAT_IMM and ins.mnemonic == "addi":
-                if via_field is not None and ins.ra in parent and ins.ra != 1:
-                    p = parent[ins.ra]
-                    new_off = p.offset + ins.imm
-                    if 0 <= new_off < MAX_SANE_OFFSET:
-                        parent[ins.rt] = _Taint(new_off, p.depth)
-                    else:
-                        parent.pop(ins.rt, None)
-                t = taint.get(ins.ra)
-                if t is not None and ins.ra != 1:
-                    new_off = t.offset + ins.imm
-                    if 0 <= new_off < MAX_SANE_OFFSET:
-                        taint[ins.rt] = _Taint(new_off, t.depth)
-                    else:
-                        taint.pop(ins.rt, None)
+                if ins.ra == 1:
+                    forget(ins.rt)  # an address on the stack
                 else:
-                    taint.pop(ins.rt, None)
-                    loaded_from.pop(ins.rt, None)
+                    put(ins.rt, ins.ra, ins.imm, ins.addr)
                 continue
 
             if ins.mnemonic == "mulli":
@@ -534,41 +562,19 @@ class StructRecoverer:
                 n = ins.imm
                 if 8 <= n <= MAX_STRUCT_SIZE:
                     layout.size_hints[n] = layout.size_hints.get(n, 0) + 1
-                taint.pop(ins.rt, None)
+                forget(ins.rt)
                 continue
 
             if cat == ppc.CAT_ROTATE and ins.preserved_mask >= 0xFFFFFFFF:
                 # A zero-extending clrldi preserves a pointer; carry the taint.
-                for table in (taint, parent):
-                    src = table.get(ins.ra)
-                    if src is not None:
-                        table[ins.rt] = _Taint(src.offset, src.depth)
-                    else:
-                        table.pop(ins.rt, None)
-                if ins.ra in loaded_from:
-                    loaded_from[ins.rt] = loaded_from[ins.ra]
-                else:
-                    loaded_from.pop(ins.rt, None)
+                put(ins.rt, ins.ra, 0, ins.addr)
                 continue
 
             if cat == ppc.CAT_COMPARE:
                 continue
 
             if ins.mnemonic == "mr":
-                t = taint.get(ins.ra)
-                if t is not None:
-                    taint[ins.rt] = _Taint(t.offset, t.depth)
-                else:
-                    taint.pop(ins.rt, None)
-                p = parent.get(ins.ra)
-                if p is not None:
-                    parent[ins.rt] = _Taint(p.offset, p.depth)
-                else:
-                    parent.pop(ins.rt, None)
-                if ins.ra in loaded_from:
-                    loaded_from[ins.rt] = loaded_from[ins.ra]
-                else:
-                    loaded_from.pop(ins.rt, None)
+                put(ins.rt, ins.ra, 0, ins.addr)
                 continue
 
             # -- calls: propagate into the callee --------------------------
@@ -595,14 +601,17 @@ class StructRecoverer:
                 loaded_from.clear()
                 continue
 
-            if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND, ppc.CAT_SPR,
-                       ppc.CAT_NOP, ppc.CAT_TRAP, ppc.CAT_SYSCALL):
+            if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND):
+                if ins.target is not None and ins.target <= ins.addr:
+                    forget_moved_since(ins.target)  # the end of a loop
                 continue
 
-            # Anything unmodelled destroys its destination.
-            taint.pop(ins.rt, None)
-            parent.pop(ins.rt, None)
-            loaded_from.pop(ins.rt, None)
+            # Anything unmodelled destroys its destination. lwzux, stwux and the
+            # like also move the base by an amount that is not known here.
+            if writes_rt:
+                forget(ins.rt)
+            if moves_base:
+                forget(ins.ra)
 
     # -- aggregation --------------------------------------------------------
 
