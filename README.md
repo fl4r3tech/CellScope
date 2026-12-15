@@ -398,9 +398,6 @@ you trust, because an extension is ordinary Python code.
   follows the general-purpose registers, not the floating-point ones.
 - **PSL1GHT programs get the wrong `r2`.** CellScope reads their 64 bit function
   descriptors as 32 bit ones. Syscalls and NID names are not affected.
-- **`_start` is missed in some Rust programs**, where the entry point's descriptor
-  is in the 32 bit form and the rest are 64 bit. Its syscalls are still found and
-  numbered, but belong to no function.
 - Vector and Cell-specific instructions decode generically. That is enough for
   signatures and references, but it is not a full disassembler.
 

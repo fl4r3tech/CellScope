@@ -84,7 +84,7 @@ CellScope's warning is right: there is no address to give those 20 names to. Not
 
 ### The 198 syscall sites outside every function
 
-**All 198 are in one function, `_start`, of the 2 Rust release programs and their stripped copies** (32 + 32 + 67 + 67). The sites and numbers are right. The missing function is a real gap in CellScope, not fixed here:
+**All 198 are in one function, `_start`, of the 2 Rust release programs and their stripped copies** (32 + 32 + 67 + 67). The sites and numbers are right. The missing function is a real gap in CellScope, not fixed here (**fixed in chunk 7a**):
 
 * The toolchain writes the entry point's descriptor in the 32-bit form (code address in the first word, `r2` in the second) and every other descriptor in the 64-bit form (rust-ps3 `476856b`, `moldier/src/main.rs` lines 683 to 691). CellScope reads the whole `.opd` in one form, 64-bit, so it rejects that one entry (the warning ".opd: 1 entries failed validation").
 * So `_start` is only found by the sweep, which counts as the least certain source. Its end comes out too far (past the next functions), it overlaps functions with a better source, and `prune_overlaps` drops it.
@@ -127,7 +127,7 @@ The v0.6.2 CHANGELOG, README.md, VERIFICATION, the review packet and the reply d
 * 0x28 exports are reported, not read (A12).
 * Pull request 38 landed, 33 of 38 (A20). 23 new tests, 18 fail on v0.6.1, 10 of 12 for syscall discovery (A25).
 * 5 functions on the retail game are named after their syscall, 24 in the first draft (A7), with the reason.
-* Known limitations: the wrong `r2` on PSL1GHT programs (C9) and the missed `_start` in some Rust programs (chunk 4a).
+* Known limitations: the wrong `r2` on PSL1GHT programs (C9) and the missed `_start` in some Rust programs (chunk 4a, fixed in chunk 7a).
 
 The packet's copies of the claims file, VERIFICATION and the CHANGELOG were made by hand and had fallen behind. `tools/verification/build_packet.py` writes them now, with the table of findings in section 7, and a test fails when the packet differs from its sources. A second test holds the numbers above in the CHANGELOG and the packet.
 
@@ -213,7 +213,7 @@ Found in chunk 4a while checking A26. It was listed as a known limitation. The m
 
 | Where | Finding | Status | Evidence and fix |
 |---|---|---|---|
-| `_start` in Rust programs | The entry point's descriptor is rejected, so `_start` is not a function and its 198 syscall sites belong to none | **confirmed**, pending | See below. |
+| `_start` in Rust programs | The entry point's descriptor is rejected, so `_start` is not a function and its 198 syscall sites belong to none | **confirmed, fixed** | Reproduced at `8fa3327`. The entry point's slot is now also tried in the 32-bit form. Tests: `tests/test_entry_descriptor.py`, 13, of which 7 fail at `8fa3327` and the other 6 hold the rejection of bad descriptors. |
 
 **The check that rejects it**, at `8fa3327`: `src/cellscope/ps3/opd.py` line 106, `and space.is_executable(code)`, in `_plausible_descriptor_pair`. `_read_table` (lines 113 to 142) reads every slot of a 24-byte table as `{u64 code, u64 toc, u64 env}`, calls the check at line 135, and counts the slot as bad at line 140.
 
@@ -227,3 +227,37 @@ Found in chunk 4a while checking A26. It was listed as a known limitation. The m
 Every slot holds the 32-bit pair `{u32 code, u32 toc}` in its third doubleword. In the entry point's slot the same pair also replaces the first doubleword. Read as 64-bit, its code address is 0x1085400028558, which is mapped nowhere, so the check is right about that number and wrong about the slot. The pair in it is good: 0x10854 is `_start` and 0x28558 is the `r2` of the other 16 descriptors.
 
 With no descriptor for it, `_start` is left to the sweep and then dropped as an overlap, as chunk 4a describes.
+
+**The fix.** The check itself is unchanged. When a 24-byte table has a rejected slot and `e_entry` points at the start of it, the slot's first two words are tried as `{u32 code, u32 toc}`. They must pass the same check, and the `r2` must be one that another descriptor of the table uses. In any other case the slot stays rejected and is reported. The tests cover a code address in data, nowhere, or not aligned, an `r2` that is nowhere, zero, or used by no other descriptor, and the same bytes in a slot that is not the entry point's.
+
+**Also found: the same fault without a section table.** There the table is found by growing from `e_entry`, which stopped at the rejected slot and gave no warning. Both are fixed. That path also judged the entry size from the entry point's slot on, where this form looks like an 8-byte table, so 24 bytes is now tried when 8 finds nothing.
+
+**The test program.** `rust-hello-world-release.elf` (open source, MIT or Apache-2.0) is now in `tests/corpus`, with its source, checksum and license notices. `release_check.py` accepts a binary only when that manifest lists it with its checksum.
+
+### The runs, before (`8fa3327`) and after
+
+Every site, number, name, function, reference, descriptor, library entry and warning was compared, not only the totals.
+
+| | Before | After |
+|---|---|---|
+| 22 corpus programs, sites | 982, all numbered | the same |
+| Inside functions | 784 | 982 |
+| `allpaths.py` agrees, inside functions | 784 of 784 | 982 of 982 |
+| Retail game | 453 sites, 451 numbered, 5 names | no difference in any field |
+| SDK-built PRX | 7 sites, 847 functions | no difference in any field |
+
+18 of the 22 corpus programs do not differ in any field. The other 4 are the Rust release programs and their stripped copies:
+
+* All 198 sites moved from no function to `_start`. No address, number or name changed.
+* Each has one descriptor more, reports `_start` as its entry point, and no longer warns about a rejected entry.
+* The 2 with symbols gain one function, `_start`, and no reference changes.
+* The 2 stripped copies now have exactly the function starts and the references of the copies with symbols. Before, `rust-hello-world-release` was short of 2 functions and 13 references. `rust-http-server-release` was short of 5 functions and 100 references, and had 3 functions and 1 reference that the copy with symbols does not have. Those 3 were guesses of the sweep inside real functions.
+
+No function that holds one of the 982 sites has a computed jump, `_start` included.
+
+**Ghidra 12.2**, `ghidra-import` of the 4 programs before and after: exit code 0 each time, every site inside a function, no function lost apart from the 3 wrong guesses. The 2 programs with symbols print 12 errors where they printed 10. Two of the 12 are about the body of `_start`, which overlaps the functions after it, and for which Ghidra keeps its own. Smoke test 53 of 53.
+
+**Seen, not fixed:**
+
+* The end of `_start` is too far, past 5 small functions after it in `rust-hello-world-release`. The walk runs on after a last call that never returns. 10 other functions of that program overlap the next one in the same way at `8fa3327`, so it is not about the descriptor.
+* The 4 Rust debug programs have no descriptor table in CellScope. Their `r2` lies past the end of the mapped data, so every descriptor fails the check. Their 4 sites each are inside functions.

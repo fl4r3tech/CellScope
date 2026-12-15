@@ -528,10 +528,6 @@ are outside every function, so Ghidra leaves them as bytes, with the comment).
   which is the low half of the first descriptor's 64-bit code address, not a
   TOC. CellScope v0.6.x reads PSL1GHT's 64-bit descriptors as 32-bit ones. This
   does not touch the syscall or NID results above. It is not fixed in v0.6.2.
-* **CellScope misses `_start` in some Rust programs.** The entry point's descriptor
-  is in the 32-bit form in an otherwise 64-bit `.opd`, so CellScope rejects it. In
-  the Rust release programs tested, the 198 syscall sites in `_start` are found
-  with the right numbers but belong to no function. It is not fixed in v0.6.2.
 * **The text of 17 of Ps3GhidraScripts' 24 issues was not read.** All 24 are
   closed. Issues 1, 5, 10, 19, 22, 24 and 41 were read, the others by title only, so
   a detail in one that bears on a claim may not have been seen.
@@ -601,6 +597,13 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **A NID corpus gives the same result in any order.** An export is better evidence
   than an import with the same name, and is now kept when the import is read first.
   Folders are read in name order on every system.
+- **`_start` is found in Rust programs built with rust-ps3.** Their linker step
+  writes the entry point's descriptor in the 32 bit form and the others in the
+  64 bit form. CellScope rejected that one descriptor, so `_start` was not a
+  function. It is now read when its code address is in code and its `r2` is one
+  that the other descriptors use. Any other bad descriptor is still rejected and
+  reported. In the Rust release programs tested, the 198 syscall sites in
+  `_start` now belong to it, with the same numbers as before.
 
 ##### Added
 
@@ -667,12 +670,6 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   sets `r2` to 0x103F4, which is not a TOC. Ps3GhidraScripts sets the same value.
   The syscall and NID results above do not depend on it. It is not fixed in this
   release ([docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), section 7).
-- **`_start` is missed in some Rust programs.** The toolchain writes the entry
-  point's descriptor in the 32 bit form and the others in the 64 bit form.
-  CellScope reads the whole `.opd` in one form, rejects that entry with a warning,
-  and does not list `_start` as a function. In the Rust release programs tested,
-  the syscall sites in it are found with the right numbers, 198 of 198, but belong
-  to no function. It is not fixed in this release.
 - **`ghidra-import` of a PRX built with Sony's SDK prints errors and still exits
   with code 0.** On the one such PRX tested it reports 29 errors and does not
   apply 3 of the 4 switch tables it found. The errors printed are overlaps and
