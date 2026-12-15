@@ -1,0 +1,66 @@
+# Review findings for PR #4 (issue #3)
+
+Three outside reviews of `review/issue-3` at `fe6f829` came back with 44 rows in all (the handoff said about 45). Review A has 26 rows, review B has 8 and review C has 10. Each row is listed here once, numbered in the reviewer's own order (review A numbers its rows by area, so A1 to A26 here count its rows top to bottom), with the severity the reviewer gave it.
+
+Every row is checked on the branch head before anything changes. A row is **confirmed** when a test reproduces it, and it is fixed in the same commit with that test kept as a regression test. A row is **rejected** when the check shows the code or doc is already right, with the evidence. **Pending** rows have not been checked yet.
+
+The work is split into chunks so a stop loses nothing:
+
+1. Syscalls: propagation, sites, wrappers, the table and its checker, the psdevwiki and RPCS3 numbers.
+2. Library tables: variable-only exports, table validation, entry sizes.
+3. Claims about Ps3GhidraScripts, the tracker rows and the reply draft.
+4. NID verification, coverage evidence, baseline test claims, reviewer access.
+
+## Chunk 1: syscalls
+
+| ID | Area | Finding | Severity given | Status | Evidence and fix |
+|---|---|---|---|---|---|
+| A1 | Syscall table | All 55 additions match, but 13 entries need a spelling alias, so "every name agreed" overstates it | minor | pending | |
+| A2 | Syscall tests | The table test pins 8 of 55 additions, and the checker swaps in the RPCS3 alias without checking the canonical name | should fix | pending | |
+| A3 | Numbering | A backward branch to an `sc` after `r11` changed keeps the first number | blocking | pending | |
+| A4 | Numbering | Logical ops that write `r11` through the RA field (`xor r11,r3,r4`) are missed | blocking | pending | |
+| A5 | Numbering | The all paths check does not treat a conditional call (`bnel`) as a call | blocking | pending | |
+| A6 | Sites | Every primary opcode 17 word is taken as `sc` inside functions | should fix | pending | |
+| A7 | Wrappers | Any unnamed leaf of up to 24 instructions with one numbered `sc` is renamed | should fix | pending | |
+| A8 | API | `find_syscall_stubs` is gone, `addr` moved to the `sc`, `number` can be None, and `analyze_code=False` skips syscalls | should fix | pending | |
+| A26 | Verification | `allpaths.py` reuses CellScope's decoder and predecessor walk, so it shares their mistakes | should fix | pending | |
+| B3 | Syscall table | Numbers and names not checked against psdevwiki and RPCS3 (reviewer could not open the branch) | blocking | pending | |
+| C1 | Syscall table | Listed wrong mappings fixed, checked against RPCS3 | none | pending | |
+| C2 | Sites | Adjacent `li; sc; blr` no longer required, synthetic shapes covered | none | pending | |
+| C7 | Syscall tests | Unit tests pin a subset and use a stand-in `lv2.cpp`, so a drift of an unpinned entry is not caught | should fix | pending | |
+| C8 | Syscall table | 341 is seeded while RPCS3 binds the same name at 324 and 341, and 324 is not in the table | minor | pending | |
+
+## Later chunks
+
+| ID | Area | Finding | Severity given | Chunk | Status |
+|---|---|---|---|---|---|
+| A9 | Library tables | Validation checks only the first and last address, so a table over a gap or zeros passes | blocking | 2 | pending |
+| A10 | Library tables | The harvest filter drops every non-function symbol, losing variable names | blocking | 2 | pending |
+| A11 | Library tables | Both malformed table tests break the NID and address tables together, and TLS validation is untested | should fix | 2 | pending |
+| A12 | Entry sizes | The 0x28 export layout is unverified and the test only pads a 0x1C entry | blocking | 2 | pending |
+| A13 | Entry sizes | `_walk` does not check that the declared header fits, and skips entries silently after a bad one | should fix | 2 | pending |
+| A14 | Entry sizes | The rejection test does not cover the old 0x1C import size | should fix | 2 | pending |
+| A15 | Claims | Data files said to be identical through history, but upstream `54ab5e9` added 28 NIDs, and the pinned commit date is ambiguous | should fix | 3 | pending |
+| A16 | Tracker row 17 | Title counts cannot show root cause frequency, so the verdict should be unproven | should fix | 3 | pending |
+| A17 | Tracker row 5 | Issues 5 and 41 hold real TOC evidence, and executables and PRXs need separating | should fix | 3 | pending |
+| A18 | Tracker rows 12, 14 | Issue 10 contradicts the speculation about NID names and the claim about pointing at the file | should fix | 3 | pending |
+| A19 | Tracker rows 3, 16 | Issue 22 was a wrong endianness choice and issue 24 a CTF binary with no root cause | should fix | 3 | pending |
+| A20 | Claims | Absolute statements about all branches, 97 commits and 38 PRs have no published inventory | minor | 3 | pending |
+| A21 | Reply draft | The reply says "replaces" is gone, but the changelog still has the word, and a README sentence is ambiguous | minor | 3 | pending |
+| A22 | NID verification | `compare_imports.py` does not hash names both tools agree on | should fix | 4 | pending |
+| A23 | NID harvest | Names are accepted against any of four hash variants, which makes variant discovery circular | should fix | 4 | pending |
+| A24 | Coverage | The 203 versus 57 comparison iterates CellScope's own list and cannot find omissions | should fix | 4 | pending |
+| A25 | Baseline tests | The new tests import `find_syscalls`, which v0.6.1 lacks, and the PR says 22 tests while 23 were added | should fix | 4 | pending |
+| B1 | Access | Branch and head could not be opened by the reviewer | blocking | 4 | pending |
+| B2 | Access | Issue #3 points could not be checked by the reviewer | blocking | 4 | pending |
+| B4 | Claims | Packet claims and upstream issue 4 not readable by the reviewer | blocking | 3 | pending |
+| B5 | Claims | Upstream issue 5 not readable by the reviewer | blocking | 3 | pending |
+| B6 | Claims | Upstream issues 20, 41, 10, 22, 24 not readable by the reviewer | blocking | 3 | pending |
+| B7 | Tests | Test files not readable by the reviewer | blocking | 4 | pending |
+| B8 | Changelog | PSL1GHT TOC disclosure not checked by the reviewer | blocking | 4 | pending |
+| C3 | Library tables | Variable-only exports kept, both tables sanity checked | none | 2 | pending |
+| C4 | Entry sizes | Only documented sizes accepted | none | 2 | pending |
+| C5 | Claims | Claims removed or reworded, issue evidence is title only | minor | 3 | pending |
+| C6 | NID database | Coverage gap disclosed, "replaces" gone | none | 3 | pending |
+| C9 | Edges | PSL1GHT TOC disclosed, real binaries with 0x28 exports and non 0x2C imports untested | minor | 2 | pending |
+| C10 | Access | Upstream issue bodies were partly unreadable for the reviewer too | unverified | 3 | pending |
