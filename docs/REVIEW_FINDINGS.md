@@ -386,3 +386,13 @@ They start in two places: `elf/symbols.py:163`, where CellScope takes `st_value`
 All 3 failed again after auto-analysis, for the same reason.
 
 **The errors were the small part.** 1,199 data items, 151,619 bytes, lay over the code, and nothing said so. Ghidra had 27,008 instructions in this program where there are 65,260.
+
+### The fix
+
+Reading the values the wrong way is CellScope's fault in its own analysis, and fixed there. In Ghidra it is a limitation of the loader, worked around.
+
+* **CellScope** (`elf/symbols.py`). In a PRX, each symbol table is read for what it holds: the symbols that fit their section in only one reading vote, and when offsets win, the section's address is added. A PRX that stores addresses is left alone, and no other kind of file is touched. Thread-local symbols keep their offsets into `PT_TLS`.
+* **Ghidra limitation: its ELF loader adds a section's address to a symbol only in an object file (`ET_REL`).** A PRX has Sony's own type, 0xFFA4, so Ghidra takes the offsets as addresses. Worked around in the relocated copy that CellScope already writes for Ghidra: the symbol values in it are addresses. Nothing else in the copy changes. `analyze --write-relocated` and `relocs --out` write the same copy.
+* **Not covered:** a PRX loaded into Ghidra by hand, not through one of those copies, still gets Ghidra's misplaced symbols, and `PS3_Analyze` does not move them.
+
+Tests: `tests/test_prx_section_symbols.py`, 7, on a hand-built PRX (`tests/synthetic_prx_symbols.py`) whose stubs' offsets are the addresses of real functions and whose variable's offset is on the switch. 6 fail at `bb5ec4a`, 2 of those only because the function they call is new. The other one holds that an ordinary executable is taken at its word. At `bb5ec4a` the same program loses its switch in Ghidra with the real one's message.

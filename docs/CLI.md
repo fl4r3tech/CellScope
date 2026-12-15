@@ -218,7 +218,8 @@ Make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra).
 ```text
 usage: cellscope ghidra-import [-h] [--ghidra DIR] [--project DIR]
                                [--project-name NAME] [--overwrite] [--no-analysis]
-                               [--no-sweep] [--nids NIDS] [--ext SPEC]
+                               [--allow-errors] [--no-sweep] [--nids NIDS]
+                               [--ext SPEC]
                                file
 
 positional arguments:
@@ -231,9 +232,18 @@ options:
   --project-name NAME  project name (default: the file name plus _cellscope)
   --overwrite          replace the program if the project already has it
   --no-analysis        skip Ghidra's own auto-analysis (faster, less complete)
+  --allow-errors       exit with code 0 even when parts of the import failed (they are
+                       still listed)
   --no-sweep           skip the linear function sweep
   --nids NIDS          extra NID database directory
   --ext SPEC           run an extension, given as FILE.py:OBJECT or MODULE:OBJECT
+
+exit codes:
+  0  finished, and every part of the import worked
+  1  finished and saved, but some parts failed: the summary at the end lists them
+     (0 with --allow-errors)
+  2  not done: bad arguments, a missing file, no Ghidra, a file it cannot
+     import, or it had to stop before the project was saved
 ```
 
 ## spu
