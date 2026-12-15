@@ -138,9 +138,13 @@ _LOADS_X: Dict[int, Tuple[str, int]] = {
     21: ("ldx", 8),
     53: ("ldux", 8),
     341: ("lwax", 4),
+    373: ("lwaux", 4),
     87: ("lbzx", 1),
+    119: ("lbzux", 1),
     279: ("lhzx", 2),
+    311: ("lhzux", 2),
     343: ("lhax", 2),
+    375: ("lhaux", 2),
 }
 _STORES_X: Dict[int, Tuple[str, int]] = {
     151: ("stwx", 4),
@@ -148,13 +152,22 @@ _STORES_X: Dict[int, Tuple[str, int]] = {
     149: ("stdx", 8),
     181: ("stdux", 8),
     215: ("stbx", 1),
+    247: ("stbux", 1),
     407: ("sthx", 2),
+    439: ("sthux", 2),
 }
+
+# Float loads and stores that also move their base register. Their data register
+# is an FPR, so nothing but the base write is modeled (CAT_OTHER).
+_FP_UPDATE_D: Dict[int, str] = {49: "lfsu", 51: "lfdu", 53: "stfsu", 55: "stfdu"}
+_FP_UPDATE_X: Dict[int, str] = {567: "lfsux", 631: "lfdux", 695: "stfsux", 759: "stfdux"}
 
 # Load and store forms that also write the effective address back into rA.
 UPDATE_FORMS = frozenset(
-    ("lwzu", "lbzu", "lhzu", "lhau", "ldu", "lwzux", "ldux",
-     "stwu", "stbu", "sthu", "stdu", "stwux", "stdux")
+    ("lwzu", "lbzu", "lhzu", "lhau", "ldu",
+     "lwzux", "lbzux", "lhzux", "lhaux", "lwaux", "ldux",
+     "stwu", "stbu", "sthu", "stdu", "stwux", "stbux", "sthux", "stdux",
+     *_FP_UPDATE_D.values(), *_FP_UPDATE_X.values())
 )
 
 
@@ -370,6 +383,11 @@ def decode(word: int, addr: int = 0) -> Insn:
         ins.imm = d16(w)
         return ins
 
+    if op in _FP_UPDATE_D:
+        ins.mnemonic = _FP_UPDATE_D[op]
+        ins.imm = d16(w)
+        return ins
+
     if op == 58:  # DS-form loads: ld / ldu / lwa
         sub = w & 3
         ins.mnemonic = {0: "ld", 1: "ldu", 2: "lwa"}.get(sub, "ld?")
@@ -424,6 +442,9 @@ def decode(word: int, addr: int = 0) -> Insn:
         if x in _STORES_X:
             ins.mnemonic, ins.width = _STORES_X[x]
             ins.category = CAT_STORE_INDEXED
+            return ins
+        if x in _FP_UPDATE_X:
+            ins.mnemonic = _FP_UPDATE_X[x]
             return ins
         if x in (266, 10, 138, 202, 234):
             ins.mnemonic = {266: "add", 10: "addc", 138: "adde", 202: "addze",

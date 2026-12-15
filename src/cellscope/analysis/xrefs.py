@@ -1095,6 +1095,8 @@ class CodeAnalyzer:
         # Anything we don't model destroys its destination register. Being
         # conservative here is what keeps false references out of the graph.
         regs.set(ins.rt, None)
+        if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
+            regs.set(ins.ra, None)  # lfsu, stfdux ...: the base moved
 
     def _apply_load(self, ins: ppc.Insn, regs: RegisterFile, fn: Function) -> None:
         # The TOC restore idiom. On PPC64 ELFv1 a call that may cross modules
@@ -1160,7 +1162,7 @@ class CodeAnalyzer:
         else:
             table, index_reg = b, ins.ra
         if table is not None and self.space.is_mapped(table) and ins.width in (4, 8):
-            signed = ins.mnemonic in ("lwax", "lhax")
+            signed = ins.mnemonic in ("lwax", "lwaux", "lhax", "lhaux")
             count = state.index_count(index_reg)
             state.mark(ins.rt, (table, False, signed, ins.width, count))
         regs.set(ins.rt, None)

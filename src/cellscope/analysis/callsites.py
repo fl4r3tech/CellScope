@@ -235,6 +235,8 @@ class CallSiteScanner:
         if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND):
             return
         regs.set(ins.rt, None)
+        if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
+            regs.set(ins.ra, None)  # lfsu, stfdux ...: the base moved
 
     def scan(self, functions: Optional[Iterable[Function]] = None) -> CallSiteIndex:
         index = CallSiteIndex()
