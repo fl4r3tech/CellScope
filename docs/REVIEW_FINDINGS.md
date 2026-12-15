@@ -443,6 +443,36 @@ Two dumps of each of the 24 files. From CellScope: every field of every site, fu
 * **Bookmarks.** All 159 "Bad Instruction" marks are gone.
 * Comments and `r2` ranges are the same.
 
-**Seen, not fixed: the 11 corpus programs with symbols now exit with code 1.** CellScope takes a symbol that points at a descriptor for code and makes a function there (first noted in chunk 7b). The errors are the same as before: 12 to 935 in each program, all of them `body` overlaps. Stripped programs have none. Version 1.1 has a fix (`21a54ff`).
+**Seen, not fixed: the 11 corpus programs with symbols now exit with code 1.** CellScope takes a symbol that points at a descriptor for code and makes a function there (first noted in chunk 7b). The errors are the same as before: 12 to 935 in each program, all of them `body` overlaps. Stripped programs have none. Version 1.1 has a fix (`21a54ff`). *(Corrected in chunk 7c2: that is the cause in the 7 PSL1GHT programs only. The 4 Rust programs have another one.)*
 
 A function at address 0 does not get its name from its symbol in CellScope, which takes the value 0 for "undefined". Ghidra does name it. There is one in the PRX.
+
+## Chunk 7c2: programs with symbols that exit with code 1
+
+Found through the new exit codes of chunk 7c. The errors were printed before, but the command ended with code 0.
+
+### There are two causes, not one
+
+Chunk 7c put all 11 programs down to the first. Counting the functions that start at a descriptor at `ca6d2cc` shows otherwise.
+
+| Programs with symbols | Errors | Functions at a descriptor | Cause |
+|---|---|---|---|
+| 7 PSL1GHT | 373 to 935 | 374 to 936, one for each function symbol | **1.** Every function symbol points at a descriptor. CellScope walked the descriptor as code (`pipeline.py:435`) |
+| 4 Rust | 12 to 181 | 0 | **2.** A function that ends in a call that never returns (a panic) has no return, so its walk runs on into the next function |
+
+In the Rust programs `.opd` is not executable, so a function was never made there.
+
+Stripped copies of the Rust programs have the same overlaps, but Ghidra has no symbol to make the second function from first, and nothing is reported.
+
+### Which v1.1 commit fixes which
+
+`ghidra-import` on Ghidra 12.2 at four commits of the private line, errors printed:
+
+| v1.1 commit | PSL1GHT sample | Rust release | Rust debug |
+|---|---|---|---|
+| `21a54ff` | 0 | 10 | 176 |
+| `d2831fd`, the parent of `479bb48` | 0 | 10 | 176 |
+| `479bb48` | 0 | 0 | 0 |
+| `af3812f`, the head | 0 | 0 | 0 |
+
+**Cause 1, `21a54ff`.** The change in `pipeline.py`: a symbol on a descriptor is a starting point at the descriptor's code only. The symbol's own address is one only when it is executable and not a descriptor. It applies to v0.6.2 as it is: the same lines are at `pipeline.py:433` to `438`, and `opd.lookup`, `opd.code_for` and `space.is_executable` are already there. Its other parts are not needed: the `r2` past the end is in since chunk 7b, and the `symbol_seeds` option is for v1.1's corpus check.
