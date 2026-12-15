@@ -636,6 +636,12 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   and does not list `_start` as a function. In the Rust release programs tested,
   the syscall sites in it are found with the right numbers, 198 of 198, but belong
   to no function. It is not fixed in this release.
+- **`ghidra-import` of a PRX built with Sony's SDK prints errors and still exits
+  with code 0.** On the one such PRX tested it reports 29 errors and does not
+  apply 3 of the 4 switch tables it found. The errors printed are overlaps and
+  duplicate names at the import stubs. An exit code of 0 does not mean that
+  everything was applied, so read the printed errors. The first v0.6.2 draft
+  prints the same lines. It is not fixed in this release.
 - **Unusual library entries are tested on hand-built tables only.** No program
   tested has an export entry that is not 0x1C or an import entry that is not
   0x2C, so the warnings for those sizes, and for tables that cross a gap or run
@@ -695,9 +701,10 @@ What changed in this packet because of them:
 * **5 functions on the retail game are named after their syscall, not 24** (A7). 16
   names went with the first fix and 3 more when the 8 left were held to the same
   evidence. Those functions do more than make the call.
-* **Two limits are stated and not fixed in v0.6.2**: the wrong `r2` on PSL1GHT
-  programs (C9), and the missed `_start` in some Rust programs, found while
-  checking A26.
+* **Three limits are stated and not fixed in v0.6.2**: the wrong `r2` on PSL1GHT
+  programs (C9), the missed `_start` in some Rust programs, found while
+  checking A26, and the errors `ghidra-import` prints on a PRX built with Sony's
+  SDK while it exits with code 0 (R2-15, from a second review).
 
 | ID | Area | Finding | Severity given | Result |
 |---|---|---|---|---|
