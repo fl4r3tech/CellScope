@@ -206,3 +206,24 @@ Run on Dec 15, 2026 at `950724c`, the last commit that changes code or scripts, 
 * **Ghidra.** Smoke test 53 of 53. `ghidra-import` of the retail game and of the PRX prints the same counts as in chunk 5, line for line, the PRX's 29 errors included.
 
 No site, number, name or function differs from `a45f0be`.
+
+## Chunk 7a: the entry point's descriptor, and `_start`
+
+Found in chunk 4a while checking A26. It was listed as a known limitation. The maintainer decided on Dec 15, 2026 that v0.6.2 fixes it.
+
+| Where | Finding | Status | Evidence and fix |
+|---|---|---|---|
+| `_start` in Rust programs | The entry point's descriptor is rejected, so `_start` is not a function and its 198 syscall sites belong to none | **confirmed**, pending | See below. |
+
+**The check that rejects it**, at `8fa3327`: `src/cellscope/ps3/opd.py` line 106, `and space.is_executable(code)`, in `_plausible_descriptor_pair`. `_read_table` (lines 113 to 142) reads every slot of a 24-byte table as `{u64 code, u64 toc, u64 env}`, calls the check at line 135, and counts the slot as bad at line 140.
+
+**The values**, from `rust-hello-world-release.elf` (`.opd` at 0x30088, 17 slots of 24 bytes, `e_entry` 0x30208):
+
+| Slot | First doubleword | Second | Third |
+|---|---|---|---|
+| 0x301F0, the one before | `00000000 000152A0` | `00000000 00028558` | `000152A0 00028558` |
+| 0x30208, the entry point | `00010854 00028558` | `00000000 00028558` | `00010854 00028558` |
+
+Every slot holds the 32-bit pair `{u32 code, u32 toc}` in its third doubleword. In the entry point's slot the same pair also replaces the first doubleword. Read as 64-bit, its code address is 0x1085400028558, which is mapped nowhere, so the check is right about that number and wrong about the slot. The pair in it is good: 0x10854 is `_start` and 0x28558 is the `r2` of the other 16 descriptors.
+
+With no descriptor for it, `_start` is left to the sweep and then dropped as an overlap, as chunk 4a describes.
