@@ -29,6 +29,7 @@ from typing import Dict, Iterable, List, Optional
 
 SC_INSN = 0x44000002
 BLR_INSN = 0x4E800020
+TRAP_INSN = 0x7FE00008  # tw 31, 0, 0: never falls through
 EXTSW_MASKED = 0x7C0007B4  # extsw rA, rS: opcode 31, extended opcode 986
 
 # RPCS3's syscall table (rpcs3/Emu/Cell/lv2/lv2.cpp) has 1024 entries, so a
@@ -382,6 +383,45 @@ def _reached_from_later(space, lo: int, hi: int, sc_addr: int) -> bool:
     return False
 
 
+def _reached_code(analyzer, fn) -> Optional[set]:
+    """Every instruction address in *fn* that some path gets to, or None.
+
+    The code walk reads a function from top to bottom, so it also decodes data
+    that a branch jumps over. This follows the branches instead, from the
+    function's start, its recovered switch cases and every place in it that
+    another function refers to. None means it cannot be told: a computed jump
+    whose targets are not known could go anywhere in the function.
+    """
+    from ..analysis import ppc
+
+    cases = {sw.addr: sw.targets for sw in fn.switches}
+    stack = [fn.start]
+    stack.extend(x for x in range(fn.start, fn.end, 4)
+                 if any(ref.func != fn.start for ref in analyzer.refs_to.get(x, ())))
+    reached = set()
+    while stack:
+        x = stack.pop()
+        if x in reached or not fn.start <= x < fn.end:
+            continue
+        word = analyzer.space.try_u32(x)
+        if word is None:
+            return None
+        reached.add(x)
+        ins = ppc.decode(word, x)
+        if not ins.link:
+            if ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and ins.target is not None:
+                stack.append(ins.target)
+            elif ins.category == ppc.CAT_BRANCH_REG and ins.mnemonic in ("bctr", "bcctr"):
+                if x not in cases:
+                    return None
+                stack.extend(cases[x])
+            if (ins.category == ppc.CAT_BRANCH or word == TRAP_INSN
+                    or (ins.category == ppc.CAT_BRANCH_REG and ins.branches_always)):
+                continue
+        stack.append(x + 4)
+    return reached
+
+
 def _is_trampoline(space, sc_addr: int) -> bool:
     """A shared syscall entry whose callers load ``r11``: right after a return,
     ``sc``, a sign extend of the result (``extsw``), then a return or a branch
@@ -403,6 +443,9 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
     straight-line code just before it, or when it is a shared ``sc`` /
     ``extsw`` / ``blr`` entry right after a return (reported with no number);
     otherwise it may be data that happens to equal ``sc``.
+
+    ``Function.syscall_sites`` and ``Function.syscall`` are brought in line with
+    the result, so a function never reports a number its site does not have.
     """
     # `is not None`: SyscallTable defines __len__, so an empty one is falsy.
     table = table if table is not None else SyscallTable.load_default()
@@ -410,10 +453,13 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
     seen = set()
     for start in sorted(analyzer.functions):
         fn = analyzer.functions[start]
+        if not fn.syscall_sites:
+            continue
+        reached = _reached_code(analyzer, fn) if fn.end > fn.start else None
+        if reached is not None:
+            # A word no path gets to is data between the instructions.
+            fn.syscall_sites = {a: n for a, n in fn.syscall_sites.items() if a in reached}
         for addr, number in sorted(fn.syscall_sites.items()):
-            if addr in seen:
-                continue
-            seen.add(addr)
             if number is not None and not 0 <= number <= MAX_SYSCALL:
                 number = None
             if (number is not None and fn.end > fn.start
@@ -426,8 +472,14 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
                     number = None
             elif number is None and fn.end > fn.start:
                 number = _number_on_every_path(analyzer.space, fn.start, fn.end, addr)
+            fn.syscall_sites[addr] = number
+            if addr in seen:
+                continue  # listed already, for another function that holds it
+            seen.add(addr)
             name = table.name_for(number) if number is not None else ""
             out.append(SyscallStub(addr, number, name, start))
+        # The walk's first guess may be gone by now: report what the sites say.
+        fn.syscall = next((n for _, n in sorted(fn.syscall_sites.items()) if n is not None), None)
 
     bodies = sorted((f.start, f.end) for f in analyzer.functions.values() if f.end > f.start)
     out.extend(_scan_outside(analyzer.space, table, bodies, seen))
