@@ -10,8 +10,6 @@ import json
 import os
 import struct
 
-import pytest
-
 from cellscope import Options, analyze
 
 TEXT, OPD, TOC, OTHER = 0x10000, 0x20000, 0x28000, 0x29000
@@ -86,20 +84,19 @@ def test_the_entry_descriptor_can_be_anywhere_in_the_table():
     assert pm.entry_point == START and not _rejected(pm)
 
 
-@pytest.mark.parametrize("bad", [
-    _entry_slot(code=TOC),         # code address in data
-    _entry_slot(code=0x00F00000),  # code address nowhere
-    _entry_slot(code=START + 2),   # not aligned
-    _entry_slot(toc=0x00F00000),   # r2 nowhere
-    _entry_slot(toc=OTHER),        # mapped, but no other descriptor uses it
-    _entry_slot(toc=0),
-], ids=["code-in-data", "code-unmapped", "code-misaligned", "toc-unmapped", "toc-not-shared",
-        "toc-zero"])
-def test_a_bad_entry_descriptor_is_still_rejected_and_reported(bad):
-    pm = _analyze(*FOUR, bad)
-    assert len(pm.opd) == 4 and pm.opd.lookup(ENTRY) is None
-    assert _rejected(pm) == [".opd: 1 entries failed validation"]
-    assert pm.entry_point == ENTRY  # no code address is made up
+def test_a_bad_entry_descriptor_is_still_rejected_and_reported():
+    for what, bad in {
+        "code in data": _entry_slot(code=TOC),
+        "code nowhere": _entry_slot(code=0x00F00000),
+        "code not aligned": _entry_slot(code=START + 2),
+        "r2 nowhere": _entry_slot(toc=0x00F00000),
+        "r2 mapped, but no other descriptor uses it": _entry_slot(toc=OTHER),
+        "r2 zero": _entry_slot(toc=0),
+    }.items():
+        pm = _analyze(*FOUR, bad)
+        assert len(pm.opd) == 4 and pm.opd.lookup(ENTRY) is None, what
+        assert _rejected(pm) == [".opd: 1 entries failed validation"], what
+        assert pm.entry_point == ENTRY, what  # no code address is made up
 
 
 def test_only_the_entry_point_may_use_the_32_bit_form():
@@ -167,8 +164,7 @@ def _start_symbol(data):
     raise AssertionError("no _start symbol")
 
 
-@pytest.mark.parametrize("stripped", [False, True], ids=["symbols", "no-symbols"])
-def test_start_holds_its_syscalls_in_a_rust_release_build(stripped):
+def _check_start_holds_its_syscalls(stripped):
     data = bytearray(_hello_world())
     section, code, at, size = _start_symbol(data)
     want = {code + i for i in range(0, size, 4) if struct.unpack_from(">I", data, at + i)[0] == SC}
@@ -187,3 +183,11 @@ def test_start_holds_its_syscalls_in_a_rust_release_build(stripped):
     assert not _rejected(pm)
     if not stripped:
         assert start.name == "_start"
+
+
+def test_start_holds_its_syscalls_in_a_rust_release_build():
+    _check_start_holds_its_syscalls(stripped=False)
+
+
+def test_start_holds_its_syscalls_in_a_stripped_rust_release_build():
+    _check_start_holds_its_syscalls(stripped=True)

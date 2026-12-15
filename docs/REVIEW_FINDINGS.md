@@ -213,7 +213,7 @@ Found in chunk 4a while checking A26. It was listed as a known limitation. The m
 
 | Where | Finding | Status | Evidence and fix |
 |---|---|---|---|
-| `_start` in Rust programs | The entry point's descriptor is rejected, so `_start` is not a function and its 198 syscall sites belong to none | **confirmed, fixed** | Reproduced at `8fa3327`. The entry point's slot is now also tried in the 32-bit form. Tests: `tests/test_entry_descriptor.py`, 13, of which 7 fail at `8fa3327` and the other 6 hold the rejection of bad descriptors. |
+| `_start` in Rust programs | The entry point's descriptor is rejected, so `_start` is not a function and its 198 syscall sites belong to none | **confirmed, fixed** | Reproduced at `8fa3327`. The entry point's slot is now also tried in the 32-bit form. Tests: `tests/test_entry_descriptor.py`, 8, of which 7 fail at `8fa3327`. The other one holds the rejection of 6 kinds of bad descriptor. |
 
 **The check that rejects it**, at `8fa3327`: `src/cellscope/ps3/opd.py` line 106, `and space.is_executable(code)`, in `_plausible_descriptor_pair`. `_read_table` (lines 113 to 142) reads every slot of a 24-byte table as `{u64 code, u64 toc, u64 env}`, calls the check at line 135, and counts the slot as bad at line 140.
 
