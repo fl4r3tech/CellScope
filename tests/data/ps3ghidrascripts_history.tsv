@@ -1,0 +1,135 @@
+commit	d7627f7	2020-05-20	2020-05-20	none	none	first commit
+commit	221f86d	2020-05-20	2020-05-20	9072:50b95078	798:4de4b12b	Initial
+commit	c5a98d8	2020-05-20	2020-05-20	9072:50b95078	798:4de4b12b	Update README.md
+commit	ec79d4d	2020-05-21	2020-05-21	9072:50b95078	798:4de4b12b	Update README.md
+commit	62f1228	2020-10-01	2020-10-01	9072:50b95078	798:4de4b12b	Add info for R2 fix
+commit	51d4a5f	2020-10-01	2020-10-01	9072:50b95078	798:4de4b12b	Update README.md
+commit	e040832	2020-10-01	2020-10-01	9072:50b95078	798:4de4b12b	Update for later versions of 9.2
+commit	54ff88e	2020-11-16	2020-11-16	9072:50b95078	798:4de4b12b	OPD parsing & mark functions in TOC
+commit	3b135c2	2020-11-16	2020-11-23	9072:50b95078	798:4de4b12b	Properly mark entry point function
+commit	b2c01da	2020-11-22	2020-11-23	9072:50b95078	798:4de4b12b	Use applyDataForce everywhere
+commit	150e33b	2020-12-12	2020-12-12	9072:50b95078	798:4de4b12b	Merge pull request #3 from VelocityRa/parse-opd-toc
+commit	7d72232	2021-01-07	2021-01-07	9072:50b95078	798:4de4b12b	Search for the Elf64_Phdr[] instead of assuming its right after the Ehdr.
+commit	0eb1987	2021-03-22	2021-03-22	9072:50b95078	798:4de4b12b	Rework layout to ghidra extension
+commit	76fc45c	2021-03-22	2021-03-22	9072:50b95078	798:4de4b12b	Add gradle wrapper
+commit	48d0cda	2021-03-22	2021-03-22	9072:50b95078	798:4de4b12b	Setup github actions
+commit	d6a7491	2021-03-22	2021-03-22	9072:50b95078	798:4de4b12b	Fixup github action
+commit	eda3792	2021-03-22	2021-03-22	9072:50b95078	798:4de4b12b	Keep builds.
+commit	40e2ee8	2021-03-22	2021-03-22	9072:50b95078	798:4de4b12b	Cleanup existing file.
+commit	faeb5b7	2021-05-29	2021-05-29	9072:50b95078	798:4de4b12b	Better specify the required language selection.
+commit	7ecb095	2021-05-29	2021-05-29	9072:50b95078	798:4de4b12b	Merge pull request #6 from Gael2433/patch-1
+commit	3489447	2021-06-08	2021-06-08	9072:50b95078	798:4de4b12b	Bump ghidra version
+commit	9c77837	2021-06-08	2021-06-08	9072:50b95078	798:4de4b12b	Merge pull request #8 from clienthax/clienthax-patch-1
+commit	92cad4c	2021-06-26	2021-06-26	9072:50b95078	798:4de4b12b	Update builder
+commit	1c94aa5	2021-06-26	2021-06-26	9072:50b95078	798:4de4b12b	Update main.yml
+commit	874649b	2021-06-26	2021-06-26	9072:50b95078	798:4de4b12b	Update main.yml
+commit	281410a	2021-06-26	2021-06-26	9072:50b95078	798:4de4b12b	Update main.yml
+commit	dca7887	2021-06-26	2021-06-26	9072:50b95078	798:4de4b12b	main.yml: improvements
+commit	0ce1e5d	2021-06-27	2021-06-27	9072:50b95078	798:4de4b12b	Merge pull request #9 from Margen67/actions
+commit	7581f1b	2021-07-16	2021-07-16	9072:50b95078	798:4de4b12b	Attempt to make auto releases
+commit	2961f21	2021-07-16	2021-07-16	9072:50b95078	798:4de4b12b	Drop older ghidra versions
+commit	cd9aa49	2021-09-21	2021-09-21	9072:50b95078	798:4de4b12b	Add 10.0.2 builder
+commit	791b1e8	2021-09-21	2021-09-21	9072:50b95078	798:4de4b12b	dammit gitlab
+commit	5ef0a00	2021-10-07	2021-10-07	9072:50b95078	798:4de4b12b	Improves README and add 10.0.4 build
+commit	e08c872	2021-10-07	2021-10-07	9072:50b95078	798:4de4b12b	Merge pull request #11 from RipleyTom/better_readme
+commit	105025c	2021-10-27	2021-10-27	9072:50b95078	798:4de4b12b	scrap pre v10 builds
+commit	54ab5e9	2021-11-05	2021-11-05	9100:504c997a	798:4de4b12b	Nids from backported library
+commit	dfc406b	2022-01-03	2022-01-03	9100:504c997a	798:4de4b12b	Fix typos in README.md
+commit	564c356	2022-01-03	2022-01-03	9100:504c997a	798:4de4b12b	Merge pull request #13 from Gael2433/patch-2
+commit	4ac0b7b	2022-03-15	2022-03-15	9100:504c997a	798:4de4b12b	CI: simplify steps
+commit	84f56cb	2022-03-16	2022-03-16	9100:504c997a	798:4de4b12b	Merge pull request #14 from illusion0001/patch-1
+commit	1a2df43	2021-07-12	2022-05-15	9100:504c997a	798:4de4b12b	README: Fix typos
+commit	e53bf9a	2022-05-17	2022-05-17	9100:504c997a	798:4de4b12b	Merge pull request #15 from Margen67/readme
+commit	c524677	2022-05-14	2022-05-15	9100:504c997a	798:4de4b12b	CI updates
+commit	99207dc	2022-06-05	2022-06-05	9100:504c997a	798:4de4b12b	Merge pull request #16 from Margen67/ci
+commit	fc90d0c	2022-06-05	2022-06-05	9100:504c997a	798:4de4b12b	Revert "CI updates"
+commit	6c0264f	2022-06-05	2022-06-05	9100:504c997a	798:4de4b12b	Merge pull request #18 from clienthax/revert-16-ci
+commit	8da4a96	2022-06-05	2022-06-05	9100:504c997a	798:4de4b12b	Add 10.1.3 + 10.1.4
+commit	f8ccda3	2022-06-06	2022-06-06	9100:504c997a	798:4de4b12b	Update README.md
+commit	1816745	2022-11-24	2022-11-24	9100:504c997a	798:4de4b12b	Bump gradle wrapper version
+commit	0a1e14b	2022-11-24	2022-11-24	9100:504c997a	798:4de4b12b	Add ghidra 10.2.2
+commit	1c5ce46	2022-11-24	2022-11-24	9100:504c997a	798:4de4b12b	Update main.yml
+commit	4f1a2d0	2022-11-24	2022-11-24	9100:504c997a	798:4de4b12b	Update main.yml
+commit	bb26a04	2023-03-03	2023-03-03	9100:504c997a	798:4de4b12b	Add ghidra 10.2.3
+commit	cbbdf6c	2023-06-06	2023-06-06	9100:504c997a	798:4de4b12b	Fix for ghidra 10.3
+commit	9b94e11	2023-06-06	2023-06-06	9100:504c997a	798:4de4b12b	Add 10.3 to workflow
+commit	c5a7f51	2023-06-06	2023-06-06	9100:504c997a	798:4de4b12b	Drop pre 10.3 builds as the API has changed.
+commit	a499cb1	2023-06-06	2023-06-06	9100:504c997a	798:4de4b12b	Merge pull request #26 from MapleHinata/10.3
+commit	2345e92	2023-08-02	2023-08-02	9100:504c997a	798:4de4b12b	Update to 10.3.2
+commit	86116d0	2023-08-03	2023-08-03	9100:504c997a	798:4de4b12b	Merge pull request #27 from Margen67/ci
+commit	d2d14ae	2023-10-03	2023-10-03	9100:504c997a	798:4de4b12b	Update main.yml
+commit	bb1288d	2023-10-02	2023-10-02	9100:504c997a	798:4de4b12b	Replaced deprecated API
+commit	94c50e5	2023-10-02	2023-10-02	9100:504c997a	798:4de4b12b	Better charset recognition method
+commit	cb421e7	2023-10-05	2023-10-05	9100:504c997a	798:4de4b12b	Merge pull request #31 from ethanarns/master
+commit	f0fccb6	2023-11-18	2023-11-18	9100:504c997a	798:4de4b12b	Update checkout to v4
+commit	ba5cb8b	2023-11-19	2023-11-19	9100:504c997a	798:4de4b12b	Merge pull request #32 from Margen67/update
+commit	5f6fd26	2024-01-21	2024-01-21	9100:504c997a	798:4de4b12b	Fix imports
+commit	ed06800	2024-01-21	2024-01-21	9100:504c997a	798:4de4b12b	Bump Ghidra version
+commit	9583499	2024-01-25	2024-01-25	9100:504c997a	798:4de4b12b	Merge pull request #33 from burninrubber0/ghidra-11
+commit	4e067d8	2024-02-03	2024-02-03	9100:504c997a	798:4de4b12b	Update Ghidra and actions
+commit	2307f7c	2024-02-03	2024-02-03	9100:504c997a	798:4de4b12b	Fix artifact overwriting
+commit	0bbfe97	2024-02-04	2024-02-04	9100:504c997a	798:4de4b12b	Merge pull request #34 from Margen67/update
+commit	97aa4b1	2024-02-04	2024-02-04	9100:504c997a	798:4de4b12b	Revert "Update Ghidra and actions"
+commit	3e97f89	2024-02-04	2024-02-04	9100:504c997a	798:4de4b12b	Merge pull request #35 from clienthax/revert-34-update
+commit	d99b664	2024-02-06	2024-02-06	9100:504c997a	798:4de4b12b	Update Ghidra and actions (for real this time)
+commit	1e853a0	2024-07-13	2024-07-13	9100:504c997a	798:4de4b12b	Merge pull request #36 from Margen67/update
+commit	69c6de7	2024-07-13	2024-07-13	9100:504c997a	798:4de4b12b	Add new ghidra versions
+commit	137d8dc	2024-07-13	2024-07-13	9100:504c997a	798:4de4b12b	Merge pull request #37 from clienthax/clienthax-patch-2
+commit	3794e27	2024-10-11	2024-10-11	9100:504c997a	798:4de4b12b	Ghidra 11.2 (#38)
+commit	070225e	2024-10-13	2024-10-13	9100:504c997a	798:4de4b12b	Update README.md (Big endian requirement) (#39)
+commit	7e471f6	2025-01-26	2025-01-26	9100:504c997a	798:4de4b12b	Ghidra 11.2.1 (#44)
+commit	4b141dd	2025-01-26	2025-01-26	9100:504c997a	798:4de4b12b	Add dist to gitignore (#43)
+commit	a807d69	2025-03-04	2025-03-05	9100:504c997a	798:4de4b12b	Ghidra 11.3, 11.3.1 (#45)
+commit	d3d76fa	2025-04-19	2025-04-19	9100:504c997a	798:db6b1529	Fix typos (#48)
+commit	df8de3c	2025-04-19	2025-04-19	9100:504c997a	798:db6b1529	Ghidra 11.3.2 (#49)
+commit	0eab011	2025-07-21	2025-07-21	9100:504c997a	798:db6b1529	Ghidra 11.4 (#50)
+commit	7600ac4	2025-09-16	2025-09-16	9100:504c997a	798:db6b1529	feat: build for Ghidra 11.4.1 and 11.4.2 (#51)
+commit	56e9346	2026-01-03	2026-01-03	9100:504c997a	798:db6b1529	Add Ghidra version '12' to CI workflow
+commit	85a32ec	2026-01-03	2026-01-03	9100:504c997a	798:db6b1529	Sigh..
+commit	d8893f6	2026-04-08	2026-04-08	9100:504c997a	798:db6b1529	Ghidra 12.0.4
+commit	f490e20	2026-01-25	2026-04-09	9100:504c997a	798:db6b1529	Handle possible exceptions on createData
+commit	ef8a95c	2026-05-14	2026-05-14	9100:504c997a	798:db6b1529	Ghidra 12.1
+commit	d7cb6fd	2026-07-12	2026-07-12	9100:504c997a	798:db6b1529	Add Ghidra version 12.1.2 to CI workflow
+commit	32918cd	2026-11-15	2026-11-15	9100:504c997a	798:db6b1529	Find the data files next to the scripts when the extension is not installed
+commit	66b589c	2026-11-15	2026-11-15	9100:504c997a	798:db6b1529	Add a script that turns off non-returning function discovery
+commit	81bedf0	2026-11-15	2026-11-15	9100:504c997a	798:db6b1529	README: document headless use
+commit	7c4795f	2026-11-07	2026-11-15	9100:504c997a	798:db6b1529	Ghidra 12.2
+commit	ea29835	2026-11-07	2026-11-15	9100:504c997a	798:db6b1529	Update actions
+pull	2	81b2e0f	no match	Fix for Ghidra 9.2 release
+pull	3	b2c01da	on master	Use applyDataForce everywhere
+pull	6	faeb5b7	on master	Better specify the required language selection.
+pull	8	3489447	on master	Bump ghidra version
+pull	9	dca7887	on master	main.yml: improvements
+pull	11	5ef0a00	on master	Improves README and add 10.0.4 build
+pull	13	dfc406b	on master	Fix typos in README.md
+pull	14	4ac0b7b	on master	CI: simplify steps
+pull	15	1a2df43	on master	README: Fix typos
+pull	16	c524677	on master	CI updates
+pull	18	fc90d0c	on master	Revert "CI updates"
+pull	26	c5a7f51	on master	Drop pre 10.3 builds as the API has changed.
+pull	27	2345e92	on master	Update to 10.3.2
+pull	30	7b318dd	no match	CI: Improvements
+pull	31	94c50e5	on master	Better charset recognition method
+pull	32	f0fccb6	on master	Update checkout to v4
+pull	33	ed06800	on master	Bump Ghidra version
+pull	34	2307f7c	on master	Fix artifact overwriting
+pull	35	97aa4b1	on master	Revert "Update Ghidra and actions"
+pull	36	d99b664	on master	Update Ghidra and actions (for real this time)
+pull	37	69c6de7	on master	Add new ghidra versions
+pull	38	55e7f5b	same change as 3794e27	Update gradle
+pull	39	ad6ef44	same change as 070225e	Update README.md (Big endian requirement)
+pull	40	91c6633	no match	feat: bump ghidra APIs
+pull	43	41ee4d7	same change as 4b141dd	Add dist to gitignore
+pull	44	52b048d	same change as 7e471f6	Ghidra 11.2.1
+pull	45	98ba56a	same change as a807d69	Ghidra 11.3, 11.3.1
+pull	48	a2b8cfd	same change as d3d76fa	Fix typos
+pull	49	9e8f397	same change as df8de3c	Ghidra 11.3.2
+pull	50	9353f08	same change as 0eab011	Ghidra 11.4
+pull	51	337291b	same change as 7600ac4	feat: build for Ghidra 11.4.1 and 11.4.2
+pull	53	2992bab	no match	Demangle based on 4.75
+pull	56	f97406c	same change as f490e20	Handle possible exceptions on createData
+pull	57	0f7cf50	same change as d8893f6	Ghidra 12.0.4
+pull	58	10e582a	same change as ef8a95c	Ghidra 12.1
+pull	60	a1fdaf9	no match	Update GitHub Actions
+pull	61	ed60e93	same change as ea29835	Update actions
+pull	62	36b0b07	same change as 81bedf0	README: document headless use

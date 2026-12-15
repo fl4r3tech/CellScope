@@ -44,11 +44,16 @@ The work is split into chunks so a stop loses nothing:
 | C4 | Entry sizes | Only documented sizes accepted | none | rejected | Review C reports no defect. Its list (exports 0x1C and 0x28, imports 0x2C) was right about the code at `fe6f829`, but 0x28 has no documented layout, so it is now reported, not read (A12), and the dropped sizes are all tested (A14). Measured on the 22 corpus programs of `v1.1`, before (`30c42ce`) and after this chunk: every import entry is 0x2C, there are no exports, and the 3,396 symbols and 12 warnings are the same. |
 | C9 | Edges | PSL1GHT TOC disclosed, real binaries with 0x28 exports and non 0x2C imports untested | minor | **confirmed** | Confirmed: the gaps are real. The PSL1GHT `r2` disclosure is in place (CHANGELOG Known limitations, VERIFICATION section 7). No program tested has a 0x28 export or a non 0x2C import In the 22 corpus programs of `v1.1` all imports are 0x2C and there are no exports. Per `libraries.py`, the SDK-built PRX on the PC has 0x1C exports, and its imports and the retail game's are all 0x2C. Those sizes are now reported, not read (A12, A14), so a real file with one cannot be misread silently. The `r11` merge part was measured in chunk 1 (C2: 982 sites on the corpus). Fix: a Known limitations entry says the unusual entry checks are tested on hand-built tables only. Seen on the way, not from this row: the 3 Rust programs (and their stripped copies) each have 3 import entries with function address table 0 in the file, rejected with a warning at `30c42ce` and now alike, not looked into yet. |
 
+## Chunk 3: claims, NID checks, baseline tests, reviewer access
+
+| ID | Area | Finding | Severity given | Status | Evidence and fix |
+|---|---|---|---|---|---|
+| A15 | Claims | Data files said to be identical through history, but upstream `54ab5e9` added 28 NIDs, and the pinned commit date is ambiguous | should fix | **confirmed** | Reproduced with a new inventory of its history (`tools/verification/history_audit.py`, output in `tests/data/ps3ghidrascripts_history.tsv`): `nids.txt` has two versions on its branches, 9,072 entries until `54ab5e9` (Nov 5, 2021) added 28, and `syscall.txt` has two, the second only with comment spelling fixed (`d3d76fa`). The pinned `ea29835` was written Nov 7, 2026 and committed Nov 15, 2026. No result changes: the runs used `ea29835` and `d8893f6`, and both files are the same in those two. Fix: the claims file gives both changes and both dates. Tests hold those sentences to the inventory. The packet's copy of the claims file is resynced in chunk 4. |
+
 ## Later chunks
 
 | ID | Area | Finding | Severity given | Chunk | Status |
 |---|---|---|---|---|---|
-| A15 | Claims | Data files said to be identical through history, but upstream `54ab5e9` added 28 NIDs, and the pinned commit date is ambiguous | should fix | 3 | pending |
 | A16 | Tracker row 17 | Title counts cannot show root cause frequency, so the verdict should be unproven | should fix | 3 | pending |
 | A17 | Tracker row 5 | Issues 5 and 41 hold real TOC evidence, and executables and PRXs need separating | should fix | 3 | pending |
 | A18 | Tracker rows 12, 14 | Issue 10 contradicts the speculation about NID names and the claim about pointing at the file | should fix | 3 | pending |

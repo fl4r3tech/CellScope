@@ -1,0 +1,50 @@
+"""Regression tests for the outside review findings about what CellScope says.
+
+The findings are listed in docs/REVIEW_FINDINGS.md. A claim about
+Ps3GhidraScripts' history is held to tests/data/ps3ghidrascripts_history.tsv,
+which tools/verification/history_audit.py writes from a clone of it.
+"""
+import os
+import re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PINNED = "ea29835"
+
+
+def _read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def _flat(*parts):
+    """A file as one line, so a sentence is found wherever it wraps."""
+    return " ".join(_read(*parts).split())
+
+
+def _claims():
+    return _flat("docs", "PS3GHIDRASCRIPTS_CLAIMS.md")
+
+
+def _history(kind):
+    rows = [line.split("\t") for line in
+            _read("tests", "data", "ps3ghidrascripts_history.tsv").splitlines()]
+    return [r[1:] for r in rows if r[0] == kind]
+
+
+# Finding A15: the NID file did change once, and the pinned commit has two dates.
+
+def test_a15_the_claims_give_the_data_files_real_history():
+    commits = _history("commit")
+    nids = {c[3] for c in commits if c[3] != "none"}
+    assert {n.split(":")[0] for n in nids} == {"9072", "9100"}
+    claims = _claims()
+    assert "are the same in every commit checked" not in claims
+    first = next(c for c in commits if c[3].startswith("9100:"))
+    assert first[0] == "54ab5e9" and "`54ab5e9`" in claims
+    assert "9,072" in claims and "9,100" in claims
+
+
+def test_a15_the_pinned_commit_is_given_both_dates():
+    _, author, committed = next(c for c in _history("commit") if c[0] == PINNED)[:3]
+    assert (author, committed) == ("2026-11-07", "2026-11-15")
+    assert "written Nov 7, 2026, committed Nov 15, 2026" in _claims()

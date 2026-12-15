@@ -11,8 +11,8 @@ it.**
 
 1. **Source.** Ps3GhidraScripts at commit
    [`ea29835ae0d1412d8a7795dc49142ed51acb72cd`](https://github.com/clienthax/Ps3GhidraScripts/tree/ea29835ae0d1412d8a7795dc49142ed51acb72cd)
-   (Nov 7, 2026, the newest commit on Dec 14, 2026). Line numbers below are at that
-   commit.
+   (written Nov 7, 2026, committed Nov 15, 2026, the newest commit on Dec 14,
+   2026). Line numbers below are at that commit.
 2. **Running it.** The scripts were run unmodified, the way its README's "Headless
    mode" section says: import with `-processor PowerPC:BE:64:A2ALT-32addr -cspec
    default -noanalysis -postScript AnalyzePs3Binary.java`, then auto analysis with
@@ -48,8 +48,10 @@ it.**
 
 Verdicts: **confirmed**, **wrong**, **unproven** (no evidence either way, so it was
 removed), **true for an older version only**. No statement turned out to be true
-only for an older version. The data files and the way syscalls and NIDs are found
-are the same in every commit checked. `d8893f6` ran to the end on all three real
+only for an older version. The data files changed twice in its history:
+`54ab5e9` (Nov 5, 2021) added 28 NIDs to `nids.txt` (9,072 entries to 9,100), and
+`d3d76fa` (Apr 19, 2025) corrected the spelling of comments in `syscall.txt`. Both
+files are the same at `d8893f6` and `ea29835`. `d8893f6` ran to the end on all three real
 binaries and gave the same symbols, NID names and syscall numbers as `ea29835`.
 The only difference was one retail game `sc` that fell outside every function
 without the newer pre script, so it was not named.
