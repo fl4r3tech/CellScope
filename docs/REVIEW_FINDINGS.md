@@ -533,3 +533,40 @@ At `1fe1772` it fails on all three: 11 of the 14 run on into the next function, 
 `split_overruns` and its stop list in `analysis/xrefs.py`, and the two calls in `pipeline.py`: 56 lines, taken from `479bb48` as they are there. It needed no other v1.1 code. Once every call target is known, a function that holds another one's start is walked again and stops there, as it already did at a descriptor. Functions found only by the sweep are not stops. The other parts of `479bb48`, listed under chunk 7c2, were left out.
 
 The new test passes. `test_entry_descriptor.py` said that it did not check where `_start` ends, because the walk ran on. It ends where its symbol does now, with and without the symbol table, and the test checks that.
+
+### The runs, before (`1fe1772`) and after (`48acec5`)
+
+The same 24 files as in chunk 7c2 and the same two kinds of dump, with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0 and JPype 1.7.1.
+
+| | Before | After |
+|---|---|---|
+| 4 Rust programs with symbols | exit code 1, 12, 12, 178 and 181 errors | **exit code 0, 0 errors** |
+| 18 other corpus programs | exit code 0 | exit code 0 |
+| 14 PSL1GHT programs | | no difference in any field or line |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 255,600 references, 2,090,024 lines from Ghidra, exit code 0 | no difference in any field or line, exit code 0 |
+| SDK-built PRX | 841 functions, 19,182 references, 0 errors, exit code 0 | no difference in any field or line, exit code 0 |
+| Syscall sites in the 22 programs | 982, all numbered, all inside functions | the same |
+| Ghidra smoke test | 59 of 59 | 59 of 59 |
+
+**Every difference is in the 8 Rust programs, the 4 with symbols and their 4 stripped copies.** A copy has the same numbers in CellScope as its twin.
+
+| Program | Functions | Ran into the next one, before and after | References | Call sites dropped |
+|---|---|---|---|---|
+| hello-world, release | 44 | 11, 0 | 987 to 749 | 52 |
+| http-server, release | 66 | 11, 0 | 1,495 to 1,073 | 67 |
+| hello-world, debug | 1,722 | 177, 0 | 17,826 to 15,043 | 866 |
+| http-server, debug | 1,753 | 180, 0 | 18,558 to 15,730 | 875 |
+
+**In CellScope.**
+
+* **Functions.** None was found or lost. Each one that is shorter held the next one's start before, and ends exactly there now. Its count of instructions and its calls, data and string references lose what belonged to the functions after it. In each debug build one function also no longer counts as having a prologue: the one seen was in a later function.
+* **References and call sites.** Every one that went lies past the new end of its function, and the function it belongs to still has it. The set of different references is the same before and after. None is new.
+* **Callers.** A function no longer lists the ones that only reached its call by running on: 46, 50, 444 and 448 fewer. None is new.
+* **Order.** The shortened functions are walked last, so some lists of callers are in another order.
+
+**In Ghidra.** No symbol, reference, instruction, comment, bookmark or `r2` range is different, apart from the one string below.
+
+* **Bodies of functions**, 8, 6, 21 and 25 in the programs with symbols and 7, 6, 13 and 14 in the stripped copies. Only zero words after a function's code were added or taken away, never an instruction. Each of these bodies is now one piece that ends where CellScope's function does. In the programs with symbols Ghidra had refused the longer body and kept its own, without the zero words. In the stripped copies 8 functions had also been given the zero words behind later functions. Two that CellScope did not change got their own back that way.
+* **One more string**, in the stripped debug http-server, at 0x2790D, with its label. The result was the same in 4 runs of each version. Rust stores its texts one after another with nothing between them. CellScope makes a string at each one it finds, in the order of the references, and Ghidra refuses one that runs into a string already made. The first text of this run used to come after a later one and was refused. Now it comes first, and Ghidra's own Rust analysis cuts it to its 42 bytes. The strings after it are the same.
+
+**Not a difference, but seen:** which of such texts become strings still depends on that order.

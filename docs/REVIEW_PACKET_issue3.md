@@ -632,6 +632,15 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   Ghidra refused nearly all of them: 424 errors in PSL1GHT's `threadtest`
   sample. Now only the real function is made, and the 7 PSL1GHT programs with
   symbols that were tested import with exit code 0.
+- **A function ends at a call that never returns, also in Rust programs.** When
+  the last thing a function did was call a panic, CellScope read on into the next
+  function. It stopped only when the next one had a descriptor, and Rust programs
+  have one for few of their functions. It now stops at the start of any function
+  it knows from a call, a descriptor or a symbol. In the 4 Rust programs with
+  symbols that were tested, 11 to 180 functions had run into the next one, and now
+  none do. `ghidra-import` gave 12 to 181 errors on them and now exits with code
+  0. References that were counted for both functions are counted once, so there
+  are fewer: 749 and not 987 in the smallest program, with none missing.
 
 ##### Added
 
