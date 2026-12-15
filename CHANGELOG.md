@@ -47,7 +47,9 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   after local labels at the same address. Every import and export name CellScope
   now gives on the test programs is checked against its NID. Exported variables
   are still named from their own data symbols, which this fix first dropped
-  along with the labels.
+  along with the labels. Thread-local (TLS) entries are named from thread-local
+  symbols, when the name hashes to the NID. No program tested has a TLS entry, so
+  that is tested on hand-built tables only.
 - **A module's own exports are named** (`module_start`, `module_stop`,
   `module_info` and three more): their NIDs are fixed values, not hashes. The
   names are RPCS3's.

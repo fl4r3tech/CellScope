@@ -95,6 +95,11 @@ class ElfSymbol:
         return self.sym_type == STT_OBJECT
 
     @property
+    def is_tls(self) -> bool:
+        """A thread-local variable. Its value is an offset into ``PT_TLS``, not an address."""
+        return self.sym_type == STT_TLS
+
+    @property
     def is_defined(self) -> bool:
         return self.shndx != 0 and self.value != 0
 
@@ -104,6 +109,8 @@ class SymbolTable:
     symbols: List[ElfSymbol] = dataclasses.field(default_factory=list)
     sources: List[str] = dataclasses.field(default_factory=list)
     warnings: List[str] = dataclasses.field(default_factory=list)
+    #: Address of the TLS template (``PT_TLS``), or None when the file has none.
+    tls_base: Optional[int] = None
 
     def __len__(self) -> int:
         return len(self.symbols)
@@ -174,6 +181,9 @@ def _read_symbols(
 def parse_symbols(elf: ElfFile) -> SymbolTable:
     """All symbols this file still carries, from every table we can find."""
     table = SymbolTable()
+    tls = elf.segments_of_type(C.PT_TLS)
+    if tls:
+        table.tls_base = tls[0].p_vaddr
 
     # -- section-based ------------------------------------------------------
     for sec in elf.sections:

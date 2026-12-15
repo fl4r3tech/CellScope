@@ -235,12 +235,24 @@ def harvest_from_symbols(
     # one seen would win. ELFv1's code symbol is the function's name with a
     # leading dot (``.cellFsOpen``); the dot is not part of the name.
     #
-    # A variable or TLS entry is named from data (STT_OBJECT) symbols, kept
-    # in their own index so a data symbol never names a function and a
-    # function never names a variable.
+    # A variable is named from data (STT_OBJECT) symbols, kept in their own
+    # index so a data symbol never names a function and a function never names
+    # a variable.
+    #
+    # A TLS entry is named from STT_TLS symbols. Their value is an offset into
+    # the TLS template, 0 included. No reference seen says whether the entry's
+    # own word is that offset or an address, so both are tried, and the name
+    # counts only when it hashes to the entry's NID.
     by_addr: Dict[int, str] = {}
     var_by_addr: Dict[int, str] = {}
+    tls_at: Dict[int, List[str]] = {}
     for sym in symbols.symbols:
+        if sym.is_tls:
+            if sym.name and sym.shndx != 0:
+                tls_at.setdefault(sym.value, []).append(sym.name)
+                if symbols.tls_base is not None:
+                    tls_at.setdefault(symbols.tls_base + sym.value, []).append(sym.name)
+            continue
         if not sym.name or not sym.is_defined:
             continue
         if sym.is_function:
@@ -252,6 +264,15 @@ def harvest_from_symbols(
 
     pairs: List[HarvestedPair] = []
     for entry in tables.symbols:
+        if entry.kind == "tls":
+            names = tls_at.get(entry.target, [])
+            hashed = (_import_name_matching(n, entry.nid, variant or DEFAULT_VARIANT) for n in names)
+            name = next(filter(None, hashed), None)
+            if name:
+                pairs.append(HarvestedPair(nid=entry.nid, name=name, library=entry.library,
+                                           source=SRC_SYMTAB, address=entry.target, exact=True,
+                                           hash_checked=True))
+            continue
         index = by_addr if entry.kind == "func" else var_by_addr
         for addr in filter(None, (entry.code_addr, entry.target)):
             name = index.get(addr)
