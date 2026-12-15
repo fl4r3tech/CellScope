@@ -80,14 +80,14 @@ def test_every_entry_matches_the_rpcs3_snapshot():
     # tests/data/rpcs3_syscalls.tsv is RPCS3's name for each number in the
     # table, saved by tools/check_syscalls.py --write-snapshot from a pinned
     # lv2.cpp. Changing any entry, not only the pinned ones above, fails here.
-    from cellscope.ps3.syscalls import spelling_key
+    from cellscope.ps3.syscalls import same_call
 
     snap = _tool().read_snapshot()
     assert sorted(snap) == sorted(SEED_SYSCALLS)
     for number, name in SEED_SYSCALLS.items():
         rpcs3 = snap[number]
         assert rpcs3 == RPCS3_SPELLINGS.get(number, name), number
-        assert spelling_key(rpcs3) == spelling_key(name), number
+        assert same_call(name, rpcs3), number
 
 
 def test_the_checker_rejects_a_spelling_that_is_another_call():
@@ -102,3 +102,27 @@ def test_the_checker_rejects_a_spelling_that_is_another_call():
             "   3: CellScope sys_wrong_name, RPCS3 sys_process_exit3: not the same call"]
     finally:
         SEED_SYSCALLS[3] = saved
+
+
+# Finding R2-14: stripping every underscore and digit let wrong names pass.
+
+def test_a_wrong_name_that_only_looks_like_rpcs3s_is_rejected():
+    from cellscope.ps3.syscalls import same_call
+
+    for name, rpcs3 in (("sys_process_exit", "sys_process_exit3"),
+                        ("sys_prx_load_module", "_sys_prx_load_module"),
+                        ("_sys_memory_container_create", "sys_memory_container_create")):
+        assert same_call(name, rpcs3), name
+    for name, rpcs3 in (("sys_process_exit9", "sys_process_exit3"),
+                        ("_sys_process_exit", "sys_process_exit3"),
+                        ("sys_ppu_thread_exit2", "_sys_ppu_thread_exit"),
+                        ("__sys_ppu_thread_exit2", "_sys_ppu_thread_exit"),
+                        ("__sys_ppu_thread_exit", "_sys_ppu_thread_exit"),
+                        ("___sys_ppu_thread_exit", "_sys_ppu_thread_exit")):
+        assert not same_call(name, rpcs3), name
+
+
+def test_the_thirteen_spellings_are_of_the_three_kinds():
+    more = {n for n, r in RPCS3_SPELLINGS.items() if r == "_" + SEED_SYSCALLS[n]}
+    less = {n for n, r in RPCS3_SPELLINGS.items() if "_" + r == SEED_SYSCALLS[n]}
+    assert (len(more), less, set(RPCS3_SPELLINGS) - more - less) == (11, {341}, {3})

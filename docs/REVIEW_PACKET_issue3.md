@@ -243,7 +243,7 @@ against real data. These were.
 |---|---|---|---|---|---|
 | A | README.md:79 to 80, syscalls.py docstring | "Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result cannot go stale" | wrong | That shape matched 0 `sc` sites in every real test binary (0 of 453 in the retail game, 0 of 53 in the PSL1GHT sample, 0 of 7 in the PRX). | Fixed in v0.6.2. The README now says how syscalls are found. |
 | B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after unrelated local symbols at the same address. | Fixed in v0.6.2. |
-| C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one the same call in psdevwiki and RPCS3 (99 spelled the same, 13 where RPCS3 adds a leading underscore or a version number). | Kept, reworded. |
+| C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one the same call in psdevwiki and RPCS3 (99 spelled the same, 13 that differ by one leading underscore or a version number). | Kept, reworded. |
 
 #### The tracker, row by row
 
@@ -608,8 +608,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **Every syscall name is tested against RPCS3.** `tools/check_syscalls.py
   --write-snapshot` saves RPCS3's name for each number in the table (now from
   `lv2.cpp` at `33afa21`) to `tests/data/rpcs3_syscalls.tsv`, and the tests
-  hold all 112 entries to it. A spelling RPCS3 uses may only add a leading
-  underscore or a version number to CellScope's name.
+  hold all 112 entries to it. RPCS3's spelling may only have one leading
+  underscore more or less than CellScope's, or a version number at the end.
 - **`tools/verification/`**: the scripts used for the comparison, so anyone can
   repeat it.
 - **The tests need Capstone 6** (`pip install capstone==6.0.0a11`). It drives the

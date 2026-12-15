@@ -142,7 +142,7 @@ against real data. These were.
 |---|---|---|---|---|---|
 | A | README.md:79 to 80, syscalls.py docstring | "Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result cannot go stale" | wrong | That shape matched 0 `sc` sites in every real test binary (0 of 453 in the retail game, 0 of 53 in the PSL1GHT sample, 0 of 7 in the PRX). | Fixed in v0.6.2. The README now says how syscalls are found. |
 | B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after unrelated local symbols at the same address. | Fixed in v0.6.2. |
-| C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one the same call in psdevwiki and RPCS3 (99 spelled the same, 13 where RPCS3 adds a leading underscore or a version number). | Kept, reworded. |
+| C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one the same call in psdevwiki and RPCS3 (99 spelled the same, 13 that differ by one leading underscore or a version number). | Kept, reworded. |
 
 ## The tracker, row by row
 

@@ -173,8 +173,9 @@ SEED_SYSCALLS: Dict[int, str] = {
     884: "sys_deci3_receive",
 }
 
-# Where RPCS3's name for the same call differs only in spelling: RPCS3 names
-# the raw kernel entry (leading underscore, version suffix), psdevwiki the call.
+# Where RPCS3's name for the same call differs only in spelling. RPCS3 has a
+# leading underscore that psdevwiki does not have on 11 of them, has none at 341
+# where psdevwiki has one, and has a version number at 3.
 RPCS3_SPELLINGS: Dict[int, str] = {
     3: "sys_process_exit3",
     41: "_sys_ppu_thread_exit",
@@ -192,15 +193,19 @@ RPCS3_SPELLINGS: Dict[int, str] = {
 }
 
 
+def same_call(name: str, rpcs3: str) -> bool:
+    """Whether RPCS3's name is *name*, or differs by one of three spellings.
 
-def spelling_key(name: str) -> str:
-    """*name* without a leading underscore or a trailing version number.
-
-    ``_sys_prx_load_module`` and ``sys_process_exit3`` (RPCS3) and
-    ``sys_prx_load_module`` and ``sys_process_exit`` (psdevwiki) name the same
-    call: they differ only in spelling, so their keys are equal.
+    RPCS3's may have one leading underscore more (``_sys_prx_load_module``), one
+    less (``sys_memory_container_create``), or a version number at the end that
+    *name* lacks (``sys_process_exit3``). Only one of them at a time, so a wrong
+    number or a second underscore in *name* is a different name.
     """
-    return re.sub(r"\d+$", "", name.lstrip("_"))
+    if name == rpcs3 or (name.lstrip("_") == rpcs3.lstrip("_")
+                         and {name[:2].count("_"), rpcs3[:2].count("_")} == {0, 1}):
+        return True
+    return not name[-1:].isdigit() and re.sub(r"\d+$", "", rpcs3) == name
+
 
 @dataclasses.dataclass
 class SyscallStub:

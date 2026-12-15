@@ -6,7 +6,7 @@ Usage: python tools/check_syscalls.py PATH/TO/rpcs3/Emu/Cell/lv2/lv2.cpp
 Get lv2.cpp from https://github.com/RPCS3/rpcs3 (any recent commit). Every
 number in SEED_SYSCALLS must be the call RPCS3 binds at that number, under the
 same name or the spelling listed in RPCS3_SPELLINGS, and a spelling may
-only add a leading underscore or a version number. Exits 1 on any difference.
+only have one leading underscore more or less, or a version number more. Exits 1 on any difference.
 With --write-snapshot (and no difference) it also saves RPCS3's names to
 tests/data/rpcs3_syscalls.tsv, which tests/test_syscall_table.py checks every
 entry against, so a change to any entry fails the tests. Run it before a release, and whenever the table changes.
@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from cellscope.ps3.syscalls import RPCS3_SPELLINGS, SEED_SYSCALLS, spelling_key  # noqa: E402
+from cellscope.ps3.syscalls import RPCS3_SPELLINGS, SEED_SYSCALLS, same_call  # noqa: E402
 
 SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "data",
                         "rpcs3_syscalls.tsv")
@@ -40,8 +40,7 @@ def differences(table):
         got = table.get(number)
         if got != want:
             out.append("%4d: CellScope %s, RPCS3 %s" % (number, name, got or "nothing"))
-        elif spelling_key(want) != spelling_key(name):
-            # A spelling may add an underscore or a version number, nothing else.
+        elif not same_call(name, want):
             out.append("%4d: CellScope %s, RPCS3 %s: not the same call" % (number, name, got))
     for number in sorted(set(RPCS3_SPELLINGS) - set(SEED_SYSCALLS)):
         out.append("%4d: spelling listed for a number not in the table" % number)
