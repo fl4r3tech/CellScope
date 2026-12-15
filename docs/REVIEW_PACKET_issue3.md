@@ -653,26 +653,27 @@ Not posted. Written for the maintainer to edit and post himself.
 
 Thanks for taking the time to go through the code and write this up. You were right on almost every point, and checking them properly turned up more problems on my side. Here is what got fixed, what didn't, and why.
 
-**1. Syscall numbers.** Fixed in v0.6.1, which I released the same day as your issue (crediting you after your post on X). Every entry is now checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and anything they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries under the same rule, and a test holds all 112 to RPCS3's table.
+**1. Syscall numbers.** Fixed in v0.6.1, which I released the same day as your issue (crediting you after your post on X). Every entry is now checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and anything they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries under the same rule, and a test holds all 112 to RPCS3's table. 13 of them are spelled a little differently there (a leading underscore or a version number), but they are the same calls.
 
 **2. Syscall discovery.** Fixed. You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in every real binary I tested. In v0.6.2 every `sc` in the analyzed code is a site, numbered from what r11 holds there, with a check over every path where paths merge. On a retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11). A separate check built on Capstone, which shares no code with CellScope, agrees on all 451.
 
 I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so now it names 5. Every `sc` still keeps its number and its comment.
 
-**3. Variable-only exports.** Fixed. The checks now cover every table an entry uses, and every word in it, not just the function tables.
+**3. Variable-only exports.** Fixed. The checks now cover every table an entry uses, and every word in it, not just the function tables. None of the real binaries I have contains a variable-only entry, so this one is tested on a file I built by hand.
 
-**4. Entry sizes.** Fixed. Only the two layouts psdevwiki documents are read now, 0x1C for exports and 0x2C for imports. psdevwiki mentions a 0x28 export with a question mark and no layout, and RPCS3's loader doesn't have one either, so a 0x28 entry gets reported instead of read. Any other size is reported too, instead of skipped silently.
+**4. Entry sizes.** Fixed. Only the two layouts psdevwiki documents are read now, 0x1C for exports and 0x2C for imports. psdevwiki mentions a 0x28 export with a question mark and no layout, and RPCS3's loader doesn't have one either, so a 0x28 entry gets reported instead of read. Any other size is reported too, instead of skipped silently. Every entry in the programs I tested has one of the two documented sizes, so those reports are only tested on hand-built tables.
 
-**5. The statements about Ps3GhidraScripts.** Fixed. I went through every one, checking your source at ea29835, running your scripts unmodified, and going through the history. All 20 rows are in docs/PS3GHIDRASCRIPTS_CLAIMS.md. The wrong and unproven ones are removed, including all of the ones you listed and the MakePpcSig.py mentions. CellScope no longer says it replaces your scripts, because it doesn't. The README credits them as what inspired it.
+**5. The statements about Ps3GhidraScripts.** Fixed. I went through every one, checking your source at ea29835, running your scripts unmodified, and going through the history. docs/PS3GHIDRASCRIPTS_CLAIMS.md has a row for each: 20 for what earlier versions said and 16 for what v0.6.2 says. The wrong and unproven ones are removed, including all of the ones you listed and the MakePpcSig.py mentions. CellScope no longer says it replaces your scripts, because it doesn't. The README credits them as what inspired it.
 
 **6. NID coverage.** Not fixed, but the README now says it plainly. On the retail game your database names all 203 imports and CellScope's names 57. I haven't pulled in nids.txt because the repo has no license file, so I can't redistribute it. If you're open to adding one, I'd like to use it with credit.
 
-Two more things are still wrong in v0.6.2, and both are listed as known limitations:
+Three more things are still wrong in v0.6.2, and all three are listed as known limitations:
 
 - On PSL1GHT programs CellScope sets the wrong r2. It reads their 64 bit function descriptors as 32 bit ones. Your scripts end up with the same value on the sample I tested (0x103F4).
 - In Rust programs whose entry descriptor is in the 32 bit form while the rest are 64 bit, CellScope misses the `_start` function. Its syscall sites are still found with the right numbers, but they aren't tied to a function.
+- On the one PRX built with Sony's SDK that I tested, `ghidra-import` prints 29 errors, doesn't apply 3 of the 4 switch tables, and still exits with code 0.
 
-Both come from CellScope reading the whole `.opd` table in one form. That needs its own change and its own testing, so it's left for a later release.
+The first two come from how CellScope reads the `.opd` table. It picks the wrong form for the PSL1GHT sample, and it reads the whole table in one form when the Rust programs mix two. None of the three is fixed in v0.6.2.
 
 Two things I found along the way that you might want to know about:
 
