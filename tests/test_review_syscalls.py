@@ -6,6 +6,8 @@ number cannot be pinned to one constant on every path must stay unknown.
 
 import struct
 
+import pytest
+
 from cellscope.analysis import ppc
 from cellscope.analysis.xrefs import CodeAnalyzer
 from cellscope.elf.elffile import AddressSpace, Region
@@ -186,3 +188,55 @@ def test_rpcs3_spellings_differ_only_by_underscore_or_version():
         assert rpcs3 != SEED_SYSCALLS[number]
         assert spelling_key(rpcs3) == spelling_key(SEED_SYSCALLS[number]), number
     assert len(SEED_SYSCALLS) - len(RPCS3_SPELLINGS) == 99
+
+
+# Finding A26: the independent all paths script must catch A3 to A5 by itself.
+def _allpaths():
+    try:
+        import capstone
+    except ImportError:
+        pytest.skip("capstone not installed")
+    if int(capstone.__version__.split(".")[0]) < 6:
+        pytest.skip("allpaths.py needs capstone 6")
+    import importlib.util
+    import os
+
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "tools", "verification", "allpaths.py")
+    spec = importlib.util.spec_from_file_location("allpaths", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _words_reader(f, words):
+    table = {f + 4 * i: w & 0xFFFFFFFF for i, w in enumerate(words)}
+    return table.get
+
+
+def test_allpaths_shares_no_code_with_cellscope():
+    import os
+
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "tools", "verification", "allpaths.py")
+    text = open(path, encoding="utf-8").read()
+    assert "cellscope" not in text.lower().replace("shares no code with cellscope", "")
+
+
+def test_allpaths_catches_the_reviewed_cases():
+    ap = _allpaths()
+    f = BASE + 0x100
+    cases = {
+        "backward": [S.li(11, 801), S.SC, S.li(11, 802), S.cmpwi(3, 0),
+                     S.bne(f + 16, f + 4), S.BLR],
+        "xor": [S.li(11, 801), _xform(3, 11, 4, 316), S.SC, S.BLR],
+        "bnel": [S.li(11, 801), S.cmpwi(3, 0), _bc_link(f + 8, f + 0x200), S.SC, S.BLR],
+    }
+    sc_at = {"backward": f + 4, "xor": f + 8, "bnel": f + 12}
+    for name, words in cases.items():
+        found, bad = ap.check(_words_reader(f, words), f, f + 4 * len(words),
+                              sc_at[name], False)
+        assert not (len(found) == 1 and not bad), name
+    good = [S.li(11, 801), S.mr(3, 30), S.SC, S.BLR]
+    found, bad = ap.check(_words_reader(f, good), f, f + 16, f + 8, False)
+    assert (found, bad) == ({801}, [])
