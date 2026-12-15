@@ -91,3 +91,12 @@ CellScope's warning is right: there is no address to give those 20 names to. Not
 * Tried without changing the repo: giving the walk that one start address puts all 198 sites inside a function and leaves every number as it was.
 
 **Checked independently: 198 of 198 agree.** The start is the first word of the entry descriptor and the end comes from the size of the ELF's own `_start` symbol (the stripped copies have the same `.text` bytes, so the same end). Within those bounds `allpaths.py` (Capstone 6, no CellScope code) gives CellScope's number on every path to each site, with `sc` taken as keeping `r11` and as changing it. `_start` holds exactly 198 `sc` words in the 4 files, so none was missed. With the 784 sites inside functions (A26), all 982 corpus sites are now checked.
+
+### README.md against v0.6.1
+
+Every removed line was traced to its commit (`7d43faa`, and `acc32cd` for the NID sources) and to the row that gives the reason. Two pieces went without one:
+
+* **"inspired by" in the credit to Ps3GhidraScripts.** Claims row 7 finds only "and replaces" wrong, but the rewording took the credit out too ("started after working with"). Unintended. Suggested: put it back.
+* **"They also inherit Ghidra's PPC64 weaknesses."** It sat between two statements that were checked and removed, and no row gives a verdict on it. Suggested: leave it out, since it is a claim about another tool with no evidence, and give it a row.
+
+The rest was meant: the replacement and "every API change" wording (rows 1 and 3), the stack trace (row 4), the lost TOC references and the strings that depend on them (row 5), `MakePpcSig.py` (row 6), the syscall shape and "cannot go stale" (row A), and the import pairs as ground truth (review A23). No section, command or install step was lost. README.md is not changed here, its wording is Sean's.
