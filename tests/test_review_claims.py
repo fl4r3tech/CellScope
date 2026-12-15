@@ -86,3 +86,15 @@ def test_a17_the_tracker_row_says_there_were_toc_reports():
     assert "Nothing that changes it" not in row
     assert "/issues/5)" in row and "/issues/41)" in row
     assert "reviewer" in row          # whose reading of the text it rests on
+
+
+# Finding A18: the script never went on without nids.txt, it asked for the file.
+
+def test_a18_no_speculation_about_a_version_without_names():
+    for number in (12, 14):
+        row = _row(number, "tracker")
+        assert "went on without names" not in row
+        assert "point the script at" not in row
+    row = _row(14, "tracker")
+    assert "`askFile`" in row and "`0eb1987`" in row
+    assert "0eb1987" in {c[0] for c in _history("commit")}
