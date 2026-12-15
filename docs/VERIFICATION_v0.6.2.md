@@ -22,7 +22,8 @@ Ps3GhidraScripts was run the way its README's "Headless mode" section says
 (`tools/verification/run_ps3ghidrascripts.sh`), then
 `tools/verification/DumpPs3State.java` wrote out what each program held, read
 only. `tools/verification/compare.py` and `compare_imports.py` line the two up.
-`allpaths.py` is the independent check used where the two disagree on a syscall.
+`allpaths.py` is a second check of the syscall numbers that runs without CellScope.
+Section 3 says what it can and cannot show.
 
 **Test binaries.** The same file went to both tools each time.
 
@@ -96,6 +97,15 @@ game sites after it was rewritten on Capstone 6. It finds one `r11` value on eve
 path for 451 of them, the same number CellScope gives each time, whether or not
 `sc` is assumed to keep `r11`. It settles none of the other 2, which CellScope
 leaves unnumbered.
+
+What that shows is limited. The script decodes with Capstone and reads the ELF
+itself, so a wrong decode in CellScope would show up as a difference. But both
+tools find the ways into an instruction by the same method: the instruction before
+it, and the direct branches to it from inside the function. A path that method
+misses is missed by both. The case to fear is a computed jump (`bctr`) inside the
+function. None of the 453 retail sites, the 7 in the SDK-built PRX or the 982 in
+the 22 corpus programs sits in a function that has one. A jump in from another
+function is not looked for.
 
 **Functions named after their syscall: 5 on the retail game.** The first v0.6.2
 draft named 24 and the first review fix 8. Each of the 24 was decoded with

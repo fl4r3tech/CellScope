@@ -64,8 +64,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **`tools/verification/`**: the scripts used for the comparison, so anyone can
   repeat it.
 - **The tests need Capstone 6** (`pip install capstone==6.0.0a11`). It drives the
-  check of syscall numbers that shares no code with CellScope. Without it those
-  tests fail, so a run cannot pass with the check left out. CellScope itself still
+  second check of syscall numbers, `allpaths.py`, which runs without CellScope.
+  Without Capstone those tests fail, so a run cannot pass with the check left out. CellScope itself still
   needs nothing but Python. `.github/workflows/tests.yml` runs both test runners
   with it.
 
@@ -88,8 +88,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   the 5 below always sends a size of 4. An earlier draft of this release
   named any small function with one syscall in it, 24 on the retail game, and most
   of those names were wrong for the whole function: a wait loop was called
-  `sys_timer_usleep`. Each of the 24 was decoded with Capstone, which shares no
-  code with CellScope. 16 went when the rule was tightened, and 3 of the 8 left
+  `sys_timer_usleep`. Each of the 24 was decoded with Capstone, not with
+  CellScope's own decoder. 16 went when the rule was tightened, and 3 of the 8 left
   went after: two take milliseconds, one returns the seconds and not the error
   code. 5 are named now. No site lost its number or its
   comment.

@@ -13,10 +13,13 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   ones both agree on included. It exits with 1 when a name does not hash. The
   entry list is read from the ELF, so entries CellScope leaves out are counted.
 * `python3 allpaths.py BINARY STATE ADDRESS...` checks, for each `sc`, whether
-  every path into it loads the same `r11`. It shares no code with CellScope:
-  Capstone 6 decodes the instructions (`pip install "capstone>=6"`) and the
-  script reads the ELF itself, so a mistake in CellScope's decoder or walk
-  cannot hide in both.
+  every path into it loads the same `r11`. It runs without CellScope: Capstone 6
+  decodes the instructions (`pip install "capstone>=6"`) and the script reads the
+  ELF itself, so a wrong decode in CellScope shows up as a difference. It finds
+  the ways into an instruction by the same method CellScope uses, so agreement
+  does not show that no path was missed. A way in it cannot read fails the path, a
+  computed jump in the function is named in the verdict, and an address that holds
+  no `sc` gets no verdict and exit code 1.
 * `python3 history_audit.py CLONE OUT.tsv` lists every commit and pull request of
   Ps3GhidraScripts with what happened to it. The result is in
   `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file

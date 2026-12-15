@@ -298,7 +298,8 @@ Ps3GhidraScripts was run the way its README's "Headless mode" section says
 (`tools/verification/run_ps3ghidrascripts.sh`), then
 `tools/verification/DumpPs3State.java` wrote out what each program held, read
 only. `tools/verification/compare.py` and `compare_imports.py` line the two up.
-`allpaths.py` is the independent check used where the two disagree on a syscall.
+`allpaths.py` is a second check of the syscall numbers that runs without CellScope.
+Section 3 says what it can and cannot show.
 
 **Test binaries.** The same file went to both tools each time.
 
@@ -372,6 +373,15 @@ game sites after it was rewritten on Capstone 6. It finds one `r11` value on eve
 path for 451 of them, the same number CellScope gives each time, whether or not
 `sc` is assumed to keep `r11`. It settles none of the other 2, which CellScope
 leaves unnumbered.
+
+What that shows is limited. The script decodes with Capstone and reads the ELF
+itself, so a wrong decode in CellScope would show up as a difference. But both
+tools find the ways into an instruction by the same method: the instruction before
+it, and the direct branches to it from inside the function. A path that method
+misses is missed by both. The case to fear is a computed jump (`bctr`) inside the
+function. None of the 453 retail sites, the 7 in the SDK-built PRX or the 982 in
+the 22 corpus programs sits in a function that has one. A jump in from another
+function is not looked for.
 
 **Functions named after their syscall: 5 on the retail game.** The first v0.6.2
 draft named 24 and the first review fix 8. Each of the 24 was decoded with
@@ -585,8 +595,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **`tools/verification/`**: the scripts used for the comparison, so anyone can
   repeat it.
 - **The tests need Capstone 6** (`pip install capstone==6.0.0a11`). It drives the
-  check of syscall numbers that shares no code with CellScope. Without it those
-  tests fail, so a run cannot pass with the check left out. CellScope itself still
+  second check of syscall numbers, `allpaths.py`, which runs without CellScope.
+  Without Capstone those tests fail, so a run cannot pass with the check left out. CellScope itself still
   needs nothing but Python. `.github/workflows/tests.yml` runs both test runners
   with it.
 
@@ -609,8 +619,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   the 5 below always sends a size of 4. An earlier draft of this release
   named any small function with one syscall in it, 24 on the retail game, and most
   of those names were wrong for the whole function: a wait loop was called
-  `sys_timer_usleep`. Each of the 24 was decoded with Capstone, which shares no
-  code with CellScope. 16 went when the rule was tightened, and 3 of the 8 left
+  `sys_timer_usleep`. Each of the 24 was decoded with Capstone, not with
+  CellScope's own decoder. 16 went when the rule was tightened, and 3 of the 8 left
   went after: two take milliseconds, one returns the seconds and not the error
   code. 5 are named now. No site lost its number or its
   comment.
@@ -662,7 +672,7 @@ Thanks for taking the time to go through the code and write this up. You were ri
 
 **1. Syscall numbers.** Fixed in v0.6.1, which I released the same day as your issue. Every entry is now checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and anything they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries under the same rule, and a test holds all 112 to RPCS3's table. 13 of them are spelled a little differently there (a leading underscore or a version number), but they are the same calls.
 
-**2. Syscall discovery.** Fixed. You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in every real binary I tested. In v0.6.2 every `sc` that a path through the analyzed code reaches is a site, numbered from what r11 holds there, with a check over every path where paths merge. On a retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11). A separate check built on Capstone, which shares no code with CellScope, agrees on all 451.
+**2. Syscall discovery.** Fixed. You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in every real binary I tested. In v0.6.2 every `sc` that a path through the analyzed code reaches is a site, numbered from what r11 holds there, with a check over every path where paths merge. On a retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11). A second check built on Capstone, which runs without CellScope, gets the same number for all 451. It follows the same kinds of paths CellScope does, so that backs up the decoding and not the claim that no path was missed.
 
 I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so now it names 5. No site lost its number because of that: 451 are still numbered, the other 2 are still listed as unknown, and all 453 get a comment.
 
