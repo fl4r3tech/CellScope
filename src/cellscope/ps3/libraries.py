@@ -271,6 +271,14 @@ def _table_problem(space: AddressSpace, what: str, nid_table: int, addr_table: i
         return f"{what} nid table runs off the end of memory"
     if not space.is_mapped(addr_table + count * 4 - 1):
         return f"{what} addr table runs off the end of memory"
+    # Both ends mapped is not enough: a table can cross an unmapped gap or run
+    # into memory with no file bytes behind it (past p_filesz), and reading it
+    # would then stop early and return part of the table. Every word must read.
+    for kind, table in (("nid", nid_table), ("addr", addr_table)):
+        for i in range(count):
+            if space.try_u32(table + i * 4) is None:
+                return (f"{what} {kind} table word {i} of {count} at "
+                        f"0x{table + i * 4:X} is unreadable (unmapped or past the file bytes)")
     return None
 
 

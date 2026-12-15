@@ -22,7 +22,10 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   right.** In real programs it read none, so that said nothing.
 - **Exports with only variables are kept.** An export entry with no functions
   was dropped with all its variables. The checks also looked only at the
-  function tables. They now check every table an entry uses.
+  function tables. They now check every table an entry uses, and every word of
+  each table, not only its first and last: a table that crosses a gap in memory
+  or runs past the file's bytes was read in part with no warning, and is now
+  rejected with one.
 - **Only documented library entry sizes are read.** Exports are 0x1C (and 0x28,
   which psdevwiki gives for 64 bit), imports 0x2C, with the sources in
   `libraries.py`. The 0x20, 0x1C and 0x30 sizes CellScope also accepted have no

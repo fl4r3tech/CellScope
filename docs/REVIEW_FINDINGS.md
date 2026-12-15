@@ -30,11 +30,16 @@ The work is split into chunks so a stop loses nothing:
 | C7 | Syscall tests | Unit tests pin a subset and use a stand-in `lv2.cpp`, so a drift of an unpinned entry is not caught | should fix | **confirmed** | Same gap as A2: the pinned subset and the stand-in `lv2.cpp` did not catch a drift of an unpinned entry (805 rename passed). Fixed by A2's snapshot, which every entry is now tested against. The live check against a fresh `lv2.cpp` stays a release step (`check_syscalls.py`, run this session at `33afa21`: 112 of 112). Not fixed: re-running the real retail and PSL1GHT binaries inside pytest, the binaries are not shipped with v0.6.x (the v1.1 line has the PSL1GHT corpus). |
 | C8 | Syscall table | 341 is seeded while RPCS3 binds the same name at 324 and 341, and 324 is not in the table | minor | rejected | Not a defect. 324 and 341 are two syscalls: psdevwiki names 324 `sys_memory_container_create` and 341 `_sys_memory_container_create`, and RPCS3 binds its `sys_memory_container_create` at both, with 324 marked `DBG`. The table names 341 by psdevwiki and lists RPCS3's spelling as an alias (one of A1's 13). 324 is out because the table holds the numbers the test programs use and none uses 324 (0 sites in the 22 corpus ELFs of `v1.1`. The retail game was not re-run this session: its saved results list only where the two tools differ). Leaving a number out breaks no rule: unlisted numbers show as `syscall_324`. |
 
+## Chunk 2: library tables
+
+| ID | Area | Finding | Severity given | Status | Evidence and fix |
+|---|---|---|---|---|---|
+| A9 | Library tables | Validation checks only the first and last address, so a table over a gap or zeros passes | blocking | **confirmed** | Reproduced: an export table declaring 7 NIDs over an unmapped 0x10-byte gap, and one declaring 4 addresses running past `p_filesz`, each returned 2 symbols and no warning (both ends were mapped). Fix: `_table_problem` reads every word of both tables and rejects the entry with a warning naming the first unreadable word. Tests: `test_review_library_tables.py`, gap and past-file-bytes cases rejected, a whole table still read. |
+
 ## Later chunks
 
 | ID | Area | Finding | Severity given | Chunk | Status |
 |---|---|---|---|---|---|
-| A9 | Library tables | Validation checks only the first and last address, so a table over a gap or zeros passes | blocking | 2 | pending |
 | A10 | Library tables | The harvest filter drops every non-function symbol, losing variable names | blocking | 2 | pending |
 | A11 | Library tables | Both malformed table tests break the NID and address tables together, and TLS validation is untested | should fix | 2 | pending |
 | A12 | Entry sizes | The 0x28 export layout is unverified and the test only pads a 0x1C entry | blocking | 2 | pending |
