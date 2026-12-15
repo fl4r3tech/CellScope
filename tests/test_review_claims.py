@@ -134,3 +134,11 @@ def test_a20_the_searches_behind_the_absences_are_in_the_inventory():
     assert found["MakePpcSig"] == "none"
     for term in ("EBOOT", "relocation", "checkCanceled"):
         assert found[term] == "221f86d", term      # the first commit, no later one
+
+
+# Finding A21: the README says plainly which tool does not replace which.
+
+def test_a21_the_readme_says_cellscope_does_not_replace_ps3ghidrascripts():
+    readme = _flat("README.md")
+    assert "which does not replace it" not in readme
+    assert "CellScope does not replace `Ps3GhidraScripts`" in readme
