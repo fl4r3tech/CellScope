@@ -828,7 +828,10 @@ class CodeAnalyzer:
                     if start <= ins.target < limit:
                         branch_targets.add(ins.target)
                         max_internal = max(max_internal, ins.target)
-                elif ins.category == ppc.CAT_SYSCALL:
+                elif ins.category == ppc.CAT_SYSCALL and ins.raw == ppc.SC:
+                    # Only 0x44000002 is the LV2 system call. Another primary
+                    # opcode 17 word (sc 1 for the hypervisor, a reserved bit
+                    # set) is not one, the same rule as outside functions.
                     # The number is whatever r11 holds here, however it got
                     # there: real code sets it several instructions earlier,
                     # with argument setup and branches in between.

@@ -117,3 +117,13 @@ def test_a_conditional_call_between_li_and_sc_leaves_the_site_unknown():
     words += [S.SC, S.BLR]
     an, sites = _sites({f: words, callee: [S.li(11, 5), S.BLR]}, [f])
     assert [s.number for s in sites] == [None]
+
+
+# Finding A6: only 0x44000002 is the LV2 sc.
+def test_only_the_exact_sc_word_is_a_syscall_site():
+    f = BASE + 0x400
+    for word in (0x44000000, 0x44000022, 0x44000003, 0x44000012):
+        an, sites = _sites({f: [S.li(11, 801), word, S.BLR]}, [f])
+        assert sites == [], hex(word)
+    an, sites = _sites({f: [S.li(11, 801), S.SC, S.BLR]}, [f])
+    assert [s.number for s in sites] == [801]
