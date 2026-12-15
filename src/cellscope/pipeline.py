@@ -432,10 +432,14 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
                 seeds.append((addr, sym.label, "library table"))
         if symbol_table is not None:
             for sym in symbol_table.functions:
-                seeds.append((sym.value, sym.name, "symtab"))
+                # On ELFv1 a FUNC symbol usually names the descriptor, not the
+                # code. Walking the descriptor as code made a bogus function
+                # for every symbol in a PSL1GHT program (425 in one sample).
                 code = opd.code_for(sym.value)
                 if code:
                     seeds.append((code, sym.name, "symtab/opd"))
+                elif space.is_executable(sym.value) and not opd.lookup(sym.value):
+                    seeds.append((sym.value, sym.name, "symtab"))
         analyzer.analyze_from_seeds(seeds, max_functions=opt.max_functions)
         detail = f"{len(analyzer.functions)} from seeds"
         if opt.linear_sweep:
