@@ -115,7 +115,12 @@ numbers both name, the names are equal except 146 above.
 "Wrong" means the name does not hash to the NID, or for the module's own fixed
 NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
 
-* **Every name Ps3GhidraScripts gives that CellScope does not hashes to the NID.**
+* **Every name either tool gives hashes to its NID**, on the retail game (57 and
+  203 names) and the PSL1GHT sample (66 and 166), the ones both agree on included.
+  `compare_imports.py` first hashed only the names CellScope did not have. It now
+  hashes all of them with its own copy of the hash, and these two programs were run
+  through it again on Dec 14, 2026. The SDK-built PRX was not.
+* **Ps3GhidraScripts names every import here.**
   Its 9,100 entry database names every import here, and CellScope's seed table
   (about 155 entries) names 57 of the retail game's 203. Ps3GhidraScripts is
   better at this, by a wide margin. The README now says so. CellScope cannot copy

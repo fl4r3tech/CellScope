@@ -9,7 +9,8 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
 * `python3 compare.py SRC BINARY STATE OUT.json` compares syscall sites and
   names, with `SRC` the CellScope `src` folder.
 * `python3 compare_imports.py SRC BINARY STATE OUT.json` compares import and
-  export names, and checks each name against its NID.
+  export names, and hashes every name either tool gives against its NID, the
+  ones both agree on included. It exits with 1 when a name does not hash.
 * `python3 allpaths.py BINARY STATE ADDRESS...` checks, for each `sc`, whether
   every path into it loads the same `r11`. It shares no code with CellScope:
   Capstone 6 decodes the instructions (`pip install "capstone>=6"`) and the
