@@ -511,3 +511,19 @@ The fix for cause 2 is other v1.1 code, so it was not brought over. It is one of
 | A stricter start for functions found by the sweep | no |
 
 Tried in a throwaway copy on top of `612d93e`'s change, about 55 lines, nothing committed. All 4 programs import into Ghidra with 0 errors and exit code 0. CellScope's functions stay 44, 1,722, 66 and 1,753, with 11, 177, 11 and 180 of them no longer running into the next. References that were counted in two functions are counted once: 987 to 749, 17,826 to 15,043, 1,495 to 1,073 and 18,558 to 15,730. The retail game and the SDK-built PRX are the same in every field. All 386 earlier tests pass.
+
+## Chunk 7c3: the 4 Rust programs with symbols
+
+The maintainer's decision: bring over `split_overruns`, the one part of `479bb48` that chunk 7c2 found to be needed.
+
+Start: `1fe1772`, restored from its bundle, 387 tests with both runners, 0 skipped.
+
+### The test
+
+`tests/test_calls_that_never_return.py`, one plain test on `rust-hello-world-release.elf`, the Rust program in `tests/corpus`. The program's own symbols give the end of each of its 44 functions. 14 of them end in a call, with only `nop` and zero words after it. The test wants three things:
+
+* each of the 14 ends after that call and no later than its symbol does,
+* no function holds another one's start,
+* the import ends with exit code 0, with the stand-in for Ghidra from chunk 7c2.
+
+At `1fe1772` it fails on all three: 11 of the 14 run on into the next function, and the exit code is 1. The other 3 stop already, because a descriptor marks the function after them.
