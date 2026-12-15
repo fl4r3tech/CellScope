@@ -355,6 +355,21 @@ def _number_on_every_path(space, lo: int, hi: int, sc_addr: int) -> Optional[int
     return num if num <= MAX_SYSCALL else None
 
 
+def _reached_from_later(space, lo: int, hi: int, sc_addr: int) -> bool:
+    """Whether a branch after *sc_addr* in ``[lo, hi)`` goes back to it or before it."""
+    from ..analysis import ppc
+
+    for x in range(sc_addr, hi, 4):
+        word = space.try_u32(x)
+        if word is None:
+            return True
+        ins = ppc.decode(word, x)
+        if (ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and not ins.link
+                and ins.target is not None and lo <= ins.target <= sc_addr):
+            return True
+    return False
+
+
 def _is_trampoline(space, sc_addr: int) -> bool:
     """A shared syscall entry whose callers load ``r11``: right after a return,
     ``sc``, a sign extend of the result (``extsw``), then a return or a branch
@@ -389,7 +404,15 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
             seen.add(addr)
             if number is not None and not 0 <= number <= MAX_SYSCALL:
                 number = None
-            if number is None and fn.end > fn.start:
+            if (number is not None and fn.end > fn.start
+                    and _reached_from_later(analyzer.space, fn.start, fn.end, addr)):
+                # The walk recorded r11 the first time it reached the sc. A
+                # branch from later code back to it (or to a point before it)
+                # is a way in that walk never saw, so the number has to hold
+                # on every path or the site stays unknown.
+                if _number_on_every_path(analyzer.space, fn.start, fn.end, addr) != number:
+                    number = None
+            elif number is None and fn.end > fn.start:
                 number = _number_on_every_path(analyzer.space, fn.start, fn.end, addr)
             name = table.name_for(number) if number is not None else ""
             out.append(SyscallStub(addr, number, name, start))

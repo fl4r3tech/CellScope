@@ -17,7 +17,7 @@ The work is split into chunks so a stop loses nothing:
 |---|---|---|---|---|---|
 | A1 | Syscall table | All 55 additions match, but 13 entries need a spelling alias, so "every name agreed" overstates it | minor | pending | |
 | A2 | Syscall tests | The table test pins 8 of 55 additions, and the checker swaps in the RPCS3 alias without checking the canonical name | should fix | pending | |
-| A3 | Numbering | A backward branch to an `sc` after `r11` changed keeps the first number | blocking | pending | |
+| A3 | Numbering | A backward branch to an `sc` after `r11` changed keeps the first number | blocking | **confirmed** | Reproduced: `li r11,801; sc; li r11,802; bne` back to the `sc` gave 801. Fix: when a branch after the `sc` goes back to it or before it, the walk's number is kept only if the all paths check gives the same number, otherwise the site is unknown. Tests: `test_review_syscalls.py`, backward branch with another number (unknown) and with the same number (kept). |
 | A4 | Numbering | Logical ops that write `r11` through the RA field (`xor r11,r3,r4`) are missed | blocking | pending | |
 | A5 | Numbering | The all paths check does not treat a conditional call (`bnel`) as a call | blocking | pending | |
 | A6 | Sites | Every primary opcode 17 word is taken as `sc` inside functions | should fix | pending | |
