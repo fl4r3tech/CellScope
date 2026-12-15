@@ -233,6 +233,21 @@ longer in the file named.
 | N14 | reply | "Your CI builds the extension without compiling the scripts" | confirmed | `.github/workflows/main.yml` line 38 runs `./gradlew`, which packs `ghidra_scripts` (row 3). |
 | N15 | reply | "neither can number the other 2" | confirmed | Its run printed and bookmarked both (row 14), and CellScope lists both as unknown. |
 | N16 | reply | "Your scripts end up with the same value on the sample I tested (0x103F4)" | confirmed | See N5. |
+| N17 | CHANGELOG.md | "Ps3GhidraScripts' database names all 203 imports and CellScope's names 57" | confirmed | See N3. |
+| N18 | docs/VERIFICATION_v0.6.2.md | "11.4.2 is in its CI matrix" | confirmed | `.github/workflows/main.yml` line 10. |
+| N19 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts prints and bookmarks them" | confirmed | `DefinePS3Syscalls.java` lines 291 to 293, and the log of the run on the retail game (row 14). |
+| N20 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts was right." | confirmed | About the 10 sites CellScope first left unnumbered: its numbers are the ones `allpaths.py` finds on every path, VERIFICATION section 3. |
+| N21 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts does not apply the PRX's relocations (its README says so)" | confirmed | See N6. |
+| N22 | docs/VERIFICATION_v0.6.2.md | "section that holds the entry pointer as `.opd`, by address and not by name" | confirmed | `AnalyzePs3Binary.java` lines 51 to 62 (row 16). |
+| N23 | reply | "both tools number the same 451 with the same numbers" | confirmed | See N4. |
+| N24 | reply | "your database names all 203 imports" | confirmed | See N3. |
+| N25 | reply | "the repo has no license file" | confirmed | See N8. |
+| N26 | reply | "line 250 calls `TaskMonitor.checkCanceled()`, which 12.2 no longer has" | confirmed | See N2. |
+| N27 | reply | "data/syscall.txt names 146 `sys_time_get_system_time`" | confirmed | See N9. |
+
+The text written for pull request #4 says three things about Ps3GhidraScripts, and all
+three are in rows above: the same 451 numbers (N4), all 203 imports named (N3), and no
+license file (N8).
 
 #### Statements about CellScope's own results that were wrong
 
@@ -242,7 +257,7 @@ against real data. These were.
 | # | Where (v0.6.1) | Statement | Verdict | Evidence | Done |
 |---|---|---|---|---|---|
 | A | README.md:79 to 80, syscalls.py docstring | "Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result cannot go stale" | wrong | That shape matched 0 `sc` sites in every real test binary (0 of 453 in the retail game, 0 of 53 in the PSL1GHT sample, 0 of 7 in the PRX). | Fixed in v0.6.2. The README now says how syscalls are found. |
-| B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after unrelated local symbols at the same address. | Fixed in v0.6.2. |
+| B | README.md:87 to 89, nidharvest.py docstring | The symbol-table join "gives you ground truth" | wrong for imports | In PSL1GHT builds an import's stub symbol is PSL1GHT's name (`ioPadGetData_stub` for `cellPadGetData`), and v0.6.1 used 100 such names as NID names in one sample. In an SDK-built PRX, v0.6.1 named the two module entry points after data symbols that are somewhere else. | Fixed in v0.6.2. |
 | C | syscalls.py comment | The table "is deliberately small rather than pretending to be authoritative" | confirmed for v0.6.1 (57 entries), still small | v0.6.2 has 112 entries, every one the same call in psdevwiki and RPCS3 (99 spelled the same, 13 that differ by one leading underscore or a version number). | Kept, reworded. |
 
 #### The tracker, row by row
@@ -286,8 +301,8 @@ The statements about Ps3GhidraScripts themselves are checked in
 [PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
 
 The first runs were on Dec 14, 2026, on Linux, by the maintainer's setup, and they
-were repeated the same way on Dec 15 after the review fixes. Only the tests have also
-run on Windows, in CI. Nobody else has repeated the runs on real programs.
+were repeated the same way on Dec 15 after the review fixes and the fixes that came
+after them. Only the tests have also run on Windows, in CI. Nobody else has repeated the runs on real programs.
 
 #### 1. What was run
 
@@ -325,9 +340,9 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 229 passed, 0 failed, 0 skipped
 ```
 
-These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The review
-fixes after that added more tests, 293 in all
-([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
+These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
+after that added more tests. There are 388 now, and both runners pass all of them with
+0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
 the syscall table, 9 for the library tables and 1 for the harvest. They were also
@@ -355,9 +370,10 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`. The Ghidra runs here and in
-section 6 were first made at `fe6f829` and repeated on Dec 15, 2026 at `a6d98e2`
-and at `950724c`, after the fixes for each round of review, with the same results.
+`59/59 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 6
+for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
+6 were first made at `fe6f829` and repeated on Dec 15, 2026 after each round of fixes,
+with the same results for the retail game.
 
 #### 3. Syscalls
 
@@ -520,11 +536,18 @@ cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --ove
   auto-analysis done in 139s, saved, exit code 0, 319 s in all
 ```
 
-The run at `a6d98e2` gave every count above again (auto-analysis took 108 s).
+The later runs gave every count above again. Only the times differ.
 
 Read back from the saved project: language `PowerPC:BE:64:64-32addr`, 18,350
 functions, all 451 numbered `sc` sites disassembled (the 2 shared entries above
 are outside every function, so Ghidra leaves them as bytes, with the comment).
+
+**The other programs.** `ghidra-import` now ends with exit code 0 and no errors on the
+retail game, the SDK-built PRX and all 22 corpus programs. Before the last fixes it
+printed 29 errors on the PRX and applied 1 of its 4 switch tables, and it printed 12 to
+935 errors on each of the 11 corpus programs that still have their symbols. It ended
+with code 0 all the same. The causes and the runs before and after are in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), chunks 7c to 7c3.
 
 #### 7. What this does not settle
 
@@ -536,180 +559,195 @@ are outside every function, so Ghidra leaves them as bytes, with the comment).
   row").
 * **Ps3GhidraScripts was run on Ghidra 11.4.2 and CellScope on 12.2.** Both READMEs
   ask for the same language family (32 bit addresses) and the same cspec change.
-* **Nothing here was run on Windows or macOS.**
+* **The runs in Ghidra and on real programs were made on Linux only.** The tests also run
+  on Windows, in CI. Nothing here was run on macOS.
 
 ## 5. The v0.6.2 changelog section
 
-#### v0.6.2 (unreleased, in review): issue #3
+#### v0.6.2 (2026-12-15): issue #3
 
 Issue #3 (clienthax, the author of Ps3GhidraScripts) showed that CellScope missed
 most syscalls, dropped exports that hold only variables, and said things about
-Ps3GhidraScripts that were not true. Everything below was checked on a retail
-game, a PSL1GHT program and a PRX built with Sony's SDK, beside Ps3GhidraScripts
-on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
+Ps3GhidraScripts that were not true. This release fixes that, and the bugs that
+turned up while checking the fixes. The result was run on a retail game, 22 PSL1GHT
+and Rust programs, and a PRX built with Sony's SDK. Three of them were also run
+through Ps3GhidraScripts, side by side:
+[docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 
 ##### Fixed
 
-- **Syscalls are found in real code.** Until now CellScope only recognized
-  `li r11,N` / `sc` / `blr` written back to back, and no syscall in any of the
-  real programs tested has that shape, so it found none. Every `sc` in the
-  analyzed code is now a syscall site, numbered from the value `r11` holds there.
-  An `sc` word in data that a branch jumps over is not one.
-  Where two paths meet before the `sc`, the number is kept only when every path
-  loads the same one. A site whose number cannot be worked out is listed as
-  `syscall_unknown`, not dropped. On the retail game: 453 sites, 451 numbered,
-  every number the same as Ps3GhidraScripts gives.
-- **The v0.6.1 changelog said the syscall numbers CellScope read were always
-  right.** In real programs it read none, so that said nothing.
-- **Exports with only variables are kept.** An export entry with no functions
-  was dropped with all its variables. The checks also looked only at the
-  function tables. They now check every table an entry uses, and every word of
-  each table, not only its first and last: a table that crosses a gap in memory
-  or runs past the file's bytes was read in part with no warning, and is now
-  rejected with one.
-- **Only documented library entry sizes are read.** Exports are 0x1C and
-  imports 0x2C, the two layouts psdevwiki gives, with the sources in
-  `libraries.py`. psdevwiki only mentions a 0x28 export for 64 bit, with a
-  question mark and no layout, so a 0x28 export, which v0.6.1 read, is now
-  reported in the warnings instead. The other sizes CellScope accepted have no
-  source and appear in no program tested. An entry of any other size is now
-  listed in the warnings instead of skipped silently, and so is each one after
-  it: the walk steps over a bad entry by its own size, reports an entry that
-  runs past the end of the table, and reports any bytes it passes over while
-  looking for the next entry, zero padding aside. It stops after 8,192 steps,
-  and then reports the part of the table it did not read.
-- **Import names no longer help decide which NID hash is in use.** An import name
-  must pass the PS3's hash. Another hash is used only when the module's exports
-  show it. The names found in the programs tested are the same as before.
-- **Import names are only taken from a symbol when the name hashes to the NID.**
-  A stub's symbol is the stub's name, which PSL1GHT makes up
-  (`ioPadGetData_stub` for `cellPadGetData`). v0.6.1 used 100 such names as NID
-  names in one PSL1GHT program. In a PRX, the two module entry points were named
-  after data symbols that are somewhere else (see the PRX entry below). Every
-  import and export name CellScope now gives on the test programs is checked
-  against its NID. Exported variables
-  are still named from their own data symbols, which this fix first dropped
-  along with the labels. Thread-local (TLS) entries are named from thread-local
-  symbols, when the name hashes to the NID. No program tested has a TLS entry, so
-  that is tested on hand-built tables only.
-- **A module's own exports are named** (`module_start`, `module_stop`,
-  `module_info` and three more): their NIDs are fixed values, not hashes. The
-  names are RPCS3's.
+The six points of issue #3:
+
+- **1. Syscall names.** The wrong names were fixed in v0.6.1. The table now has 112
+  numbers, 55 more than before, and psdevwiki and RPCS3 both name each one as the
+  same call. 99 are spelled the same in both. The other 13 differ by one leading
+  underscore or a version number.
+- **2. Syscalls are found in real code.** CellScope only recognized `li r11,N` / `sc` /
+  `blr` written back to back, and no real program tested has that shape, so it found
+  none. Every `sc` that the analyzed code can reach is now a syscall site, numbered
+  from the value `r11` holds there. Where paths meet before the `sc`, the number is
+  kept only when every path loads the same one. A site whose number can't be worked
+  out is listed as `syscall_unknown`, not dropped. On the retail game that is 453
+  sites, 451 numbered, every number the same as Ps3GhidraScripts gives. The v0.6.1
+  changelog said the numbers CellScope read were always right. In real programs it
+  read none, so that said nothing.
+- **3. Exports with only variables are kept.** An export entry with no functions was
+  dropped with all its variables. Every table an entry uses is now checked, and every
+  word of each table. A table that crosses a gap in memory or runs past the file's
+  bytes is rejected with a warning. Before, part of it was read and nothing was said.
+- **4. Only documented library entry sizes are read:** 0x1C for exports and 0x2C for
+  imports, the two layouts psdevwiki gives. Any other size is listed in the warnings
+  and not skipped silently, and so are entries that run past the end of the table and
+  bytes passed over between entries, zero padding aside. The search stops after 8,192
+  steps and then reports the part it did not read.
+- **5. Wrong statements about Ps3GhidraScripts are gone.** The README and this changelog
+  no longer say CellScope replaces it. Every statement about it was checked against its
+  source, a run of its scripts, and its history. The wrong and unproven ones are
+  removed. Each one has a row in
+  [docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
+- **6. The README states the NID coverage.** On the retail game, Ps3GhidraScripts'
+  database names all 203 imports and CellScope's names 57. The gap itself is still
+  open.
+
+Names:
+
+- **An import only takes its name from a symbol when the name hashes to the NID.** A
+  stub's symbol is the stub's own name, which PSL1GHT makes up (`ioPadGetData_stub`
+  for `cellPadGetData`). v0.6.1 gave 100 wrong names that way in one PSL1GHT program.
+- **Import names no longer help decide which NID hash is in use.** An import name must
+  pass the PS3's hash. Another hash is used only when the module's exports show it.
+- **A module's own exports are named** (`module_start`, `module_stop`, `module_info`
+  and three more). Their NIDs are fixed values and not hashes. The names are RPCS3's.
+- **Thread-local (TLS) entries are named from thread-local symbols**, when the name
+  hashes to the NID.
 - **A NID corpus gives the same result in any order.** An export is better evidence
   than an import with the same name, and is now kept when the import is read first.
   Folders are read in name order on every system.
-- **`_start` is found in Rust programs built with rust-ps3.** Their linker step
-  writes the entry point's descriptor in the 32 bit form and the others in the
-  64 bit form. CellScope rejected that one descriptor, so `_start` was not a
-  function. It is now read when its code address is in code and its `r2` is one
-  that the other descriptors use. Any other bad descriptor is still rejected and
-  reported. In the Rust release programs tested, the 198 syscall sites in
-  `_start` now belong to it, with the same numbers as before.
-- **PSL1GHT programs get the right `r2`.** `r2` points 0x8000 past the start of
-  the TOC, and in a small program that is past the end of everything mapped.
-  CellScope rejected every function descriptor for that and took a code address
-  for `r2`, 0x103F4 on the PSL1GHT test program. Ps3GhidraScripts sets the same value.
-  The right one is 0x4AA00. CellScope now accepts such an `r2` and never takes a
-  code address for one, with or without a section table. On the 7 PSL1GHT programs
-  tested, every function that has a descriptor is now found, and the references
-  through the TOC, their strings and the switch tables come with it. Rust debug
-  builds had an `r2` that was 8 too high from the same fault. The `r2` of the retail
-  game and of the PRX did not change.
-- **`ghidra-import` of a PRX built with Sony's SDK works without errors.** Such a
-  PRX that kept its symbols stores their values as offsets into their sections, and
-  CellScope and Ghidra's ELF loader both took them for addresses. CellScope made
-  functions where there are none and gave import stubs' names to other functions.
-  Ghidra laid variables over the code. CellScope now reads the offsets, and the
-  relocated copy it loads into Ghidra has addresses in their place. So has the
-  copy that `analyze --write-relocated` and `relocs --out` write. On the one such
-  PRX tested, 29 errors are now 0, all 4 switch tables are applied (1 before), and
-  Ghidra disassembles 65,260 instructions, not 27,008.
 
-- **`ghidra-import` of a PSL1GHT program that still has its symbols works
-  without errors.** In these programs a function's symbol points at its
-  descriptor, a small record that says where the code is. CellScope read the
-  descriptor as code too and made a second function there, under the same name.
-  Ghidra refused nearly all of them: 424 errors in PSL1GHT's `threadtest`
-  sample. Now only the real function is made, and the 7 PSL1GHT programs with
-  symbols that were tested import with exit code 0.
-- **A function ends at a call that never returns, also in Rust programs.** When
-  the last thing a function did was call a panic, CellScope read on into the next
-  function. It stopped only when the next one had a descriptor, and Rust programs
-  have one for few of their functions. It now stops at the start of any function
-  it knows from a call, a descriptor or a symbol. In the 4 Rust programs with
-  symbols that were tested, 11 to 180 functions had run into the next one, and now
-  none do. `ghidra-import` gave 12 to 181 errors on them and now exits with code
-  0. References that were counted for both functions are counted once, so there
+Programs that were analyzed or imported wrong:
+
+- **`_start` is found in Rust programs built with rust-ps3.** Their linker step writes
+  the entry point's descriptor in the 32 bit form and the others in the 64 bit form, and
+  CellScope rejected that one. In the Rust release programs tested, the 198 syscall
+  sites in `_start` now belong to it, with the same numbers as before.
+- **PSL1GHT programs get the right `r2`.** `r2` points 0x8000 past the start of the TOC,
+  and in a small program that is past the end of everything mapped. CellScope rejected
+  every function descriptor for that and took a code address for `r2`: 0x103F4 on the
+  PSL1GHT test program, where 0x4AA00 is right. Ps3GhidraScripts sets the same value.
+  The right `r2` is now found with or without a section table. In the 7 PSL1GHT
+  programs tested, every function that has a descriptor is now found, with its TOC
+  references, strings and switch tables. Rust debug builds had an `r2` that was 8 too
+  high from the same fault.
+- **`ghidra-import` of a PRX built with Sony's SDK works without errors.** Such a PRX
+  stores its symbols' values as offsets into their sections, and CellScope and Ghidra's
+  ELF loader both took them for addresses. CellScope made functions where there are
+  none, and Ghidra laid variables over the code. CellScope now reads the offsets, and
+  the copy it loads into Ghidra has addresses in their place. So has the copy that
+  `analyze --write-relocated` and `relocs --out` write. On the one such PRX tested, 29
+  errors are now 0, 4 of 4 switch tables are applied (1 before), and Ghidra
+  disassembles 65,260 instructions, not 27,008.
+- **`ghidra-import` of a PSL1GHT program that still has its symbols works without
+  errors.** In these programs a function's symbol points at its descriptor, a small
+  record that says where the code is. CellScope read the descriptor as code too and made
+  a second function there. Ghidra refused nearly all of them: 424 errors in PSL1GHT's
+  `threadtest` sample. Now only the real function is made.
+- **A function ends at a call that never returns, also in Rust programs.** When the last
+  thing a function did was call a panic, CellScope read on into the next function. It
+  now stops at the start of any function it knows from a call, a descriptor or a symbol.
+  In the 4 Rust programs with symbols that were tested, 11 to 180 functions ran into
+  the next one, and now none do. `ghidra-import` gave 12 to 181 errors on them and now
+  gives none. References that were counted for both functions are counted once, so there
   are fewer: 749 and not 987 in the smallest program, with none missing.
+
+Corrected while this release was in review:
+
+- **The first three outside reviews** gave 44 findings: 29 confirmed and fixed, 15
+  rejected with the evidence. They found ways a syscall could get a stale number (a
+  branch back to an `sc`, instructions that write `r11` through another field, calls
+  that depend on a condition), tables that were only partly checked, and statements that
+  went further than the evidence. Two counts in earlier drafts were wrong. The issue #3
+  fixes came with 23 new tests, not 22, and 18 of them fail on v0.6.1. Of the 12 syscall
+  discovery tests 10 fail there, not 11. Ps3GhidraScripts' pull request 38 did land, so
+  33 of its 38 landed and 5 did not.
+- **A second review** gave 18 more, all confirmed, and 17 are fixed. The last one is the
+  limit on what others can check, below. What changed:
+  - A function reports the same syscall number as the site inside it.
+  - 14 load and store forms that also move their base register were not recognized, so a
+    stale number could stay in `r11`.
+  - An `sc` word in data that a branch jumps over is not a syscall site.
+  - `allpaths.py`, the second check of syscall numbers, fails a path it can't read and
+    gives no verdict for an address that holds no `sc`. The docs now say what it can't
+    show: it looks for paths the same way CellScope does, so both could miss the same
+    one.
+  - `compare_imports.py` matches entries by address and not only by NID, hashes every
+    name, and fails when an entry is missing, extra or doubled. It knows all 9 fixed
+    NIDs.
+  - The check against RPCS3's names accepts only one leading underscore more or less, or
+    a version number at the end. Before, any digits at the end would have passed.
+- Every row of both, with the evidence, is in
+  [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
 ##### Added
 
-- **55 more syscall names**, 112 in all: every number the test programs use
-  that was missing. Each one is named the same by psdevwiki and RPCS3.
 - **Every syscall name is tested against RPCS3.** `tools/check_syscalls.py
-  --write-snapshot` saves RPCS3's name for each number in the table (now from
-  `lv2.cpp` at `33afa21`) to `tests/data/rpcs3_syscalls.tsv`, and the tests
-  hold all 112 entries to it. RPCS3's spelling may only have one leading
-  underscore more or less than CellScope's, or a version number at the end.
-- **`tools/verification/`**: the scripts used for the comparison, so anyone can
-  repeat it.
-- **The tests need Capstone 6** (`pip install capstone==6.0.0a11`). It drives the
-  second check of syscall numbers, `allpaths.py`, which runs without CellScope.
-  Without Capstone those tests fail, so a run cannot pass with the check left out. CellScope itself still
-  needs nothing but Python. `.github/workflows/tests.yml` runs both test runners
-  with it.
+  --write-snapshot` saves RPCS3's name for each number in the table (from `lv2.cpp` at
+  `33afa21`) to `tests/data/rpcs3_syscalls.tsv`, and the tests hold all 112 entries to
+  it.
+- **`tools/verification/`**: the scripts used for the comparison, so anyone can repeat it
+  on their own files.
+- **Two open source programs in `tests/corpus/`**, one Rust and one PSL1GHT, with their
+  sources, checksums and license notices. The tests read them.
+- **The tests need Capstone 6** (`pip install capstone==6.0.0a11`), for `allpaths.py`,
+  which runs without CellScope. Without Capstone those tests fail, so a run can't pass
+  with the check left out. CellScope itself still needs nothing but Python.
+  `.github/workflows/tests.yml` runs both test runners on Linux and Windows.
 
 ##### Changed
 
-- **`ghidra-import` now exits with code 1 when any part of the import fails.** Use
-  `--allow-errors` for the previous behavior.
-- **`ghidra-import` exits with code 2 when the import was not done**, for example
-  without Ghidra or with an encrypted file. Those were 1 and 3.
-- **What CellScope says about Ps3GhidraScripts.** The README
-  and this changelog no longer say CellScope replaces it. Every statement about it was checked
-  against its source, a run of its scripts, and its history. The wrong and
-  unproven ones are removed. The checks, one row per statement, are in
-  [docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
-- **The README states the NID coverage.** On the retail game, Ps3GhidraScripts'
-  database names all 203 imports and CellScope's names 57.
-- **Syscall sites in Ghidra get a comment** at the `sc` saying which call it
-  makes.
-- **A function is named after its syscall only when it makes that one call on every
-  path and returns its result.** Before the call it may move an argument, widen it
-  or set it to a constant. After it, it may widen the result and save `errno`.
-  Arithmetic, shifts, a way around the call or a different return value leave it
-  unnamed. The name does not promise that every argument is passed through: one of
-  the 5 below always sends a size of 4. An earlier draft of this release
-  named any small function with one syscall in it, 24 on the retail game, and most
-  of those names were wrong for the whole function: a wait loop was called
-  `sys_timer_usleep`. Each of the 24 was decoded with Capstone, not with
-  CellScope's own decoder. 16 went when the rule was tightened, and 3 of the 8 left
-  went after: two take milliseconds, one returns the seconds and not the error
-  code. 5 are named now. No site lost its number or its
-  comment.
-- **Corrected while this release was in review.** Three outside reviews gave 44
-  findings: 29 confirmed and fixed, 15 rejected with the evidence
-  ([docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md)). Among the corrections to
-  earlier drafts: Ps3GhidraScripts' pull request 38 did land, so 33 of its 38
-  landed and 5 did not. A second review gave 18 more, all confirmed: 17 are fixed,
-  and the last one is that some results rest on files that can't be shared. The issue #3 fixes came with 23 new tests, not 22, and 18
-  of them fail on v0.6.1. Of the 12 syscall discovery tests 10 fail there, not 11.
-
+- **`ghidra-import` now exits with code 1 when any part of the import fails.** The last
+  lines list each part that failed, and the project is still saved. Before, it exited
+  with 0. Use `--allow-errors` to get 0 as before.
+- **`ghidra-import` exits with code 2 when the import was not done**, for example without
+  Ghidra or with an encrypted file. Those were 1 and 3. `--allow-errors` does not change
+  this one.
+- **A 0x28 export is now reported in the warnings and not read.** v0.6.1 read it.
+  psdevwiki only mentions that size, with a question mark and no layout, and RPCS3 has no
+  layout for it either. No program tested has one.
+- **A function is named after its syscall only when it makes that one call on every path
+  and returns its result.** Before the call it may move an argument, widen it or set it to
+  a constant. After it, it may widen the result and save `errno`. The name does not
+  promise that every argument is passed through: one of the 5 below always sends a size
+  of 4. The first draft of this release named 24 functions on the retail game, and most of
+  those did more than the call, like a wait loop called `sys_timer_usleep`. 5 are named
+  now. No site lost its number or its comment.
+- **Syscall sites in Ghidra get a comment** at the `sc` saying which call it makes.
 - **For scripts that use the Python API.** `find_syscall_stubs` is replaced by
-  `find_syscalls` (with a code analyzer) and `find_syscalls_in_space` (without
-  one). The old name still works and warns. `SyscallStub.addr` is now the `sc`
-  instruction, not the `li` before it, `SyscallStub.function` is the function
-  that holds it, and `number` is None when `r11` is not a known constant there.
-  The JSON export gains a `function` field, and its `number` can be null. With
-  `analyze_code=False` syscalls are still reported, by the straight-line rule
-  only.
+  `find_syscalls` (with a code analyzer) and `find_syscalls_in_space` (without one). The
+  old name still works and warns. `SyscallStub.addr` is now the `sc` instruction, not the
+  `li` before it, `SyscallStub.function` is the function that holds it, and `number` is
+  None when `r11` is not a known constant there. The JSON export gains a `function` field,
+  and its `number` can be null. With `analyze_code=False` syscalls are still reported, by
+  the straight-line rule only.
 
 ##### Known limitations
 
-- **Unusual library entries are tested on hand-built tables only.** No program
-  tested has an export entry that is not 0x1C or an import entry that is not
-  0x2C, so the warnings for those sizes, and for tables that cross a gap or run
-  past the file's bytes, have only been checked on tables built by the tests.
+- **Others can't check the retail game and SDK-built PRX numbers.** Those two files can't
+  be shared. The packet in
+  [docs/REVIEW_PACKET_issue3.md](docs/REVIEW_PACKET_issue3.md), section 8, lists what
+  rests on them and what anyone can rerun.
+- **Unusual library entries are tested on hand-built tables only.** No real program tested
+  has an export entry with only variables, a TLS entry, or an entry that is not 0x1C
+  (exports) or 0x2C (imports).
+- **A PRX built with Sony's SDK that is loaded into Ghidra by hand** still gets its symbols
+  in the wrong places from Ghidra's own loader. Use `ghidra-import`, or load the copy that
+  `relocs --out` writes.
+- **The entry point of a PSL1GHT program is given as the address of its descriptor**, not
+  of the code.
+- **Float loads can hide a reference.** The code walk treats a load into a float register
+  as a load into the general register with the same number, so it can lose or mistake that
+  register's value.
+- **`struct` can give wrong field offsets after a load or store that also moves its base
+  register** (`lwzu`, `stwu` and the like).
 
 ## 6. The reply drafted for issue #3
 
@@ -727,24 +765,25 @@ I also got stricter about naming a function after its syscall. My first version 
 
 **4. Entry sizes.** Fixed. Only the two layouts psdevwiki documents are read now, 0x1C for exports and 0x2C for imports. psdevwiki mentions a 0x28 export with a question mark and no layout, and RPCS3's loader doesn't have one either, so a 0x28 entry gets reported instead of read. Any other size is reported too, instead of skipped silently. Every entry in the programs I tested has one of the two documented sizes, so those reports are only tested on hand-built tables.
 
-**5. The statements about Ps3GhidraScripts.** Fixed. I went through every one, checking your source at ea29835, running your scripts unmodified, and going through the history. docs/PS3GHIDRASCRIPTS_CLAIMS.md has a row for each: 20 for what earlier versions said and 16 for what v0.6.2 says. The wrong and unproven ones are removed, including all of the ones you listed and the MakePpcSig.py mentions. CellScope no longer says it replaces your scripts, because it doesn't. The README credits them as what inspired it.
+**5. The statements about Ps3GhidraScripts.** Fixed. I went through every one, checking your source at ea29835, running your scripts unmodified, and going through the history. docs/PS3GHIDRASCRIPTS_CLAIMS.md has a row for each: 20 for what earlier versions said and 27 for what v0.6.2 says. The wrong and unproven ones are removed, including all of the ones you listed and the MakePpcSig.py mentions. CellScope no longer says it replaces your scripts, because it doesn't. The README credits them as what inspired it.
 
 **6. NID coverage.** Not fixed, but the README now says it plainly. On the retail game your database names all 203 imports and CellScope's names 57. I haven't pulled in nids.txt because the repo has no license file, so I can't redistribute it. If you're open to adding one, I'd like to use it with credit.
 
-Three more things are still wrong in v0.6.2, and all three are listed as known limitations:
+Running all this on real programs turned up more bugs in CellScope that you didn't list. These are fixed in v0.6.2 too:
 
-- On PSL1GHT programs CellScope sets the wrong r2. It reads their 64 bit function descriptors as 32 bit ones. Your scripts end up with the same value on the sample I tested (0x103F4).
-- In Rust programs whose entry descriptor is in the 32 bit form while the rest are 64 bit, CellScope misses the `_start` function. Its syscall sites are still found with the right numbers, but they aren't tied to a function.
-- On the one PRX built with Sony's SDK that I tested, `ghidra-import` prints 29 errors, doesn't apply 3 of the 4 switch tables, and still exits with code 0.
+- On PSL1GHT programs CellScope set the wrong r2. It took the address of `_start` for it, because the right one points past the end of the data in a program that small. Your scripts end up with the same value on the sample I tested (0x103F4), so it may be worth a look on your side. The right one there is 0x4AA00.
+- In Rust programs built with rust-ps3, CellScope missed the `_start` function, because its descriptor is in the 32 bit form while the rest are 64 bit.
+- On the one PRX built with Sony's SDK that I tested, `ghidra-import` printed 29 errors and left out 3 of the 4 switch tables. Now it prints none and all 4 are there.
+- `ghidra-import` also printed errors on PSL1GHT and Rust programs that still have their symbols. All 11 that I tested now import without any.
 
-The first two come from how CellScope reads the `.opd` table. It picks the wrong form for the PSL1GHT sample, and it reads the whole table in one form when the Rust programs mix two. None of the three is fixed in v0.6.2.
+One change to know about if you run it from a script: `ghidra-import` used to exit with code 0 even when parts of the import failed. Now that's a 1, and a 2 means the import wasn't done at all. `--allow-errors` brings back the 0 for failed parts.
 
 Two things I found along the way that you might want to know about:
 
 - On Ghidra 12.2, DefinePS3Syscalls.java doesn't compile: line 250 calls `TaskMonitor.checkCanceled()`, which 12.2 no longer has (it's `checkCancelled()`). Your CI builds the extension without compiling the scripts, so it stays green. I ran your scripts on 11.4.2 for the comparison.
 - data/syscall.txt names 146 `sys_time_get_system_time`. psdevwiki and RPCS3 both have 146 as `sys_time_set_current_time`, and PSL1GHT calls it from `__librt_settod_r`.
 
-The fixes are up for review in #4 before v0.6.2 goes out. docs/VERIFICATION_v0.6.2.md has the side by side numbers for syscalls, import and export names, and variable-only exports, with each difference I found there. It doesn't cover the `ghidra-import` errors on the SDK-built PRX, which are in the CHANGELOG. If anything in there is still wrong about your project, tell me and I'll fix it.
+The fixes are up for review in #4 before v0.6.2 goes out. docs/VERIFICATION_v0.6.2.md has the side by side numbers for syscalls, import and export names, and variable-only exports, with each difference I found there. If anything in there is still wrong about your project, tell me and I'll fix it.
 
 Thanks again, and thanks for building Ps3GhidraScripts in the first place.
 
@@ -766,10 +805,13 @@ What changed in this packet because of them:
 * **5 functions on the retail game are named after their syscall, not 24** (A7). 16
   names went with the first fix and 3 more when the 8 left were held to the same
   evidence. Those functions do more than make the call.
-* **Three limits are stated and not fixed in v0.6.2**: the wrong `r2` on PSL1GHT
-  programs (C9), the missed `_start` in some Rust programs, found while
-  checking A26, and the errors `ghidra-import` prints on a PRX built with Sony's
-  SDK while it exits with code 0 (R2-15, from a second review).
+* **Three limits that earlier drafts listed are fixed**: the wrong `r2` on PSL1GHT
+  programs (C9), the missed `_start` in some Rust programs, found while checking A26,
+  and the errors `ghidra-import` printed on a PRX built with Sony's SDK (R2-15, from a
+  second review). So are the errors it printed on PSL1GHT and Rust programs with
+  symbols. `ghidra-import` also has exit codes that say when a part failed. The runs
+  before and after are in chunks 7a to 7c3 of [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md).
+* **What is still limited** is at the end of section 5.
 
 A second review, of the branch at `2a09f19`, gave 18 more findings, 3 of them
 blocking: R2-1 to R2-18 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). All 18 were
@@ -831,15 +873,17 @@ check them. Take them as the maintainer's report and not as evidence you can rer
   syscall, 57 of 203 imports named, and the same file in Ps3GhidraScripts. It is a
   commercial executable. The file can't be shared, and neither can the dumps made from
   it, because they hold the game's names and addresses.
-* **The SDK-built PRX.** 7 sites, 11 names, and the 29 errors `ghidra-import` prints.
+* **The SDK-built PRX.** 7 sites, 11 names, 841 functions, and `ghidra-import` going from
+  29 errors to 0 and from 1 of 4 switch tables to 4.
   It is built with Sony's SDK, which can't be shared, for a private project.
-* **The 22 PSL1GHT and Rust programs** (982 sites). They are built from public source,
-  but the built files are not in this branch, so the exact counts can't be checked from it.
+* **20 of the 22 PSL1GHT and Rust programs** (982 sites in all 22). They are built from
+  public source, but only two of the built files are in this branch, in `tests/corpus/`,
+  so the counts of the others can't be checked from it.
 
 What anyone can rerun:
 
 * All the tests, with `pip install --pre capstone==6.0.0a11 pytest`. They use made-up
-  binaries only. The logs of the CI runs need a GitHub sign-in.
+  binaries and the two programs in `tests/corpus/`, and no others. The logs of the CI runs need a GitHub sign-in.
 * The v0.6.1 baseline: `tools/verification/baseline_tests.py fe6f829`.
 * The Ghidra smoke test: `tools/ghidra_smoke.py`, also on made-up binaries.
 * The syscall table against RPCS3's `lv2.cpp`: `tools/check_syscalls.py`.
