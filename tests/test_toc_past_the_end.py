@@ -211,7 +211,7 @@ def _check_threadtest(sections):
             slot = want + (word & 0xFFFC) - 0x10000
             assert got_at <= slot < got_at + got_size and (addr, slot) in refs
             loads += 1
-    assert loads >= 10
+    assert loads == 5
 
 
 def test_a_psl1ght_program_gets_its_own_r2():

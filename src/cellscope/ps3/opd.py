@@ -100,13 +100,20 @@ class OpdTable:
         return len(self.entries)
 
 
+# r2 points this far past the start of the TOC, so that signed 16-bit offsets
+# reach both ways. When the TOC and all that follows it are smaller than this,
+# r2 is past the end of the mapped data (a PSL1GHT sample: TOC at 0x42AC8, data
+# ends at 0x43278, r2 0x4AA00).
+TOC_BIAS = 0x8000
+
+
 def _plausible_descriptor_pair(space: AddressSpace, code: int, toc: int) -> bool:
     return (
         code != 0
         and space.is_executable(code)
         and code % 4 == 0
         and toc != 0
-        and space.is_mapped(toc)
+        and (space.is_mapped(toc) or (toc > TOC_BIAS and space.is_mapped(toc - TOC_BIAS)))
     )
 
 
@@ -295,7 +302,9 @@ def find_opd_table(
                             best = cand
                     run_start = None
                     run = []
-                addr += size
+                # Outside a run, try every 8-byte boundary: a 24-byte table need
+                # not start a multiple of 24 bytes into its segment.
+                addr += size if one else 8
             if run and len(run) >= 16:
                 toc, conf = _derive_toc(run)
                 cand = OpdTable(list(run), size, run_start, addr, f"scan of {r.name}", toc, conf, [])
@@ -342,7 +351,9 @@ def resolve_toc_base(
     entry = elf.header.e_entry
     if entry and not space.is_executable(entry):
         toc = space.try_u32(entry + 4)
-        if toc and space.is_mapped(toc):
+        # A PSL1GHT program's entry descriptor holds the code address twice and
+        # _start loads r2 itself. An address in code is never r2.
+        if toc and space.is_mapped(toc) and not space.is_executable(toc):
             votes.append((toc, "entry point descriptor +4", 0.85))
 
     # A .toc / .got section start is a weak but useful tiebreak.
