@@ -418,8 +418,15 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
             name = table.name_for(number) if number is not None else ""
             out.append(SyscallStub(addr, number, name, start))
 
-    space = analyzer.space
     bodies = sorted((f.start, f.end) for f in analyzer.functions.values() if f.end > f.start)
+    out.extend(_scan_outside(analyzer.space, table, bodies, seen))
+    out.sort(key=lambda s: s.addr)
+    return out
+
+
+def _scan_outside(space, table: SyscallTable, bodies, seen) -> List[SyscallStub]:
+    """``sc`` words outside every ``(start, end)`` in *bodies*, by straight-line code."""
+    out: List[SyscallStub] = []
     starts = [b[0] for b in bodies]
     sc_bytes = SC_INSN.to_bytes(4, "big")
     for region in space.executable_regions:
@@ -441,8 +448,39 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
             seen.add(addr)
             name = table.name_for(number) if number is not None else ""
             out.append(SyscallStub(addr, number, name, None))
+    return out
+
+
+def find_syscalls_in_space(space, table: Optional[SyscallTable] = None) -> List[SyscallStub]:
+    """Syscall sites without code analysis (``analyze_code=False``).
+
+    Only the straight-line rule applies: an ``sc`` with ``li r11, N`` in the
+    code just before it, or a shared ``sc`` / ``extsw`` entry after a return.
+    Sites have no function. :func:`find_syscalls` finds more when the code has
+    been analyzed.
+    """
+    table = table if table is not None else SyscallTable.load_default()
+    out = _scan_outside(space, table, [], set())
     out.sort(key=lambda s: s.addr)
     return out
+
+
+def find_syscall_stubs(space, table: Optional[SyscallTable] = None) -> List[SyscallStub]:
+    """Removed in 0.6.2, kept so old callers still run. Use :func:`find_syscalls`.
+
+    The old scan only took ``li r11, N; sc; blr`` written back to back and set
+    ``addr`` to the ``li``. This now returns :func:`find_syscalls_in_space`,
+    where ``addr`` is the ``sc`` itself and ``number`` can be None.
+    """
+    import warnings
+
+    warnings.warn(
+        "find_syscall_stubs is deprecated: use find_syscalls (with an analyzer) or "
+        "find_syscalls_in_space. SyscallStub.addr is now the sc instruction, not the "
+        "li before it, and number is None when r11 is not a known constant.",
+        DeprecationWarning, stacklevel=2,
+    )
+    return find_syscalls_in_space(space, table)
 
 
 # What a syscall wrapper's body may hold besides the ``sc``: argument setup

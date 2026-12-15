@@ -36,7 +36,7 @@ from .ps3.nidharvest import HarvestResult, apply_to_tables, harvest_corpus, harv
 from .ps3.opd import OpdTable, find_opd_table, resolve_toc_base
 from .ps3.prototypes import PrototypeDatabase, attach as _attach_prototypes
 from .ps3.relocs import RelocationResult, needs_relocation, relocate_file
-from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscalls
+from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscalls, find_syscalls_in_space
 
 
 @dataclasses.dataclass
@@ -393,6 +393,11 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             st.detail = f"{len(pmap.strings)} strings"
 
     if not opt.analyze_code:
+        # No code walk: syscalls by the straight-line rule only, as v0.6.1
+        # still reported them without code analysis.
+        with stage("syscalls") as st:
+            pmap.syscalls = find_syscalls_in_space(space, SyscallTable.load_default())
+            st.detail = _syscall_summary(pmap.syscalls) + " (no code analysis)"
         return pmap
 
     with stage("code") as st:

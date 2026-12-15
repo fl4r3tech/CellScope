@@ -57,6 +57,15 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 - **Syscall sites in Ghidra get a comment** at the `sc` saying which call it
   makes. A function that only wraps one syscall is named after it.
 
+- **For scripts that use the Python API.** `find_syscall_stubs` is replaced by
+  `find_syscalls` (with a code analyzer) and `find_syscalls_in_space` (without
+  one). The old name still works and warns. `SyscallStub.addr` is now the `sc`
+  instruction, not the `li` before it, `SyscallStub.function` is the function
+  that holds it, and `number` is None when `r11` is not a known constant there.
+  The JSON export gains a `function` field, and its `number` can be null. With
+  `analyze_code=False` syscalls are still reported, by the straight-line rule
+  only.
+
 ### Known limitations
 
 - **PSL1GHT programs still get the wrong `r2`.** CellScope v0.6.x reads PSL1GHT's

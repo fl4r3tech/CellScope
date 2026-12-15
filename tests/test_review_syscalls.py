@@ -150,3 +150,27 @@ def test_sony_and_errno_shaped_wrappers_still_take_the_name():
     an, sites = _sites({sony: words_s, errno: words_e}, [sony, errno])
     assert annotate_functions(sites, an) == 2
     assert an.functions[sony].name == an.functions[errno].name == "sys_timer_usleep"
+
+
+# Finding A8: the old API name and analyze_code=False.
+def test_the_old_function_name_still_works_and_warns():
+    import warnings
+    from cellscope.ps3 import syscalls as SY
+
+    f = BASE + 0x100
+    space = _image({f: [S.li(11, 141), S.SC, S.BLR]})
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        stubs = SY.find_syscall_stubs(space, SyscallTable())
+    assert any(issubclass(w.category, DeprecationWarning) for w in caught)
+    assert [(s.addr, s.number, s.function) for s in stubs] == [(f + 4, 141, None)]
+
+
+def test_syscalls_are_reported_without_code_analysis():
+    from cellscope.pipeline import Options, analyze
+
+    data, _ = S.build()
+    with_code = analyze(data)
+    without = analyze(data, Options(analyze_code=False))
+    assert without.syscalls, "no syscalls without code analysis"
+    assert {s.addr for s in without.syscalls} <= {s.addr for s in with_code.syscalls}
