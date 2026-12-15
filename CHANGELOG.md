@@ -103,7 +103,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   findings: 29 confirmed and fixed, 15 rejected with the evidence
   ([docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md)). Among the corrections to
   earlier drafts: Ps3GhidraScripts' pull request 38 did land, so 33 of its 38
-  landed and 5 did not. The issue #3 fixes came with 23 new tests, not 22, and 18
+  landed and 5 did not. A second review gave 18 more, all confirmed: 17 are fixed,
+  and the last one is that some results rest on files that can't be shared. The issue #3 fixes came with 23 new tests, not 22, and 18
   of them fail on v0.6.1. Of the 12 syscall discovery tests 10 fail there, not 11.
 
 - **For scripts that use the Python API.** `find_syscall_stubs` is replaced by

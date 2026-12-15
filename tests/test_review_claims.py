@@ -265,3 +265,19 @@ def test_r2_13_the_opd_search_is_described_by_address():
         text = _flat("docs", doc)
         assert "lines 51 to 62" in text, doc
         assert "looks for `.opd` by" not in text, doc
+
+
+# The second review: every row is settled, and the packet says what can't be rerun.
+
+def test_every_row_of_the_second_review_is_marked():
+    rows = [line.split(" | ") for line in _read("docs", "REVIEW_FINDINGS.md").splitlines()
+            if re.match(r"\| R2-\d+ \|", line)]
+    assert [r[0] for r in rows] == [f"| R2-{i}" for i in range(1, 19)]
+    assert all(r[4] == "**confirmed**" and len(r[5]) > 100 for r in rows)
+
+
+def test_r2_18_the_packet_says_what_outsiders_cannot_reproduce():
+    packet = _flat("docs", "REVIEW_PACKET_issue3.md")
+    note = packet[packet.index("## 8. What outsiders can't reproduce"):]
+    for text in ("retail game", "SDK-built PRX", "can't be shared", "baseline_tests.py"):
+        assert text in note, text

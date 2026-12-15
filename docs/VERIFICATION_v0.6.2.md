@@ -5,8 +5,9 @@ place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
 The statements about Ps3GhidraScripts themselves are checked in
 [PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
 
-All of it was run on Dec 14, 2026, on Linux, by the maintainer's setup. None of
-it has been repeated on another machine yet.
+The first runs were on Dec 14, 2026, on Linux, by the maintainer's setup, and they
+were repeated the same way on Dec 15 after the review fixes. Only the tests have also
+run on Windows, in CI. Nobody else has repeated the runs on real programs.
 
 ## 1. What was run
 
@@ -75,8 +76,8 @@ test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
 `53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`. The Ghidra runs here and in
-section 6 were first made at `fe6f829` and repeated on Dec 15, 2026 at `a6d98e2`,
-after the review fixes, with the same results.
+section 6 were first made at `fe6f829` and repeated on Dec 15, 2026 at `a6d98e2`
+and at `950724c`, after the fixes for each round of review, with the same results.
 
 ## 3. Syscalls
 

@@ -285,8 +285,9 @@ place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
 The statements about Ps3GhidraScripts themselves are checked in
 [PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
 
-All of it was run on Dec 14, 2026, on Linux, by the maintainer's setup. None of
-it has been repeated on another machine yet.
+The first runs were on Dec 14, 2026, on Linux, by the maintainer's setup, and they
+were repeated the same way on Dec 15 after the review fixes. Only the tests have also
+run on Windows, in CI. Nobody else has repeated the runs on real programs.
 
 #### 1. What was run
 
@@ -355,8 +356,8 @@ test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
 `53/53 checks passed`, `GHIDRA SMOKE TEST: PASS`. The Ghidra runs here and in
-section 6 were first made at `fe6f829` and repeated on Dec 15, 2026 at `a6d98e2`,
-after the review fixes, with the same results.
+section 6 were first made at `fe6f829` and repeated on Dec 15, 2026 at `a6d98e2`
+and at `950724c`, after the fixes for each round of review, with the same results.
 
 #### 3. Syscalls
 
@@ -646,7 +647,8 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   findings: 29 confirmed and fixed, 15 rejected with the evidence
   ([docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md)). Among the corrections to
   earlier drafts: Ps3GhidraScripts' pull request 38 did land, so 33 of its 38
-  landed and 5 did not. The issue #3 fixes came with 23 new tests, not 22, and 18
+  landed and 5 did not. A second review gave 18 more, all confirmed: 17 are fixed,
+  and the last one is that some results rest on files that can't be shared. The issue #3 fixes came with 23 new tests, not 22, and 18
   of them fail on v0.6.1. Of the 12 syscall discovery tests 10 fail there, not 11.
 
 - **For scripts that use the Python API.** `find_syscall_stubs` is replaced by
@@ -742,6 +744,10 @@ What changed in this packet because of them:
   checking A26, and the errors `ghidra-import` prints on a PRX built with Sony's
   SDK while it exits with code 0 (R2-15, from a second review).
 
+A second review, of the branch at `2a09f19`, gave 18 more findings, 3 of them
+blocking: R2-1 to R2-18 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). All 18 were
+confirmed. 17 are fixed. R2-18 is a limit that cannot be fixed, described in section 8.
+
 | ID | Area | Finding | Severity given | Result |
 |---|---|---|---|---|
 | A1 | Syscall table | All 55 additions match, but 13 entries need a spelling alias, so "every name agreed" overstates it | minor | confirmed, fixed |
@@ -788,3 +794,28 @@ What changed in this packet because of them:
 | C5 | Claims | Claims removed or reworded, issue evidence is title only | minor | confirmed, fixed |
 | C6 | NID database | Coverage gap disclosed, "replaces" gone | none | rejected |
 | C10 | Access | Upstream issue bodies were partly unreadable for the reviewer too | unverified | rejected |
+
+## 8. What outsiders can't reproduce
+
+These results rest on files that can't be shared, so nobody outside the project can
+check them. Take them as the maintainer's report and not as evidence you can rerun.
+
+* **The retail game.** 453 `sc` sites, 451 numbered, 5 functions named after their
+  syscall, 57 of 203 imports named, and the same file in Ps3GhidraScripts. It is a
+  commercial executable. The file can't be shared, and neither can the dumps made from
+  it, because they hold the game's names and addresses.
+* **The SDK-built PRX.** 7 sites, 11 names, and the 29 errors `ghidra-import` prints.
+  It is built with Sony's SDK, which can't be shared, for a private project.
+* **The 22 PSL1GHT and Rust programs** (982 sites). They are built from public source,
+  but the built files are not in this branch, so the exact counts can't be checked from it.
+
+What anyone can rerun:
+
+* All the tests, with `pip install --pre capstone==6.0.0a11 pytest`. They use made-up
+  binaries only. The logs of the CI runs need a GitHub sign-in.
+* The v0.6.1 baseline: `tools/verification/baseline_tests.py fe6f829`.
+* The Ghidra smoke test: `tools/ghidra_smoke.py`, also on made-up binaries.
+* The syscall table against RPCS3's `lv2.cpp`: `tools/check_syscalls.py`.
+* The history of Ps3GhidraScripts: `tools/verification/history_audit.py` on a clone.
+* The comparison itself, on any decrypted program you own: the scripts and their order
+  are in [tools/verification/README.md](../tools/verification/README.md).
