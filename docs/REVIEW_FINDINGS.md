@@ -527,3 +527,9 @@ Start: `1fe1772`, restored from its bundle, 387 tests with both runners, 0 skipp
 * the import ends with exit code 0, with the stand-in for Ghidra from chunk 7c2.
 
 At `1fe1772` it fails on all three: 11 of the 14 run on into the next function, and the exit code is 1. The other 3 stop already, because a descriptor marks the function after them.
+
+### The port
+
+`split_overruns` and its stop list in `analysis/xrefs.py`, and the two calls in `pipeline.py`: 56 lines, taken from `479bb48` as they are there. It needed no other v1.1 code. Once every call target is known, a function that holds another one's start is walked again and stops there, as it already did at a descriptor. Functions found only by the sweep are not stops. The other parts of `479bb48`, listed under chunk 7c2, were left out.
+
+The new test passes. `test_entry_descriptor.py` said that it did not check where `_start` ends, because the walk ran on. It ends where its symbol does now, with and without the symbol table, and the test checks that.
