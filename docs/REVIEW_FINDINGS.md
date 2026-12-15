@@ -81,3 +81,13 @@ The work is split into chunks so a stop loses nothing:
 * The symbol tables agree. `rust-hello-world` has the three `_fnid_table` symbols and no `_fstub_table` symbol, and no `.sceStub.text` section, so it has no code that could call an import. `rust-http-server` has all three `_fstub_table` symbols at the addresses its entries hold, and its 20 import stubs are named.
 
 CellScope's warning is right: there is no address to give those 20 names to. Not established: why the linker dropped the slots although the linker arguments ask for them (`--undefined-glob=*_fstub_table`), and what a console does with such an entry.
+
+### The 198 syscall sites outside every function
+
+**All 198 are in one function, `_start`, of the 2 Rust release programs and their stripped copies** (32 + 32 + 67 + 67). The sites and numbers are right. The missing function is a real gap in CellScope, not fixed here:
+
+* The toolchain writes the entry point's descriptor in the 32-bit form (code address in the first word, `r2` in the second) and every other descriptor in the 64-bit form (rust-ps3 `476856b`, `moldier/src/main.rs` lines 683 to 691). CellScope reads the whole `.opd` in one form, 64-bit, so it rejects that one entry (the warning ".opd: 1 entries failed validation").
+* So `_start` is only found by the sweep, which counts as the least certain source. Its end comes out too far (past the next functions), it overlaps functions with a better source, and `prune_overlaps` drops it.
+* Tried without changing the repo: giving the walk that one start address puts all 198 sites inside a function and leaves every number as it was.
+
+**Checked independently: 198 of 198 agree.** The start is the first word of the entry descriptor and the end comes from the size of the ELF's own `_start` symbol (the stripped copies have the same `.text` bytes, so the same end). Within those bounds `allpaths.py` (Capstone 6, no CellScope code) gives CellScope's number on every path to each site, with `sc` taken as keeping `r11` and as changing it. `_start` holds exactly 198 `sc` words in the 4 files, so none was missed. With the 784 sites inside functions (A26), all 982 corpus sites are now checked.
