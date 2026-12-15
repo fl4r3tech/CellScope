@@ -202,9 +202,10 @@ NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
   name that way (`sys_config_start` and 5 more), because the descriptors those
   symbols point at are read since the `r2` fix. The other 94 have none.
 * **SDK-built PRX, exports.** v0.6.1 named `module_start` and `module_stop` after
-  two local labels that share their addresses, and left `module_info` unnamed.
-  v0.6.2 takes only function symbols, drops ELFv1's leading dot, and names the
-  module's fixed NIDs the way RPCS3 does. All three now match Ps3GhidraScripts.
+  two data symbols that are somewhere else, and left `module_info` unnamed. In this
+  PRX a symbol's value is an offset into its section, and v0.6.1 took it for an
+  address. v0.6.2 adds the section's address, takes only function symbols, drops
+  ELFv1's leading dot, and names the module's fixed NIDs the way RPCS3 does. All three now match Ps3GhidraScripts.
 
 ## 5. Exports with only variables
 

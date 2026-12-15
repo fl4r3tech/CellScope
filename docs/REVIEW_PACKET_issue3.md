@@ -482,9 +482,10 @@ NIDs (`module_start` and the rest), is not the name RPCS3 gives that NID.
   name that way (`sys_config_start` and 5 more), because the descriptors those
   symbols point at are read since the `r2` fix. The other 94 have none.
 * **SDK-built PRX, exports.** v0.6.1 named `module_start` and `module_stop` after
-  two local labels that share their addresses, and left `module_info` unnamed.
-  v0.6.2 takes only function symbols, drops ELFv1's leading dot, and names the
-  module's fixed NIDs the way RPCS3 does. All three now match Ps3GhidraScripts.
+  two data symbols that are somewhere else, and left `module_info` unnamed. In this
+  PRX a symbol's value is an offset into its section, and v0.6.1 took it for an
+  address. v0.6.2 adds the section's address, takes only function symbols, drops
+  ELFv1's leading dot, and names the module's fixed NIDs the way RPCS3 does. All three now match Ps3GhidraScripts.
 
 #### 5. Exports with only variables
 
@@ -584,8 +585,9 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   A stub's symbol is the stub's name, which PSL1GHT makes up
   (`ioPadGetData_stub` for `cellPadGetData`). v0.6.1 used 100 such names as NID
   names in one PSL1GHT program. In a PRX, the two module entry points were named
-  after local labels at the same address. Every import and export name CellScope
-  now gives on the test programs is checked against its NID. Exported variables
+  after data symbols that are somewhere else (see the PRX entry below). Every
+  import and export name CellScope now gives on the test programs is checked
+  against its NID. Exported variables
   are still named from their own data symbols, which this fix first dropped
   along with the labels. Thread-local (TLS) entries are named from thread-local
   symbols, when the name hashes to the NID. No program tested has a TLS entry, so
@@ -613,6 +615,15 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
   through the TOC, their strings and the switch tables come with it. Rust debug
   builds had an `r2` that was 8 too high from the same fault. The `r2` of the retail
   game and of the PRX did not change.
+- **`ghidra-import` of a PRX built with Sony's SDK works without errors.** Such a
+  PRX that kept its symbols stores their values as offsets into their sections, and
+  CellScope and Ghidra's ELF loader both took them for addresses. CellScope made
+  functions where there are none and gave import stubs' names to other functions.
+  Ghidra laid variables over the code. CellScope now reads the offsets, and the
+  relocated copy it loads into Ghidra has addresses in their place. So has the
+  copy that `analyze --write-relocated` and `relocs --out` write. On the one such
+  PRX tested, 29 errors are now 0, all 4 switch tables are applied (1 before), and
+  Ghidra disassembles 65,260 instructions, not 27,008.
 
 ##### Added
 
@@ -633,6 +644,10 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 
 ##### Changed
 
+- **`ghidra-import` now exits with code 1 when any part of the import fails.** Use
+  `--allow-errors` for the previous behavior.
+- **`ghidra-import` exits with code 2 when the import was not done**, for example
+  without Ghidra or with an encrypted file. Those were 1 and 3.
 - **What CellScope says about Ps3GhidraScripts.** The README
   and this changelog no longer say CellScope replaces it. Every statement about it was checked
   against its source, a run of its scripts, and its history. The wrong and
@@ -674,12 +689,6 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 
 ##### Known limitations
 
-- **`ghidra-import` of a PRX built with Sony's SDK prints errors and still exits
-  with code 0.** On the one such PRX tested it reports 29 errors and does not
-  apply 3 of the 4 switch tables it found. The errors printed are overlaps and
-  duplicate names at the import stubs. An exit code of 0 does not mean that
-  everything was applied, so read the printed errors. The first v0.6.2 draft
-  prints the same lines. It is not fixed in this release.
 - **Unusual library entries are tested on hand-built tables only.** No program
   tested has an export entry that is not 0x1C or an import entry that is not
   0x2C, so the warnings for those sizes, and for tables that cross a gap or run
