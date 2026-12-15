@@ -42,6 +42,11 @@ on the same files: [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
 
 - **55 more syscall names**, 112 in all: every number the test programs use
   that was missing. Each one is named the same by psdevwiki and RPCS3.
+- **Every syscall name is tested against RPCS3.** `tools/check_syscalls.py
+  --write-snapshot` saves RPCS3's name for each number in the table (now from
+  `lv2.cpp` at `33afa21`) to `tests/data/rpcs3_syscalls.tsv`, and the tests
+  hold all 112 entries to it. A spelling RPCS3 uses may only add a leading
+  underscore or a version number to CellScope's name.
 - **`tools/verification/`**: the scripts used for the comparison, so anyone can
   repeat it.
 

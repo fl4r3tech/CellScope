@@ -1,8 +1,10 @@
 """The built-in syscall names, and tools/check_syscalls.py that checks them.
 
 The table is checked against RPCS3's by the tool (which needs a copy of
-lv2.cpp, not shipped). These tests check the tool on a small stand-in and pin
-the entries that were wrong before v0.6.1, so they cannot drift back.
+lv2.cpp, not shipped). The tool saves RPCS3's names for the table's numbers to
+tests/data/rpcs3_syscalls.tsv, and these tests hold every entry to that file.
+They also check the tool on a small stand-in and pin the entries that were
+wrong before v0.6.1.
 """
 
 import importlib.util
@@ -72,3 +74,31 @@ def test_the_checker_reads_rpcs3s_table_and_finds_a_difference():
     assert "  90: CellScope sys_semaphore_create, RPCS3 sys_semaphore_create" not in bad
     assert " 141: CellScope sys_timer_usleep, RPCS3 sys_timer_sleep" in bad
     assert "   3: CellScope sys_process_exit, RPCS3 nothing" in bad  # missing counts too
+
+
+def test_every_entry_matches_the_rpcs3_snapshot():
+    # tests/data/rpcs3_syscalls.tsv is RPCS3's name for each number in the
+    # table, saved by tools/check_syscalls.py --write-snapshot from a pinned
+    # lv2.cpp. Changing any entry, not only the pinned ones above, fails here.
+    from cellscope.ps3.syscalls import spelling_key
+
+    snap = _tool().read_snapshot()
+    assert sorted(snap) == sorted(SEED_SYSCALLS)
+    for number, name in SEED_SYSCALLS.items():
+        rpcs3 = snap[number]
+        assert rpcs3 == RPCS3_SPELLINGS.get(number, name), number
+        assert spelling_key(rpcs3) == spelling_key(name), number
+
+
+def test_the_checker_rejects_a_spelling_that_is_another_call():
+    tool = _tool()
+    snap = tool.read_snapshot()
+    real = dict(snap)
+    assert tool.differences(real) == []
+    saved = SEED_SYSCALLS[3]
+    try:
+        SEED_SYSCALLS[3] = "sys_wrong_name"  # RPCS3 still says sys_process_exit3
+        assert tool.differences(real) == [
+            "   3: CellScope sys_wrong_name, RPCS3 sys_process_exit3: not the same call"]
+    finally:
+        SEED_SYSCALLS[3] = saved
