@@ -61,3 +61,45 @@ def test_a_backward_branch_with_the_same_number_keeps_it():
     words.append(S.BLR)
     an, sites = _sites({f: words}, [f])
     assert [(s.addr, s.number) for s in sites] == [(sc, 801)]
+
+
+# Finding A4: logical ops write the RA field.
+LOGICAL_X = {"and": 28, "andc": 60, "orc": 412, "nor": 124, "xor": 316,
+             "nand": 476, "eqv": 284, "slw": 24, "srw": 536, "sraw": 792,
+             "sld": 27, "srd": 539, "srad": 794}
+
+
+def test_every_logical_op_into_r11_is_a_write():
+    for name, xo in LOGICAL_X.items():
+        ins = ppc.decode(_xform(3, 11, 4, xo))
+        assert ins.rt == 11, name
+        assert ins.ra == 3, name
+
+
+def test_an_xor_into_r11_clears_the_number():
+    f = BASE + 0x200
+    words = [S.li(11, 801), _xform(3, 11, 4, 316), S.SC, S.BLR]
+    an, sites = _sites({f: words}, [f])
+    assert [s.number for s in sites] == [None]
+
+
+def test_an_xor_into_r11_on_one_path_clears_the_number():
+    # Merge first so the all-paths walk runs, then the xor on one way in.
+    f = BASE + 0x200
+    words = [S.li(11, 801), S.cmpwi(3, 0)]
+    join = f + 4 * 4
+    words.append(S.bne(f + 4 * len(words), join))
+    words.append(_xform(3, 11, 4, 316))
+    words += [S.SC, S.BLR]
+    an, sites = _sites({f: words}, [f])
+    assert [s.number for s in sites] == [None]
+
+
+def test_shift_and_rotate_forms_into_r11_are_writes():
+    srawi = (31 << 26) | (3 << 21) | (11 << 16) | (4 << 11) | (824 << 1)
+    sradi = (31 << 26) | (3 << 21) | (11 << 16) | (4 << 11) | (413 << 2)
+    cntlzw = (31 << 26) | (3 << 21) | (11 << 16) | (26 << 1)
+    rlwimi = (20 << 26) | (3 << 21) | (11 << 16) | (0 << 11) | (0 << 6) | (31 << 1)
+    rlwnm = (23 << 26) | (3 << 21) | (11 << 16) | (4 << 11) | (0 << 6) | (31 << 1)
+    for w in (srawi, sradi, cntlzw, rlwimi, rlwnm):
+        assert ppc.decode(w).rt == 11, hex(w)

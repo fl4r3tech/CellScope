@@ -232,6 +232,17 @@ class Insn:
         return f"{self.addr:08X}  {self.raw:08X}  {self.mnemonic}"
 
 
+# X-form ops under primary opcode 31 whose destination is the RA field and
+# whose first source is the RS field (the logical, shift and count ops). The
+# generic decode reads RT, which for these is a source register, so a write of
+# the real destination would be missed.
+_RA_DEST_X = {
+    28: "and", 60: "andc", 124: "nor", 284: "eqv", 316: "xor", 412: "orc",
+    476: "nand", 24: "slw", 536: "srw", 792: "sraw", 824: "srawi", 27: "sld",
+    539: "srd", 794: "srad", 26: "cntlzw", 58: "cntlzd", 122: "popcntb",
+}
+
+
 def decode(word: int, addr: int = 0) -> Insn:
     """Decode one 32-bit big-endian instruction word."""
     w = word & 0xFFFFFFFF
@@ -435,7 +446,23 @@ def decode(word: int, addr: int = 0) -> Insn:
         if x == 68:
             ins.mnemonic, ins.category = "td", CAT_TRAP
             return ins
+        if x in _RA_DEST_X:  # and, xor, slw, srawi, cntlzw ...: rA = rS op rB
+            ins.mnemonic = _RA_DEST_X[x]
+            ins.rt, ins.ra = ra(w), rt(w)
+            ins.category = CAT_OTHER
+            return ins
+        if x in (826, 827):  # sradi (XS form: bit 30 is part of the shift)
+            ins.mnemonic = "sradi"
+            ins.rt, ins.ra = ra(w), rt(w)
+            ins.category = CAT_OTHER
+            return ins
         ins.mnemonic = f"x31.{x}"
+        return ins
+
+    if op in (20, 23):  # rlwimi / rlwnm: like rlwinm, the destination is RA
+        ins.mnemonic = "rlwimi" if op == 20 else "rlwnm"
+        ins.rt, ins.ra = ra(w), rt(w)
+        ins.category = CAT_OTHER  # the result is not modeled
         return ins
 
     ins.mnemonic = f"op{op}"
