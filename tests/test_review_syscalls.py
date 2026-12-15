@@ -154,6 +154,36 @@ def test_sony_and_errno_shaped_wrappers_still_take_the_name():
     assert an.functions[sony].name == an.functions[errno].name == "sys_timer_usleep"
 
 
+# Finding A7, chunk 4b: three names the rule still gave on the retail game. The
+# shapes are the ones Capstone 6 decoded there.
+def test_a_leaf_that_scales_its_argument_is_not_a_wrapper():
+    f = BASE + 0x600  # sleeps milliseconds: r3 * 1000, then sys_timer_usleep
+    mulli = (7 << 26) | (3 << 21) | (3 << 16) | 1000
+    an, sites = _sites({f: [S.li(11, 141), mulli, S.SC, S.BLR]}, [f])
+    assert [s.number for s in sites] == [141]
+    assert annotate_functions(sites, an) == 0
+    assert an.functions[f].name == ""
+
+
+def test_a_leaf_that_returns_a_value_from_the_stack_is_not_a_wrapper():
+    f = BASE + 0x600  # returns the seconds, not the syscall's error code
+    words = [S.addi(3, 1, -0x10), S.addi(4, 1, -8), S.li(11, 145), S.SC,
+             S.lwz(3, 1, -0xC), S.BLR]
+    an, sites = _sites({f: words}, [f])
+    assert [s.number for s in sites] == [145]
+    assert annotate_functions(sites, an) == 0
+    assert an.functions[f].name == ""
+
+
+def test_a_leaf_that_only_restores_the_link_register_keeps_the_name():
+    f = BASE + 0x600  # r0 saved and reloaded around the call
+    words = [S.li(11, 141), 0x7C0802A6, 0xF8010010, S.SC, 0xE8010010,
+             0x7C0803A6, S.BLR]
+    an, sites = _sites({f: words}, [f])
+    assert annotate_functions(sites, an) == 1
+    assert an.functions[f].name == "sys_timer_usleep"
+
+
 # Finding A8: the old API name and analyze_code=False.
 def test_the_old_function_name_still_works_and_warns():
     import warnings
