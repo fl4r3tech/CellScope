@@ -97,7 +97,7 @@ CellScope's warning is right: there is no address to give those 20 names to. Not
 Every removed line was traced to its commit (`7d43faa`, and `acc32cd` for the NID sources) and to the row that gives the reason. Two pieces went without one:
 
 * **"inspired by" in the credit to Ps3GhidraScripts.** Claims row 7 finds only "and replaces" wrong, but the rewording took the credit out too ("started after working with"). Unintended. Put back in chunk 4b.
-* **"They also inherit Ghidra's PPC64 weaknesses."** It sat between two statements that were checked and removed, and no row gives a verdict on it. Suggested: leave it out, since it is a claim about another tool with no evidence, and give it a row.
+* **"They also inherit Ghidra's PPC64 weaknesses."** It sat between two statements that were checked and removed, and no row gives a verdict on it. Left out, with a row of its own (claims row 19, unproven).
 
 The rest was meant: the replacement and "every API change" wording (rows 1 and 3), the stack trace (row 4), the lost TOC references and the strings that depend on them (row 5), `MakePpcSig.py` (row 6), the syscall shape and "cannot go stale" (row A), and the import pairs as ground truth (review A23). No section, command or install step was lost. README.md is not changed here, its wording is Sean's.
 
@@ -138,3 +138,12 @@ All 453 sites were run through the Capstone 6 version, with `sc` taken as keepin
 ### The independent check cannot be skipped
 
 The tests that run `allpaths.py` skipped when Capstone 6 was missing, so a run could pass with nothing independent checked. They fail now, with the install command in the message. `.github/workflows/tests.yml` is new (the repo had no workflow) and installs `capstone==6.0.0a11` before both test runners. The `dev` extra, README.md and CONTRIBUTING.md name the same version, and a test holds all four to it. The workflow's commands were run by hand on Linux with Python 3.10: 1 failure without Capstone, none with it. The workflow itself has not run on GitHub yet.
+
+### Every public statement about Ps3GhidraScripts has a row
+
+All public text was searched for the project's name and for wording that points at it without the name. The claims file has a new section, "Statements v0.6.2 makes about Ps3GhidraScripts", with 16 rows, each checked again at `ea29835`, and two new rows for v0.6.1 statements:
+
+* Row 19, "They also inherit Ghidra's PPC64 weaknesses": unproven, stays out.
+* Row 20, "A stale table baked into a release is exactly the failure this toolkit exists to avoid": still in README.md and in the NID data README until now. It does not name Ps3GhidraScripts, but read beside row 12 it can only point at its table. Removed in both.
+
+Two tests hold this: every quoted sentence must still be in its file, and no other public file may name the project without being added to the list.

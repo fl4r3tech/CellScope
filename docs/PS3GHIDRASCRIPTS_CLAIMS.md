@@ -84,6 +84,8 @@ without the newer pre script, so it was not named.
 | 16 | src/cellscope/ps3/moduleinfo.py:5 to 8 | It "located these structures by trusting one thing: a segment type, or a fixed arithmetic trick on program header 0", and "the whole run failed" on unusual binaries. | partly | It does find them by program header type (`AnalyzePs3Binary` lines 111 to 133), as RPCS3's loader does. No failure was found: it ran on all three real test binaries. It stopped only on the synthetic test image, which has no section headers (it looks for `.opd` by name). | Removed. |
 | 17 | src/cellscope/elf/elffile.py:618 | "The old toolkit's most common 'it doesn't work' report is someone feeding it a retail `EBOOT.BIN`." | unproven | No count backs it. Two of its 24 issue titles name an eboot ([4](https://github.com/clienthax/Ps3GhidraScripts/issues/4), [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20)), but a title does not say what caused the report, and several reports have titles that name no cause. So the titles can neither show the statement nor rule it out. No pull request mentions `EBOOT` or `SELF`. | Removed. |
 | 18 | src/cellscope/errors.py:6 to 7 | The parser's error design is "the whole reason the old toolkit was painful to debug". | unproven | No evidence. An opinion stated as fact. | Removed. |
+| 19 | README.md:13 | "They also inherit Ghidra's PPC64 weaknesses." | unproven | No evidence was ever given, and it names no weakness that can be checked. The example after it is row 5, which is wrong. | Removed, and not brought back. |
+| 20 | README.md:377 to 378, src/cellscope/data/nids/README.md | "A stale table baked into a release is exactly the failure this toolkit exists to avoid." | wrong if it means Ps3GhidraScripts, which it does not name | Its `nids.txt` is a data file read at run time that says which NIDs it cannot name (row 12), it was added to in 2021 (`54ab5e9`), and it named all 203 imports on the retail game. | Removed in both files. |
 
 Note on row 5: the claim is wrong as written. What is true, and what the
 verification shows, is narrower: `AnalyzePs3Binary` gives the whole program one
@@ -99,6 +101,33 @@ verification shows, is narrower: `AnalyzePs3Binary` gives the whole program one
 
 CellScope does not say this anywhere public. It is recorded here only because it
 explains a difference in the comparison.
+
+## Statements v0.6.2 makes about Ps3GhidraScripts
+
+Every public text of v0.6.2 was searched for statements about Ps3GhidraScripts:
+README.md, the CHANGELOG, VERIFICATION, CONTRIBUTING.md, the other docs, the source
+comments, and the reply drafted for issue #3. Each one is listed here with what
+backs it, checked again at `ea29835`. A test fails when a quoted sentence is no
+longer in the file named.
+
+| # | Where | Statement | Verdict | Evidence |
+|---|---|---|---|---|
+| N1 | README.md | "Its README asks for the release `.zip` that matches your Ghidra version" | confirmed | Its README line 17 (row 2). |
+| N2 | README.md | "on Ghidra 12.2, `DefinePS3Syscalls.java` no longer compiles" | confirmed | Line 250 calls `checkCanceled()`, and the run on 12.2 fails on it (row 3). It is the only call of that name in the scripts. |
+| N3 | README.md | "its 9,100 entry NID database named all 203 imports" | confirmed | `data/nids.txt` has 9,100 lines. VERIFICATION section 4, 203 of 203, every name hashes. |
+| N4 | CHANGELOG.md | "every number the same as Ps3GhidraScripts gives" | confirmed | VERIFICATION section 3: 451 numbered by both, 0 different, the same 2 numbered by neither. |
+| N5 | CHANGELOG.md | "Ps3GhidraScripts sets the same value." | confirmed | Its run on the PSL1GHT sample left `r2` at 0x103F4 on 26 of the 27 memory blocks and no value on the other. |
+| N6 | CHANGELOG.md | "Unlike the Java `Ps3GhidraScripts` extension, it handles PRX relocations" | confirmed | Its README line 5: "Relocations are not currently supported." (row 8). |
+| N7 | CHANGELOG.md | "33 of its 38 landed and 5 did not" | confirmed | `tests/data/ps3ghidrascripts_history.tsv`, held by a test. |
+| N8 | docs/VERIFICATION_v0.6.2.md | "the repository has no license file" | confirmed | No file named like a license or a copying notice at `ea29835` or in any commit. |
+| N9 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts' `data/syscall.txt` names it `sys_time_get_system_time`" | confirmed | Line 152 of that file, for number 146. RPCS3 has `sys_time_set_current_time` (`tests/data/rpcs3_syscalls.tsv`). |
+| N10 | docs/VERIFICATION_v0.6.2.md | "`DefinePS3Syscalls` only looks inside function bodies" | confirmed | Lines 249 to 256: it goes through the instructions of each function's body. |
+| N11 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts stops on the synthetic file with "Could not find OPD"" | confirmed | `AnalyzePs3Binary.java` line 64, and the log of that run. |
+| N12 | docs/VERIFICATION_v0.6.2.md | "reads `num_func + num_var + num_tlsvar` NIDs for every entry" | confirmed, from its source only | `AnalyzePs3Binary.java` lines 591 and 611. No run shows it, because no real binary at hand has such an entry. |
+| N13 | docs/VERIFICATION_v0.6.2.md | "as both projects' READMEs ask" | confirmed | Its README lines 21 to 24, the `r2` line in `ppc_64_32.cspec`. |
+| N14 | reply | "Your CI builds the extension without compiling the scripts" | confirmed | `.github/workflows/main.yml` line 38 runs `./gradlew`, which packs `ghidra_scripts` (row 3). |
+| N15 | reply | "neither can number the other 2" | confirmed | Its run printed and bookmarked both (row 14), and CellScope lists both as unknown. |
+| N16 | reply | "Your scripts end up with the same value on the sample I tested (0x103F4)" | confirmed | See N5. |
 
 ## Statements about CellScope's own results that were wrong
 
@@ -138,4 +167,6 @@ on the row, and what its text says is not known.
 | 16 | Verdict holds, and no issue adds to it. Issues [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22) ("shData" is null) and [24](https://github.com/clienthax/Ps3GhidraScripts/issues/24) (a null from `Data.getComponent(int)`) are not evidence of a failure on a normal PS3 program. Both were read. Both errors come from `Ps3ElfUtils.parseSections`. 22's user closed it after finding they had taken the PS3 for little endian. 24 was about a program from a CTF competition, which clienthax said does not seem to follow some of the script's assumptions. Another contributor later asked there which endianness was picked, no answer is shown, and it was closed after that contributor's README change landed ([39](https://github.com/clienthax/Ps3GhidraScripts/pull/39)), so its cause is not confirmed. That README change is line 11, which gives 22's mistake as a known one: "Make sure to select the BIG endian, otherwise the scripts will throw an error". Issue [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) is titled "Cannot find elf header of eboot", cause not known here. Before 56 a failed `createData` also stopped the whole run. `d8893f6`, from before 56, ran to the end on all three real binaries. The synthetic image stops both versions at the same call (`applyDataForce` from `handleExec`, line 71), which 56 did not change. |
 | 17 | Does not settle it. Issues [4](https://github.com/clienthax/Ps3GhidraScripts/issues/4) and [20](https://github.com/clienthax/Ps3GhidraScripts/issues/20) are the only titles that name an eboot. An earlier version of this file counted titles and called the statement wrong. Counting titles cannot show how often something was the cause, so the verdict is unproven. Another reviewer quotes 4's error, a `NullPointerException` in `applyProcessInfo`, and says `7d72232` closed it. That commit is on `master` (Jan 7, 2021) and makes the script search for the program headers instead of assuming where they are, so that error led to a fix in the script. The first reviewer says the same issue also had trouble unpacking the file at the start. In three of the issues read in full the user had a decrypted file: the user in [1](https://github.com/clienthax/Ps3GhidraScripts/issues/1) had decrypted the program first, and the user in [19](https://github.com/clienthax/Ps3GhidraScripts/issues/19) got the same script loading error with three decrypted eboots, and the user in [22](https://github.com/clienthax/Ps3GhidraScripts/issues/22) had decrypted theirs too. |
 | 18 | Nothing relevant. |
+| 19 | Nothing relevant. |
+| 20 | See row 12. |
 | A to C | Nothing relevant. These are about CellScope. |

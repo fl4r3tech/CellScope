@@ -206,3 +206,33 @@ def test_the_public_texts_give_the_numbers_of_the_findings_table():
         assert "10 fail there, not 11" in text and "pull request 38 did land" in text
         assert "5 are named now" in text
     assert "0x1C and 0x28 for exports" not in packet
+
+
+def test_every_statement_listed_as_current_is_still_in_its_file():
+    text = _read("docs", "PS3GHIDRASCRIPTS_CLAIMS.md")
+    packet = _flat("docs", "REVIEW_PACKET_issue3.md")
+    reply = packet[packet.index("## 6. "):packet.index("## 7. ")]
+    rows = re.findall(r'(?m)^\| N\d+ \| (\S+) \| "(.*?)" \| confirmed', text)
+    assert len(rows) == len(re.findall(r"(?m)^\| N\d+ \|", text)) >= 16
+    for where, quote in rows:
+        body = reply if where == "reply" else _flat(*where.split("/"))
+        assert quote in body, (where, quote)
+
+
+def test_public_files_that_name_ps3ghidrascripts_are_all_covered():
+    """A new file that talks about it needs rows in the claims file first."""
+    known = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md",
+             "docs/PS3GHIDRASCRIPTS_CLAIMS.md", "docs/REVIEW_FINDINGS.md",
+             "docs/REVIEW_PACKET_issue3.md", "docs/VERIFICATION_v0.6.2.md"}
+    found = set()
+    for top in (".", "docs", "src", "ghidra_scripts", "examples", ".github"):
+        for folder, dirs, files in os.walk(os.path.join(ROOT, top)):
+            dirs[:] = [] if top == "." else [d for d in dirs if d != "__pycache__"]
+            for name in files:
+                if not name.endswith((".md", ".py", ".yml", ".toml", ".txt")):
+                    continue
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8") as fh:
+                    if re.search(r"ps3ghidrascripts|old toolkit|old script", fh.read(), re.I):
+                        found.add(os.path.relpath(path, ROOT).replace(os.sep, "/"))
+    assert found <= known, sorted(found - known)

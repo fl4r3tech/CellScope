@@ -386,9 +386,8 @@ you trust, because an extension is ordinary Python code.
   `--write-relocated` or `cellscope relocs --out` when you want the image on disk.
 - **Only a small seed of well-known NID names ships**, in
   `data/nids/ps3_common.txt`. Point `--harvest-dir` at your own modules and build
-  your own. A stale table baked into a release is exactly the failure this
-  toolkit exists to avoid. The hash self-check deliberately abstains rather than
-  grading its own homework, as `src/cellscope/data/nids/README.md` explains.
+  your own, or load a table you trust with `--nids`. The hash self-check
+  deliberately abstains rather than grading its own homework, as `src/cellscope/data/nids/README.md` explains.
 - **String-brute-forced NIDs are marked `inferred`.** Read them before you commit
   them.
 - **Recovered structs are observation, not ground truth.** A field is there
