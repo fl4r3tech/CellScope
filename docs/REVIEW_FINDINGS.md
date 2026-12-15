@@ -36,12 +36,12 @@ The work is split into chunks so a stop loses nothing:
 |---|---|---|---|---|---|
 | A9 | Library tables | Validation checks only the first and last address, so a table over a gap or zeros passes | blocking | **confirmed** | Reproduced: an export table declaring 7 NIDs over an unmapped 0x10-byte gap, and one declaring 4 addresses running past `p_filesz`, each returned 2 symbols and no warning (both ends were mapped). Fix: `_table_problem` reads every word of both tables and rejects the entry with a warning naming the first unreadable word. Tests: `test_review_library_tables.py`, gap and past-file-bytes cases rejected, a whole table still read. |
 | A10 | Library tables | The harvest filter drops every non-function symbol, losing variable names | blocking | **confirmed** | Reproduced: an exported variable with its own `STT_OBJECT` symbol got no name on head; the code before `37ec6ec` named it (`myTable`). The function-only filter that keeps local labels off PRX entry points also dropped variable names. Fix: data symbols (`STT_OBJECT`) go in their own index, used only for variable and TLS entries, so a data symbol never names a function and a label (`STT_NOTYPE`) still names nothing. Tests: `test_review_library_tables.py`, a variable named from its data symbol, a data symbol at a function's address ignored. |
+| A11 | Library tables | Both malformed table tests break the NID and address tables together, and TLS validation is untested | should fix | **confirmed** | Reproduced by mutation on head: with every address-table check removed from `_table_problem`, `test_library_tables.py` still passed 9 of 9, and removing the import TLS check or the TLS count in an export's table length passed every test. Fix (tests only, the checks were right): `test_review_library_tables.py` breaks exactly one table per test (import function, variable and TLS address tables, the TLS NID table, the export address table unmapped and at its end, the TLS share of an export's length) and reads a valid import TLS table. The same four mutations now fail 5, 2, 1 and 2 tests. |
 
 ## Later chunks
 
 | ID | Area | Finding | Severity given | Chunk | Status |
 |---|---|---|---|---|---|
-| A11 | Library tables | Both malformed table tests break the NID and address tables together, and TLS validation is untested | should fix | 2 | pending |
 | A12 | Entry sizes | The 0x28 export layout is unverified and the test only pads a 0x1C entry | blocking | 2 | pending |
 | A13 | Entry sizes | `_walk` does not check that the declared header fits, and skips entries silently after a bad one | should fix | 2 | pending |
 | A14 | Entry sizes | The rejection test does not cover the old 0x1C import size | should fix | 2 | pending |

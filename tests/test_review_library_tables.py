@@ -128,3 +128,82 @@ def test_a10_an_object_symbol_never_names_a_function_entry():
                                            code_addr=0x2000)])
     syms = SymbolTable([ElfSymbol("some_data", 0x2000, 4, 0x11, 0, 1, ".symtab")])
     assert harvest_from_symbols(syms, tables) == []
+
+
+# Finding A11: each table is checked on its own. Every test below breaks exactly
+# one table and leaves the others valid, so removing that one check fails it.
+
+UNMAPPED = 0x7FFF0000
+
+
+def _libstub(nfunc, nvar, ntls, fn=(0, 0), var=(0, 0), tls=(0, 0)):
+    head = struct.pack(">BBHHHHHI", 0x2C, 0, 1, 9, nfunc, nvar, ntls, 0)
+    return head + struct.pack(">IIIIIII", NAME, fn[0], fn[1], var[0], var[1], tls[0], tls[1])
+
+
+def _parse_import(stub_bytes):
+    stub = BASE + 0x100
+    space = _space({
+        stub: stub_bytes,
+        NAME: b"cellSysmodule\0",
+        TABLES: _words(0x11111111),          # a valid NID table
+        TABLES + 0x10: _words(BASE + 0x500),  # a valid address table
+    })
+    return parse_libraries(space, (stub, stub + 0x2C), (0, 0))
+
+
+def _rejected(t, text):
+    return t.symbols == [] and any(text in w for w in t.warnings)
+
+
+def test_a11_an_import_function_addr_table_alone_is_checked():
+    t = _parse_import(_libstub(1, 0, 0, fn=(TABLES, UNMAPPED)))
+    assert _rejected(t, "function addr table 0x7FFF0000 unmapped")
+
+
+def test_a11_an_import_variable_addr_table_alone_is_checked():
+    t = _parse_import(_libstub(0, 1, 0, var=(TABLES, UNMAPPED)))
+    assert _rejected(t, "variable addr table 0x7FFF0000 unmapped")
+
+
+def test_a11_an_import_tls_nid_table_alone_is_checked():
+    t = _parse_import(_libstub(0, 0, 1, tls=(UNMAPPED, TABLES + 0x10)))
+    assert _rejected(t, "tls nid table 0x7FFF0000 unmapped")
+
+
+def test_a11_an_import_tls_addr_table_alone_is_checked():
+    t = _parse_import(_libstub(0, 0, 1, tls=(TABLES, UNMAPPED)))
+    assert _rejected(t, "tls addr table 0x7FFF0000 unmapped")
+
+
+def test_a11_a_valid_import_tls_table_is_read():
+    t = _parse_import(_libstub(0, 0, 1, tls=(TABLES, TABLES + 0x10)))
+    assert [(s.kind, s.nid, s.target) for s in t.symbols] == [("tls", 0x11111111, BASE + 0x500)]
+    assert not t.warnings
+
+
+def _parse_export(nfunc, ntls, nids, addrs, blobs):
+    ent = BASE + 0x100
+    blobs = dict(blobs)
+    blobs[ent] = _libent(0x1C, 0x0001, nfunc, 0, NAME, nids, addrs, ntls=ntls)
+    blobs[NAME] = b"myLib\0"
+    return parse_libraries(_space(blobs), (0, 0), (ent, ent + 0x1C))
+
+
+def test_a11_an_export_addr_table_alone_is_checked_when_unmapped():
+    t = _parse_export(1, 0, TABLES, UNMAPPED, {TABLES: _words(1)})
+    assert _rejected(t, "export addr table 0x7FFF0000 unmapped")
+
+
+def test_a11_an_export_addr_table_alone_is_checked_at_its_end():
+    tail = BASE + SIZE - 4  # room for one word, the entry claims two
+    t = _parse_export(2, 0, TABLES, tail, {TABLES: _words(1, 2), tail: _words(BASE + 0x400)})
+    assert _rejected(t, "export addr table runs off the end of memory")
+
+
+def test_a11_an_export_counts_its_tls_entries_in_the_table_length():
+    # One function and one TLS variable share the export's tables: the tables
+    # hold one word each, so the second (TLS) word runs off memory.
+    tail = BASE + SIZE - 4
+    t = _parse_export(1, 1, tail, tail, {tail: _words(BASE + 0x400)})
+    assert _rejected(t, "export nid table runs off the end of memory")
