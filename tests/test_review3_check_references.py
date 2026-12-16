@@ -80,6 +80,24 @@ def test_a_wrong_reference_is_seen():
     assert tool.r2_in_file(image, [[start, end, r2 + 8, source]])[2] == [(start, r2 + 8)]
 
 
+def test_unguarded_switch_needs_the_full_run_of_valid_targets():
+    import struct
+    from types import SimpleNamespace
+
+    import synthetic as S
+    import synthetic_v06 as V
+
+    tool = _tool()
+    words = [S.li(9, 64), V.sldi(10, 3, 2), V.lwzx(0, 9, 10), V.mtctr(0), V.BCTR]
+    blob = struct.pack(">5I", *words).ljust(64, b"\0") + struct.pack(">4I", 20, 24, 28, 1)
+    image = SimpleNamespace(read=lambda a, n: blob[a:a+n], executable=[range(32)])
+    switch = [0, 16, 64, [20, 24, 28], False, False]
+    fn = tool.Function(image, 0, 32, None, [switch])
+    assert tool.switch_fits(image, fn, switch)
+    assert not tool.switch_fits(image, fn, switch[:3] + [[20, 24], False, False])
+    assert not tool.switch_fits(image, fn, switch[:5] + [True])
+
+
 def test_a_wrong_switch_table_is_seen():
     tool = _tool()
     told, image = tool.ask_cellscope(SRC, _corpus_path("psl1ght-sys-threadtest"))
@@ -88,6 +106,9 @@ def test_a_wrong_switch_table_is_seen():
     for s in told["switches"]:
         function = tool.Function(image, s[0], *ends[s[0]], [s])
         assert tool.switch_fits(image, function, s)
+        truncated = s[:3] + [s[3][:-1]] + s[4:]
+        assert not tool.switch_fits(image, function, truncated)
+        assert not tool.switch_fits(image, function, s[:5] + [not s[5]])
         moved = s[:2] + [s[2] + 4] + s[3:]
         assert not tool.switch_fits(image, function, moved)
         assert not tool.switch_fits(image, function, s[:3] + [s[3][::-1] + [s[0]]] + s[4:])

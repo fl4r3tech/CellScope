@@ -80,11 +80,14 @@ class Image:
         size, count = struct.unpack_from(">HH", data, 0x36)
         self.data = data
         self.segs = []
+        self.executable = []
         for k in range(count):
-            kind, _, off, vaddr, _, filesz, memsz, _ = struct.unpack_from(
+            kind, flags, off, vaddr, _, filesz, memsz, _ = struct.unpack_from(
                 ">IIQQQQQQ", data, phoff + k * size)
             if kind == 1 and memsz:
                 self.segs.append((vaddr, off, filesz, memsz))
+                if flags & 1:
+                    self.executable.append(range(vaddr, vaddr + memsz))
 
     def mapped(self, addr):
         return any(va <= addr < va + memsz for va, _, _, memsz in self.segs)
@@ -420,19 +423,127 @@ def r2_in_file(image, functions):
     return own, elsewhere, wrong
 
 
+def _dispatch(function, jump, table, relative):
+    """Trace a local bctr dispatch back to its scaled index and unsigned guard.
+
+    Return (entry width, count), with None for an unguarded straight-line
+    dispatch. Reject unsupported chains instead of trusting a supplied count.
+    """
+    start = max(function.start, jump - 256)
+    if function.word(jump) != 0x4E800420:
+        return None
+    code = {a: insn(function.word(a)) for a in range(start, jump, 4)}
+
+    def writer(reg, before):
+        for a in range(before - 4, start - 1, -4):
+            if reg in code[a].writes:
+                return a
+        return None
+
+    mt = writer("ctr", jump)
+    if mt is None or code[mt].name not in ("mtctr", "mtspr"):
+        return None
+    dest = code[mt].ops[-1]
+    end = writer(dest, mt)
+    if end is None:
+        return None
+    if relative:
+        if code[end].name != "add":
+            return None
+        sources = code[end].ops[1:]
+    else:
+        sources = [dest]
+    for reg in sources:
+        load = writer(reg, end if relative else mt)
+        if load is None or code[load].name not in ("lwzx", "lwax", "ldx"):
+            continue
+        base, _, index = code[load].mem
+        if relative and (base not in sources or writer(base, end) != writer(base, load)):
+            continue
+        if table not in {v & LOW32 for v in function.tables.get(load, ()) if v is not None}:
+            continue
+        width = 8 if code[load].name == "ldx" else 4
+        if relative and width != 4:
+            return None
+        scale = writer(index, load)
+        if scale is None or code[scale].name not in ("rldic", "rldicr", "rlwinm"):
+            return None
+        _, src, shift, mask, *tail = code[scale].ops
+        if 1 << shift != width:
+            return None
+        if code[scale].name == "rldic":
+            bits = 64 - mask - shift
+        elif code[scale].name == "rlwinm":
+            if tail != [31 - shift]:
+                return None
+            bits = 32 - mask - shift
+        else:
+            if mask != 63 - shift:
+                return None
+            bits = 64 - shift
+
+        # The nearest branch must exclude the default on the fall-through arm.
+        for a in range(jump - 4, start - 1, -4):
+            branch = code[a]
+            if branch.op not in (16, 17, 18) and not (branch.op == 19 and branch.xo in (16, 528)):
+                continue
+            target, _, call = branch.flow(a)
+            if branch.op != 16 or call or a >= scale or a < target <= jump:
+                return None
+            bi = branch.word >> 16 & 31
+            if (branch.word >> 23 & 7, bi & 3) not in ((3, 1), (1, 0)):
+                return None
+            cmp = writer("cr%d" % (bi >> 2), a)
+            if cmp is None or code[cmp].op != 10:
+                return None
+            checked = "r%d" % (code[cmp].word >> 16 & 31)
+            count = (code[cmp].word & 0xFFFF) + (bi & 1)
+            if count < 2 or bits < (count - 1).bit_length():
+                return None
+            if checked != src:
+                # A low-byte copy may be compared before the original is scaled.
+                copy = writer(checked, cmp)
+                if (copy is None or code[copy].name != "rlwinm"
+                        or code[copy].ops[1:] != [src, 0, 32 - bits, 31]):
+                    return None
+                cmp = copy
+            if writer(src, scale) != writer(src, cmp):
+                return None
+            if any(i.flow(at)[2] or i.op == 17 for at, i in code.items() if cmp < at < a):
+                return None
+            return width, count
+        if start == function.start:
+            return width, None
+    return None
+
+
 def switch_fits(image, function, switch):
-    """The code reads that table in front of the jump, and the cases are what the
-    file has there."""
-    _, jump, table, targets, relative, _ = switch
-    if not any(table in {v & LOW32 for v in function.tables.get(at, ()) if v is not None}
-               for at in range(jump - 256, jump, 4)):
+    """Validate the bound and extent before comparing the supplied targets."""
+    start, jump, table, targets, relative, bounded = switch
+    end = function.start + 4 * len(function.words)
+    if start != function.start or jump % 4 or not start <= jump < end or len(targets) < 2:
         return False
-    for size, form in ((4, "I"), (8, "Q")):
-        raw = image.read(table, size * len(targets))
-        rows = struct.unpack(f">{len(targets)}{form}", raw) if raw else ()
-        if [(table + r if relative else r) & LOW32 for r in rows] == targets:
-            return True
-    return False
+    dispatch = _dispatch(function, jump, table, relative)
+    if dispatch is None:
+        return False
+    width, count = dispatch
+    if bounded is not (count is not None):
+        return False
+    if bounded and (count != len(targets) or count > 4096):
+        return False
+    rows = []
+    # Scan an unbounded table until its first invalid entry. Probe beyond
+    # the recovery cap to avoid certifying a capped prefix as complete.
+    for k in range(count if bounded else 257):
+        raw = image.read(table + k * width, width)
+        if not raw or len(raw) != width:
+            break
+        target = (int.from_bytes(raw, "big") + (table if relative else 0)) & LOW32
+        if (target % 4 or not start <= target < start + 0x20000
+                or not any(target in segment for segment in image.executable)):
+            break
+        rows.append(target)
+    return rows == targets and (bounded or len(rows) <= 256)
 
 
 def ask_cellscope(src, path):
@@ -485,7 +596,7 @@ def check(src, path, show=False, out=print):
     out(f"  r2: {own} functions have it in their descriptor, {elsewhere} have none and use one "
         f"that is in another's, {len(wrong)} fit neither" + "".join(
             f"\n    {a:#010x} r2 {r2:#x}" for a, r2 in wrong[:20]))
-    out(f"  switch tables: {good_tables} as in the file, {len(bad_tables)} not"
+    out(f"  switch tables: {good_tables} as in the file, {len(bad_tables)} unverified"
         + "".join(f" {a:#010x}" for a in bad_tables[:20]))
     out(f"  found here and not by CellScope: {more}")
     return not (total["DIFFERENT"] or wrong or bad_tables)
