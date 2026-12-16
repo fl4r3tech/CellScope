@@ -1,17 +1,13 @@
 # Verifying v0.6.2 end to end, beside Ps3GhidraScripts
 
-The measurements below describe the review through `6b4c2a4`. They predate
-the stricter wrapper, register and switch checks. In particular, the 24-program
-totals and exit codes below are historical results.
-
 This is what was run to check the issue #3 fixes, the numbers it gave, and every
 place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
 The statements about Ps3GhidraScripts themselves are checked in
 [PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
 
 The first runs were on Dec 14, 2026, on Linux, on my own setup, and they
-were repeated the same way on Dec 15 after the review fixes and the fixes that came
-after them. Only the tests have also run on Windows, in CI. Nobody else has repeated the runs on real programs.
+were repeated the same way on Dec 15 and Dec 16 after the review fixes and the fixes
+that came after them. Only the tests have also run on Windows, in CI. Nobody else has repeated the runs on real programs.
 
 ## 1. What was run
 
@@ -50,8 +46,8 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
-after that added more tests. At `6b4c2a4` there were 507. With Ghidra installed they passed.
-Without it, as in CI, both runners pass 506 and skip 1, the one that asks Ghidra
+after that added more tests. There are 520 now. With Ghidra installed they pass.
+Without it, as in CI, both runners pass 519 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -290,26 +286,26 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The 24 programs, as recorded at `6b4c2a4`:
+The 24 programs, measured again after the fifth review:
 
 | Programs | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
-| retail game | 107,121 | 118 | 10 | 0 | 163 of 211 |
+| retail game | 107,121 | 118 | 10 | 0 | 162 of 211 |
 | SDK-built PRX | 8,511 | 9 | 5 | 0 | 2 of 4 |
 | 14 PSL1GHT programs | 29,554 | 126 | 42 | 0 | 170 of 178 |
 | 8 Rust programs | 18,376 | 0 | 0 | 0 | none |
 
-The two public inputs are:
+Anyone can repeat these two:
 
 | Program | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
 | `psl1ght-sys-threadtest` | 1,661 | 9 | 3 | 0 | 12 of 12 |
 | `rust-hello-world-release` | 161 | 0 | 0 | 0 | none |
 
-The 57 that are not settled and the 58 tables it can't follow were traced by hand, and
+The 57 that are not settled and the 59 tables it can't follow were traced by hand, and
 CellScope is right in each. The table per program and the reasoning are in
-[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), "Each open case, traced by hand". Loop back
-edges are cut.
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), "Each open case, traced by hand" and, for the
+59th table, "Fifth review". Loop back edges are cut.
 
 "One path" requires two distinct known addresses. Unknown
 alternatives alone leave a match unsettled. More than 16 incoming states
@@ -322,26 +318,26 @@ So the exit code is 1 on 6 of the 24 programs, and 0 on the other 18, the two in
 
 | Program | Unverified tables |
 |---|---:|
-| retail game | 48 of 211 |
+| retail game | 49 of 211 |
 | SDK-built PRX | 2 of 4 |
 | `psl1ght-graphics-blitting` | 2 of 15 |
 | `psl1ght-graphics-blitting`, stripped | 2 of 15 |
 | `psl1ght-sys-msgdialog` | 2 of 14 |
 | `psl1ght-sys-msgdialog`, stripped | 2 of 14 |
 
-That makes 58. Each was traced by hand, and CellScope has the right cases in all 58.
+That makes 59. Each was traced by hand, and CellScope has the right cases in all 59.
 
 The first run of the script was at `ca80d5a`, and it found 84 wrong references: 19 in the
 retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), R3-5.
 
-The earlier run reported 13,781 additional candidate addresses in the retail
-game. These have not been individually validated.
+The script also lists 13,765 addresses in the retail game that CellScope does not give.
+They are candidates, and nobody has checked them one by one.
 
-The revised checker forgets volatile GPRs after an LV2 call and keeps
-unknown pointer values separate from the addresses of load slots. For switches
-it requires a consistent base and checks for branches past the guard on the
-supplied control-flow graph. Unrecognized entries can leave a table unverified.
+The checker forgets the volatile registers after an LV2 call, and keeps an unknown
+pointer apart from the address it was loaded from. For a switch it wants one table
+address on every path, and looks for branches that skip the limit. A way in that it
+can't read leaves the table unverified.
 
 ## 9. What each instruction writes
 

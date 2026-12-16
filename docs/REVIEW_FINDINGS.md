@@ -1331,3 +1331,69 @@ The 22 PSL1GHT and Rust programs were run through `check_references.py` again: t
 | Check | Recorded before | Now |
 |---|---|---|
 | Tests, both runners | 504 and 1 skipped without Ghidra | 506 and 1 skipped. 2 are new |
+
+## Fifth review: findings on `6b4c2a4`
+
+11 rows. The reviewer sent one patch for all of them with 8 tests. Each of the 8 fails at `6b4c2a4` and passes with the patch, which went in as it came (`feb97e4` and `44044cc`). Every result below was then measured again, and two more things were found and fixed on the way.
+
+| ID | Finding | Status | Test that fails without the fix |
+|---|---|---|---|
+| R5-1 | A store through `r13` after the `sc` was taken for `errno`, so the function got the syscall's name. The base register does not show what the data is | **confirmed**, fixed. Any thread-local access stops the naming. The site keeps its number | `test_unidentified_thread_data_stops_naming` |
+| R5-2 | The README and the roadmap listed features of v0.6 as plans | **confirmed**, fixed | `test_the_roadmap_does_not_promise_what_v06_has` |
+| R5-3 | `check_references.py` kept the volatile registers over an `sc` | **confirmed**, fixed | `test_checker_forgets_volatile_registers_at_sc` |
+| R5-4 | A callee that copies its return address with `addi r0, r30, 0` was taken for code that reads its own address | **confirmed**, fixed, and widened (see below) | `test_return_address_copies` |
+| R5-5 | A `bcl` that always branches, to a real callee, kept the argument registers in `struct` and in the call arguments | **confirmed**, fixed. Only the one to the next instruction keeps them | `test_bcl_to_a_callee_clobbers_arguments` |
+| R5-6 | `judge` counted an unknown pointer before it looked at the kind of the reference, so a wrong load slot was "not settled" and not "different" | **confirmed**, fixed | `test_unknown_pointee_cannot_hide_wrong_slot` |
+| R5-7 | The switch check took a value of the index for the address of the table | **confirmed**, fixed | `test_scaled_index_is_not_the_table` |
+| R5-8 | The switch check did not see a branch that enters below the compare and skips the limit | **confirmed**, fixed | `test_guard_cannot_be_entered_below_compare` |
+| R5-9 | `check_sleigh.py` passed when Ghidra decoded fewer words, or none | **confirmed**, fixed. It wants the 24,296 and 8,008 of Ghidra 12.2 | `test_sleigh_cannot_lose_its_decodes_silently` |
+| R5-10 | The text did not say that Capstone's register lists are corrected in `tests/capstone_writes.py`, nor that some of the 57 open addresses are worked out and not loaded | **confirmed**, the text is fixed | `test_the_text_says_where_capstone_is_corrected_and_that_addresses_are_worked_out` |
+| R5-11 | The totals of the 24 programs were older than the checker they describe | **confirmed**. They are measured again | `test_the_totals_of_the_24_programs_are_the_same_in_every_text` |
+
+The check of R5-9 sees a lower count. It can't see one word lost and another gained.
+
+### The older tests the patch changed
+
+* `test_review2_wrapper_names.py`: a store through `r13` is a new case that must get no name. The case "checks and returns on both paths" has a `nop` where that store was, so the branch and both returns are still tested.
+* `test_review_syscalls.py`: the function with the `errno` shape must have no name now, where it had to have one. Sony's shape must still have one, and both sites must be found.
+
+Run against the old code, the new versions fail on the `r13` case and on nothing else. The old versions fail on the new code for the same case and nothing else.
+
+### Found next to them, fixed
+
+* **More ways to copy the return address (R5-4).** The patch knew the six forms with an immediate of 0. `and`, `addic`, `rldicl`, `rldicr`, `rlwinm` and `extsw` can copy an address too, and so can a store to the stack and a load from it. Each was still taken for a read of its own address. `test_every_way_to_copy_the_return_address_keeps_the_call` fails without the fix, and `test_a_changed_address_is_no_copy` holds the other side. No program tested has one.
+* **`check_references.py --list` named only the first 20 unverified tables.** It names them all now.
+
+### The runs, `6b4c2a4` against now
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11.
+
+| Check | `6b4c2a4` | Now |
+|---|---|---|
+| Tests, both runners | 506 and 1 skipped without Ghidra | 519 and 1 skipped. With Ghidra 520 |
+| Sites in the 24 programs | 1,442, 1,440 numbered | the same, address by address |
+| Functions named after their syscall | 5 | the same 5. None of them touches thread-local data |
+| Functions | 34,632 | the same starts and ends |
+| References, by kind | 454,203 | the same |
+| Call arguments, `struct`, signatures, hook sites, names, strings | | the same |
+| Switch tables | 393 | the same limits and targets |
+| `check_references.py` | 0 different, 253 "one path", 57 "not settled", 58 tables unverified | the same answer for each reference, 59 tables unverified |
+| `check_sleigh.py` | 32,304 decoded, 26,050 the same, 6,254 with a reason, 0 without | the same |
+| `allpaths.py` | the same number on the 1,440 numbered sites | the same |
+| SDK-built PRX by hand, default and with `--clean-conflicting-data` | 27,008 and 65,260 instructions | the same, line by line |
+| `ghidra-import`, the 24 programs | exit code 0, 0 errors | the same |
+| Ghidra smoke test | 77 of 77 | the same |
+
+The dumps of the 24 programs are the same byte for byte.
+
+**The 59th table.** It is in the retail game and has 25 rows. Two arms of the function lead to its load. The first has the compare the checker reads. The second has its own `cmplwi` with the same limit, 0x18, on the same low byte of its own index, loads the table's address from the same TOC slot, scales the index the same way and then jumps in behind the first one's scaling. So the limit holds on both ways in, and 25 rows is right. The targets are the 25 rows of the file, and the word behind them is no address in the function. The checker wants one compare and is right to leave this one open. The 57 references and the other 58 tables are the ones that were traced before, with the same code around them.
+
+### Against v0.6.1
+
+| Programs | Sites | Functions | References | Switch tables | `struct` accesses |
+|---|---|---|---|---|---|
+| retail game | 0 to 453 | 18,349, the same | 255,600 to 270,159 | 204 to 211 | 26,826 to 53,348 |
+| SDK-built PRX | 0 to 7 | 847 to 841, 6 were false | 19,192 to 20,026 | 4, the same | 434 to 813 |
+| 22 PSL1GHT and Rust programs | 0 to 982 | see below | see the chunks above | 0 to 178 | more in each |
+
+Both were given the same 22 programs, and the function starts were held to the symbols of the program, the stripped ones to the symbols of their twin. v0.6.1 missed up to 556 functions in one program. Now none is missing in any of the 22, and no start that went away was a function: each was a descriptor or a place in the code where no symbol starts.

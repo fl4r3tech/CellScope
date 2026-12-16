@@ -80,7 +80,7 @@ Engine-specific analyses plug in as [extensions](#extensions).
 - TOC (`r2`) base resolution with a **confidence score**
 - ELF symbol tables, from `.symtab` and `.dynsym` or through `PT_DYNAMIC` when
   the section headers are gone
-- Syscalls: `sc` instructions, numbered from the value `r11` holds there. The review at `6b4c2a4` measured
+- Syscalls: `sc` instructions, numbered from the value `r11` holds there. Tested on
   24 programs: 1,442 sites, 1,440 of them numbered, and a second check built on
   Capstone gets the same 1,440 numbers. The other 2 are listed as unknown. Names come
   from a table of 112 numbers that psdevwiki and RPCS3 both name the same call (99

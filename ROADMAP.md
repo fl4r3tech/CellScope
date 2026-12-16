@@ -1,6 +1,6 @@
 # Roadmap
 
-The first section describes features in v0.6. Plans for future work follow.
+The first section is what v0.6 added. The plans for later versions follow.
 
 ## v0.6: make Ghidra's PS3 output readable
 
@@ -13,8 +13,8 @@ The first section describes features in v0.6. Plans for future work follow.
 - **Switch-table recovery.** A PPC64 `switch` statement indexes a jump table
   that is addressed through the TOC. Ghidra usually cannot follow it, so it cuts
   the function in half.
-- **Function-pointer calls.** Calls through 8-byte `{code, toc}` descriptors,
-  can resolve when CellScope can recover the descriptor and target.
+- **Function-pointer calls.** Calls through 8-byte `{code, toc}` descriptors
+  resolve to their targets when CellScope can recover the descriptor and target.
 
 ## Later
 
