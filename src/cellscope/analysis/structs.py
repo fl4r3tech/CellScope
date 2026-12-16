@@ -708,7 +708,7 @@ class StructRecoverer:
                             # seeded normally rather than via the field again.
                             queue.append((ins.target, reg, v.offset, depth + 1))
                 drop_volatile()
-            elif cat == ppc.CAT_BRANCH_REG and ins.link:
+            elif ins.clobbers_arguments:
                 drop_volatile()
 
             # What it wrote and was not worked out above is unknown from here on:

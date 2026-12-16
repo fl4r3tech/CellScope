@@ -146,13 +146,11 @@ class CallSiteScanner:
                             site.arg_strings[r] = s
                 site.float_args = set(float_written)
                 index.add(site)
-                for r in range(3, 13):
-                    regs.set(r, None)
-                regs.set(0, None)
-                float_written.clear()
-                continue
 
-            float_written |= ppc.writes(ins).fpr
+            if ins.clobbers_arguments:
+                float_written.clear()
+            else:
+                float_written |= ppc.writes(ins).fpr
 
             self._step(ins, regs)
 
@@ -230,7 +228,8 @@ class CallSiteScanner:
         if ins.mnemonic == "mr":
             regs.set(ins.rt, regs.get(ins.ra))
             return
-        if cat == ppc.CAT_BRANCH_REG and ins.link:
+        if ins.clobbers_arguments:
+            regs.set(0, None)
             for r in range(3, 13):
                 regs.set(r, None)
 

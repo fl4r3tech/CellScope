@@ -127,3 +127,18 @@ def test_a_switch_leads_to_its_cases_and_an_unknown_jump_to_what_nothing_else_do
     known = _Flow(insns, Function(F, F + 24, switches=[switch]))
     unknown = _Flow(insns, Function(F, F + 24))
     assert known.successors[F] == [F + 8, F + 16] == unknown.successors[F]
+
+
+def test_conditional_calls_drop_volatile_pointers_and_arguments():
+    from cellscope.analysis.callsites import CallSiteScanner
+    from test_review3_own_address import G, _analyzer
+
+    for call in (S.bne(F + 4, F - 0x20) | 1, 0x4C820021, 0x4C820421):
+        assert _offsets([S.mr(31, 3), call, S.lwz(5, 3, 8), S.lwz(6, 31, 12)]) == [12]
+        words = [S.li(0, 1), S.li(3, 7), S.li(31, 9), 0xC0210008,
+                 call, S.mr(4, 0), S.mr(5, 31), S.bl(F + 28, G), S.BLR]
+        an = _analyzer(words)
+        sites = CallSiteScanner(an.space, an).scan().sites
+        (site,) = [s for s in sites if s.addr == F + 28]
+        assert site.args == {5: 9}
+        assert not site.float_args

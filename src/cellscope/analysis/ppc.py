@@ -238,6 +238,11 @@ class Insn:
         return self.link
 
     @property
+    def clobbers_arguments(self) -> bool:
+        """Preserve the unconditional bcl used for PC acquisition."""
+        return self.link and (self.category != CAT_BRANCH_COND or not self.branches_always)
+
+    @property
     def is_return(self) -> bool:
         return self.raw == BLR
 
