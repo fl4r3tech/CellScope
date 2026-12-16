@@ -318,9 +318,9 @@ with that one file.
 - For a PRX built with Sony's SDK, use `cellscope ghidra-import`. Ghidra puts the symbols
   of such a file at the wrong addresses, with data over the code. If you load it by hand,
   the scripts move the symbols and leave that data, because you could have made it, and
-  it blocks disassembly. `--clean-conflicting-data` as a script argument clears it, on the
-  first run only. The Script Manager has no field for script arguments, so this works
-  with the headless analyzer.
+  it blocks disassembly. In the Ghidra window the scripts ask whether to clear it. With the
+  headless analyzer, pass `--clean-conflicting-data` as a script argument. Either way it
+  works on the first run only.
 - CellScope refuses to set `r2` when its confidence is below 50%, because a wrong
   `r2` makes every TOC reference point somewhere plausible but false. That is
   worse than having none.
@@ -428,7 +428,7 @@ tools/                 assess_hook_sites.py, ghidra_smoke.py, release_check.py,
                        gen_cli_docs.py
 docs/                  TESTING_IN_GHIDRA.md, EXTENSIONS.md, CLI.md, SUBMITTING.md
 tests/                 synthetic PPU ELF + synthetic PRX, two small open source
-                       programs (tests/corpus), 485 tests
+                       programs (tests/corpus), 490 tests
 ```
 
 `tests/synthetic.py` builds a small PPC64 big-endian executable that contains, by

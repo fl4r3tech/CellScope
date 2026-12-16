@@ -46,7 +46,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 485 now, and both runners pass 485 of 485 with
+after that added more tests. There are 490 now, and both runners pass 490 of 490 with
 0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -75,9 +75,9 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`71/71 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 18
+`77/77 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 24
 for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
-6 were first made at `fe6f829` and repeated on Dec 15, 2026 after each round of fixes,
+6 were first made at `fe6f829` and repeated on Dec 15 and 16, 2026 after each round of fixes,
 with the same results for the retail game, apart from the three counts in section 6.
 
 ## 3. Syscalls

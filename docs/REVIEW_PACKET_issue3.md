@@ -341,7 +341,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 485 now, and both runners pass 485 of 485 with
+after that added more tests. There are 490 now, and both runners pass 490 of 490 with
 0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -370,9 +370,9 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`71/71 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 18
+`77/77 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 24
 for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
-6 were first made at `fe6f829` and repeated on Dec 15, 2026 after each round of fixes,
+6 were first made at `fe6f829` and repeated on Dec 15 and 16, 2026 after each round of fixes,
 with the same results for the retail game, apart from the three counts in section 6.
 
 #### 3. Syscalls
@@ -788,12 +788,19 @@ Corrected while this release was in review:
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
-- **A fourth review** gave 15 more, 4 of them blocking. 3 of those are fixed: the `bc` that
-  always branches, the function right behind its caller, and the PRX repair, which deleted
-  data that you could have made yourself. The last one is open: after an `sc`, CellScope
-  still holds what `r3` had before, so a switch on the result of a syscall can get the
-  bound of an older value. No switch in the 24 programs changed when that was tried. The
-  other 11 are open too, most of them about what `check_references.py` proves.
+- **A fourth review** gave 15 more, 4 of them blocking. Those 4 are fixed. The other 11 are
+  open, most of them about what `check_references.py` proves.
+  - After an `sc`, CellScope still held what the registers had before, so a switch on the
+    result of a syscall could get the bound of an older value. It now forgets `r0` and `r3`
+    to `r12` there. Sites, numbers and switch tables of the 24 programs are the same. 107
+    calls show fewer known arguments, 35 of them in the retail game, because those values
+    were set before a syscall.
+  - A `bc` that always branches counted as conditional, so an `sc` word in data behind it
+    became a site. No program tested has one.
+  - A function right behind its caller that keeps `lr` in a register and calls something was
+    not found, or code that reads its own address was cut in two. What goes back into `lr`
+    after the call now decides. No program tested has either.
+  - The PRX repair deleted data that you could have made yourself. See "Changed".
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
@@ -818,7 +825,9 @@ Corrected while this release was in review:
   address and length. For destructive cleanup on the first repair, pass
   `--clean-conflicting-data` to `ghidra-import`, `PS3_Analyze.py`, or
   `PS3_ImportSymbols.py` (after the symbol file). Matching undefined data can
-  be user-created. A corrected import normally has nothing to clean.
+  be user-created. A corrected import normally has nothing to clean. In the Ghidra
+  window, where a script can't be given an option, the two scripts ask instead, and
+  "No" keeps the data. Their last line says how many pieces were kept.
 - **`ghidra-import` takes its options only in full**, so `--clean` or `--over` is an error.
 - **`ghidra-import` now exits with code 1 when a part of the import fails.** The last
   lines list each part that failed, and the project is still saved. Before, it exited
@@ -891,7 +900,7 @@ Running this on the 24 programs turned up more bugs in CellScope that you didn't
 - In the body of a loop CellScope could use what a register held before the loop's test changed it. 19 references of the retail game pointed at the wrong address because of that.
 - The `struct` command gave wrong field offsets after loads like `lwzu`, which also move their base register, and where two paths of a function meet.
 - On PSL1GHT programs the entry point was given as the address of its descriptor and not of the code.
-- If you load an SDK-built PRX into Ghidra by hand, the scripts now move the symbols that Ghidra misplaces, 1,446 on the one PRX I tested. The data Ghidra put over the code stays unless you pass `--clean-conflicting-data`, because the scripts can't tell it from data of yours. `ghidra-import` gets it right without that.
+- If you load an SDK-built PRX into Ghidra by hand, the scripts now move the symbols that Ghidra misplaces, 1,446 on the one PRX I tested. The data Ghidra put over the code stays unless you say otherwise, because the scripts can't tell it from data of yours. In the Ghidra window they ask, and headless you pass `--clean-conflicting-data`. `ghidra-import` gets it right without that.
 
 One change to know about if you run it from a script: `ghidra-import` used to exit with code 0 even when parts of the import failed. Now that's a 1, and a 2 means the import wasn't done. `--allow-errors` brings back the 0 for failed parts.
 
@@ -931,7 +940,7 @@ What changed in this packet because of them:
 * **The known limitations that earlier drafts listed are fixed** (chunk 7e): references
   lost behind float loads, `struct` after a load that moves its base, the entry point of
   PSL1GHT programs, and an SDK-built PRX loaded into Ghidra by hand (since the fourth
-  review only with `--clean-conflicting-data`). What is left is two facts about the test
+  review only when the cleanup is chosen). What is left is two facts about the test
   files, at the end of section 5.
 
 A second review, of the branch at `2a09f19`, gave 18 more findings, 3 of them
@@ -944,9 +953,10 @@ them. R3-15 is the text of the pull request, which the maintainer posts. R3-17 i
 limit as R2-18. Since R3-5, data references have a second check that anyone can run.
 
 A fourth review, of the branch at `6581e09`, gave 15 more, 4 of them blocking: R4-1 to
-R4-15 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). R4-1, R4-3 and R4-4 are fixed. **R4-2 is
-open and blocking**: a switch bound from before an `sc` outlives it. R4-5 to R4-15 are not
-worked on yet. R4-5 to R4-8 are about what `check_references.py` proves.
+R4-15 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). The 4 blocking ones, R4-1 to R4-4, are
+fixed. R4-12 is the text of the pull request, which the maintainer posts. The others are
+open: R4-5 to R4-8 and R4-13 are about what `check_references.py` proves, R4-9 to R4-11
+about the analysis and one test, and R4-14 and R4-15 about what a reviewer can't run.
 
 | ID | Area | Finding | Severity given | Result |
 |---|---|---|---|---|

@@ -985,7 +985,7 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 
 ## Fourth review: findings on `6581e09`
 
-15 rows, 4 of them blocking (R4-1 to R4-4). The reviewer wrote a patch with a test for each of the four. Every patch was checked the same way: its new test has to fail at `6581e09` and pass with the patch, every other test has to pass, and the 24 files are run again. R4-5 to R4-15 are not worked on yet: they are about what `check_references.py` proves (R4-5 to R4-8, R4-13), conditional calls in `struct` and call arguments (R4-9), a base of `r0` (R4-10), the coverage count of the write table (R4-11), the text of pull request 4 (R4-12) and what a reviewer can't run (R4-14, R4-15).
+15 rows, 4 of them blocking (R4-1 to R4-4). The reviewer wrote a patch with a test for each of the four. Every patch was checked the same way: its new test has to fail at `6581e09` and pass with the patch, every other test has to pass, and the 24 files are run again. That took two rounds: one patch was sent back, and two more followed up on what the first round found. R4-5 to R4-11 and R4-13 are open. Nobody has reproduced them here yet, so the table gives them in the reviewer's words and not as confirmed.
 
 | ID | Follows | Finding | Severity given | Status |
 |---|---|---|---|---|
@@ -993,6 +993,17 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 | R4-2 | R3-1, switch bounds | An `sc` writes nothing, so a bound on `r3` from before it outlives it | blocking | **confirmed**, fixed with the second version of the patch |
 | R4-3 | R3-14, own address | A function right behind its caller that keeps `lr` in a register, calls something and puts `lr` back is taken for a read of the own address | blocking | **confirmed**, fixed |
 | R4-4 | R3-4, PRX repair | Undefined data a user made goes when it looks exactly like what the loader would have made | blocking | **confirmed**, fixed by keeping it. Clearing is an option now, and loading a PRX by hand pays for it, see below |
+| R4-5 | R3-5, data references | `check_references.py` joins the values of each register by itself where paths meet, so it can accept an address that no path gives | should fix | open, not checked |
+| R4-6 | R3-5, data references | A reference counts as "one path" also when the other value is unknown, which does not show a different address | should fix | open, not checked |
+| R4-7 | R3-5, data references | The switch check reads as many targets as CellScope gives, so a table cut short passes | should fix | open, not checked |
+| R4-8 | R3-5, data references | The check takes function bounds, `r2`, switch targets and the relocated image from CellScope, so "runs without CellScope" is too much | should fix | open, not checked |
+| R4-9 | R3-8, `struct` | A conditional call does not clear the volatile registers, in `struct` and in the call arguments | should fix | open, not checked |
+| R4-10 | R3-6, references | A load or store with RA 0 uses the value held in `r0`, where the PPU takes zero | should fix | open, not checked |
+| R4-11 | R3-7, write table | The test's coverage groups encodings, so one that Capstone can't read is excused when another of its group was compared | should fix | open, not checked |
+| R4-12 | R3-15, pull request text | The text on GitHub is out of date | should fix | new text ready, the maintainer posts it |
+| R4-13 | R3-16, release text | The test looks for two words and three numbers, and can't tell when a count is read for more than it shows | should fix | open, not checked |
+| R4-14 | R3-17, reproducing | The retail game, the SDK-built PRX and 20 corpus programs are not available to others | minor | a limit, as R2-18 and R3-17 |
+| R4-15 | the reviewer's runs | The reviewer could not run the code or the tests | should fix | no fault named. The four CI jobs run the tests in public |
 
 ### R4-1: a `bc` that always branches
 
@@ -1065,7 +1076,7 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 
 **Not run.** The question was answered on the stand-in and not by a click in a Ghidra window. The summary is also printed when nothing was kept, and then it says `kept 0 data units` and still names the option.
 
-### The last runs of this round
+### The last runs of the first round
 
 On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11, at the commit of R4-4, the last one that changes code. The commit after it changes text only.
 
@@ -1084,4 +1095,23 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 
 R4-1 and R4-3 change nothing here because no file has the pattern: none has a `bc` that always branches inside a function, and none has a `bl` that the own address rule answers for.
 
-R4-2 is open and blocking, and R4-5 to R4-15 are not worked on yet.
+R4-2 was open after this round.
+
+### The last runs of the second round
+
+The second patches for R4-2, R4-3 and R4-4, on the same tools, at the commit of R4-4's, the last one that changes code. The commit after it changes text only.
+
+| Check | Recorded at `d273343` | Now |
+|---|---|---|
+| Tests, both runners | 485, 0 skipped | 490, 0 skipped. 5 are new: 3 for R4-2, 1 for R4-3, 1 for R4-4 |
+| 22 corpus programs, sites | 982, 982 numbered | the same |
+| `allpaths.py` | 982 of 982, retail game 451 of 451 with the other 2 not settled, SDK-built PRX 7 of 7 | the same |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 270,159 references, 211 switch tables | the same |
+| SDK-built PRX | 7 sites, 841 functions, 20,026 references, 4 of 4 switch tables | the same |
+| Calls with fewer known arguments, the 24 files | | 107, and 35 of them in the retail game, 0 in the SDK-built PRX |
+| `check_references.py`, the 24 files | 0 different, 0 not settled, 163,562 of 163,872 the same, 310 right on one path | the same |
+| `ghidra-import`, the 24 files | exit code 0, 0 errors | the same |
+| SDK-built PRX loaded by hand | 65,260 instructions with the cleanup, 27,005 without it | the same |
+| Ghidra smoke test | 71 of 71 | 77 of 77, 6 of them new |
+
+The call arguments are the only thing in the analysis that changed, and R4-2 is the cause: a value set before an `sc` is not shown at a call behind it any more.

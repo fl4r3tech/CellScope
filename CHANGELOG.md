@@ -187,12 +187,19 @@ Corrected while this release was in review:
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
-- **A fourth review** gave 15 more, 4 of them blocking. 3 of those are fixed: the `bc` that
-  always branches, the function right behind its caller, and the PRX repair, which deleted
-  data that you could have made yourself. The last one is open: after an `sc`, CellScope
-  still holds what `r3` had before, so a switch on the result of a syscall can get the
-  bound of an older value. No switch in the 24 programs changed when that was tried. The
-  other 11 are open too, most of them about what `check_references.py` proves.
+- **A fourth review** gave 15 more, 4 of them blocking. Those 4 are fixed. The other 11 are
+  open, most of them about what `check_references.py` proves.
+  - After an `sc`, CellScope still held what the registers had before, so a switch on the
+    result of a syscall could get the bound of an older value. It now forgets `r0` and `r3`
+    to `r12` there. Sites, numbers and switch tables of the 24 programs are the same. 107
+    calls show fewer known arguments, 35 of them in the retail game, because those values
+    were set before a syscall.
+  - A `bc` that always branches counted as conditional, so an `sc` word in data behind it
+    became a site. No program tested has one.
+  - A function right behind its caller that keeps `lr` in a register and calls something was
+    not found, or code that reads its own address was cut in two. What goes back into `lr`
+    after the call now decides. No program tested has either.
+  - The PRX repair deleted data that you could have made yourself. See "Changed".
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
@@ -217,7 +224,9 @@ Corrected while this release was in review:
   address and length. For destructive cleanup on the first repair, pass
   `--clean-conflicting-data` to `ghidra-import`, `PS3_Analyze.py`, or
   `PS3_ImportSymbols.py` (after the symbol file). Matching undefined data can
-  be user-created. A corrected import normally has nothing to clean.
+  be user-created. A corrected import normally has nothing to clean. In the Ghidra
+  window, where a script can't be given an option, the two scripts ask instead, and
+  "No" keeps the data. Their last line says how many pieces were kept.
 - **`ghidra-import` takes its options only in full**, so `--clean` or `--over` is an error.
 - **`ghidra-import` now exits with code 1 when a part of the import fails.** The last
   lines list each part that failed, and the project is still saved. Before, it exited
