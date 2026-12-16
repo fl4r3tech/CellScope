@@ -28,7 +28,7 @@ from typing import Dict, List, Optional, Sequence
 
 from ..elf.elffile import AddressSpace
 from . import ppc
-from .xrefs import REF_BRANCH, REF_CALL, CodeAnalyzer
+from .xrefs import CONTROL_FLOW, CodeAnalyzer
 
 SAFE = "safe"
 CARE = "needs-care"
@@ -139,7 +139,7 @@ def assess_patch_site(
         froms = [
             r.frm
             for r in analyzer.refs_to_address(target)
-            if r.kind in (REF_BRANCH, REF_CALL)
+            if r.kind in CONTROL_FLOW
         ]
         if froms:
             out.inbound[target] = froms
@@ -174,6 +174,9 @@ def assess_patch_site(
     # established.
     clobbered = []
     for ins in ppc.decode_stream(data, addr):
+        if not ppc.on_the_ppu(ins):
+            clobbered.append(f"+{ins.addr - addr}: not a PPU instruction, so it may be data")
+            continue
         written = ppc.writes(ins)
         if "ctr" in written.special:
             clobbered.append(f"+{ins.addr - addr}: sets ctr")

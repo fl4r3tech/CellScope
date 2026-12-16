@@ -248,6 +248,13 @@ def test_the_syscall_search_and_the_hook_check_go_by_it_too():
         assert any("r12" in r for r in reasons) == hit, hex(word)
 
 
+def test_a_hook_over_a_word_that_is_no_instruction_says_so():
+    space, an = _walk([V.cmplwi(7, 3, 1), 0x14, S.NOP, S.NOP, S.li(3, 0), S.BLR])
+    out = assess_patch_site(space, an, CODE, 4)
+    assert out.verdict == "needs-care"
+    assert [r for r in out.reasons if r.startswith("+")] == ["+4: not a PPU instruction, so it may be data"]
+
+
 def test_struct_offsets_and_signatures_end_with_a_multiple_load():
     for word in (_d(46, 31, 4, 0), _d(46, 29, 4, 0), _x(597, 30, 4, 8)):
         space, an = _walk([S.mr(31, 3), word, S.lwz(5, 31, 0x10), S.BLR])

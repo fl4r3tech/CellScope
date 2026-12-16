@@ -382,21 +382,18 @@ def _reached_from_later(space, lo: int, hi: int, sc_addr: int) -> bool:
     return False
 
 
-def _reached_code(analyzer, fn) -> Optional[set]:
-    """Every instruction address in *fn* that some path gets to, or None.
+def _follow(analyzer, fn, entries) -> Optional[set]:
+    """Every instruction address in *fn* that some path from *entries* gets to.
 
     The code walk reads a function from top to bottom, so it also decodes data
-    that a branch jumps over. This follows the branches instead, from the
-    function's start, its recovered switch cases and every place in it that
-    another function refers to. None means it cannot be told: a computed jump
-    whose targets are not known could go anywhere in the function.
+    that a branch jumps over. This follows the branches and the recovered switch
+    cases instead. None means it cannot be told: a computed jump whose targets
+    are not known could go anywhere in the function.
     """
     from ..analysis import ppc
 
     cases = {sw.addr: sw.targets for sw in fn.switches}
-    stack = [fn.start]
-    stack.extend(x for x in range(fn.start, fn.end, 4)
-                 if any(ref.func != fn.start for ref in analyzer.refs_to.get(x, ())))
+    stack = list(entries)
     reached = set()
     while stack:
         x = stack.pop()
@@ -418,6 +415,51 @@ def _reached_code(analyzer, fn) -> Optional[set]:
                     or (ins.category == ppc.CAT_BRANCH_REG and ins.branches_always)):
                 continue
         stack.append(x + 4)
+    return reached
+
+
+def _reached_code(analyzer, starts) -> Dict[int, Optional[set]]:
+    """What :func:`_follow` finds in each function of *starts*.
+
+    A function is entered where a jump or call of another function lands in it,
+    and that jump has to run itself, so the functions it comes from are followed
+    too, until nothing new is reached. One that a descriptor, a symbol or the
+    sweep found is entered at its start whoever calls it. A data reference
+    never counts: reading a word does not make it code.
+    """
+    from ..analysis.xrefs import CONTROL_FLOW
+
+    functions = analyzer.functions
+    ways_in = {}  # function start -> jumps into it from other functions
+    todo = [s for s in starts if functions[s].end > functions[s].start]
+    while todo:
+        start = todo.pop()
+        if start in ways_in:
+            continue
+        fn = functions[start]
+        ways_in[start] = [ref for x in range(fn.start, fn.end, 4)
+                          for ref in analyzer.refs_to.get(x, ())
+                          if ref.kind in CONTROL_FLOW and ref.func != start]
+        todo.extend(ref.func for ref in ways_in[start] if ref.func in functions)
+
+    entries = {}
+    for start, refs in ways_in.items():
+        only_called = (functions[start].source.startswith("call from")
+                       and any(ref.to == start for ref in refs))
+        entries[start] = set() if only_called else {start}
+    reached = {start: _follow(analyzer, functions[start], entries[start]) for start in ways_in}
+    changed = True
+    while changed:
+        changed = False
+        for start, refs in ways_in.items():
+            for ref in refs:
+                # A jump from a function that is not listed, or that cannot be
+                # followed, may run.
+                source = reached.get(ref.func)
+                if ref.to not in entries[start] and (source is None or ref.frm in source):
+                    entries[start].add(ref.to)
+                    reached[start] = _follow(analyzer, functions[start], entries[start])
+                    changed = True
     return reached
 
 
@@ -450,11 +492,11 @@ def find_syscalls(analyzer, table: Optional[SyscallTable] = None) -> List[Syscal
     table = table if table is not None else SyscallTable.load_default()
     out: List[SyscallStub] = []
     seen = set()
-    for start in sorted(analyzer.functions):
+    with_sites = [a for a in sorted(analyzer.functions) if analyzer.functions[a].syscall_sites]
+    reached_in = _reached_code(analyzer, with_sites)
+    for start in with_sites:
         fn = analyzer.functions[start]
-        if not fn.syscall_sites:
-            continue
-        reached = _reached_code(analyzer, fn) if fn.end > fn.start else None
+        reached = reached_in.get(start)
         if reached is not None:
             # A word no path gets to is data between the instructions.
             fn.syscall_sites = {a: n for a, n in fn.syscall_sites.items() if a in reached}

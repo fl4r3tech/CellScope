@@ -738,7 +738,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | ID | Area | Finding | Severity given | Status | Evidence and fix |
 |---|---|---|---|---|---|
 | R3-1 | A3, switch tables | A float load or store that also moves its base (`lfsu`) between the compare and the branch leaves the old bound on the index, so a switch keeps too few cases. A regression of chunk 7e | blocking | **confirmed**, fixed | Reproduced at `e130b01`: `cmplwi cr7,r3,1; lfsu f1,4(r3); bgt cr7` gave a switch with 2 cases, exact, where the count is not known. Cause: the part that drops a range check looked at one register per instruction, and for `lfsu` that one is a float register. The same held for `lwzu`, `stwu`, `lmw` and `lswi`, and for a second write of the condition field (`fcmpu cr7`, `mcrf`, `crxor`, `mtcrf`), which the review did not name. Fix: class A below |
-| R3-2 | R2-3, syscall discovery | A data reference from another function makes a data word between instructions count as reached, so `0x44000002` there becomes a site. A regression of chunk 7e | blocking | pending, chunk 8 |  |
+| R3-2 | R2-3, syscall discovery | A data reference from another function makes a data word between instructions count as reached, so `0x44000002` there becomes a site. A regression of chunk 7e | blocking | **confirmed**, fixed | Reproduced at `e130b01`: `b` over the word, and an `lfsu` in another function that reads it, gave a site. Chunk 7e did not cause the rule, it made the reference: any data reference from another function counted as a way in. Fix: class B below |
 | R3-3 | R2-2, register tracking | `lmw` and `lswi` load several registers, and only the first one was dropped. `li r11,801; lmw r10,0(r3); sc` is numbered 801 | blocking | **confirmed**, fixed | Reproduced at `e130b01` with `lmw r10,0(r3)` and `lswi r10,r3,8`, both for the syscall number and for what `r11` pointed at, and `lswx` does the same. `struct` and the hook check missed them too. So did `tools/verification/allpaths.py`, our second check, because Capstone names only the first register of these. Fix: class A below, and the two instructions are spelled out in `allpaths.py` |
 | R3-4 | L3, PRX symbols | Both scripts clear data whose type name starts with `undefined`, so a type of the user's named `undefined_custom` is deleted | blocking | pending, chunk 8 |  |
 | R3-5 | L5, references | The new references and switch tables of chunk 7e are checked by a script and dumps the reviewer does not have | should fix | pending, chunk 9 |  |
@@ -761,7 +761,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 
 **Fix.** One table in `analysis/ppc.py` has an entry for each instruction of the PPU: general, float and vector registers, condition fields, `lr`, `ctr` and `xer`. `ppc.writes` reads it. The parts that track registers (the code walk with its switch bounds, call arguments, syscall numbers, `struct`, signatures, hook sites) no longer decide what is written. Each works out the values it can, and everything else in the table's answer is dropped for it, so an instruction it has no rule for can't leave an old value behind. A word that is no PPU instruction counts as a write of whatever its fields could name. FPSCR, VSCR and MSR are not in the table, because nothing here tracks them.
 
-**Test.** `tests/test_review3_register_writes.py`, 11 plain tests. All fail at `e130b01`: 9 on a wrong result, and 2 because there was no `ppc.writes` to ask. One compares the table with Capstone 6.0.0a11 over every primary and extended opcode, 14 sets of register fields for the plain opcodes and 8 for the others, 101,588 words: the sets are equal for each word both know, none missing and none extra. `tests/capstone_writes.py` lists the six places where Capstone's own answer is completed from the manual. Capstone can't decode 12 of the table's instructions (`lvlx`, `lvrx`, `stvlx`, `stvrx` and their `l` forms, `lswx`, `stswx`, `eciwx`, `ecowx`). Their registers are in the test by hand. The 491 names Capstone knows and the table does not are in `tests/data/not_on_the_ppu.txt`, and the test fails when one is added or lost.
+**Test.** `tests/test_review3_register_writes.py`, 12 plain tests. All fail at `e130b01`: 10 on a wrong result, and 2 because there was no `ppc.writes` to ask. One compares the table with Capstone 6.0.0a11 over every primary and extended opcode, 14 sets of register fields for the plain opcodes and 8 for the others, 101,588 words: the sets are equal for each word both know, none missing and none extra. `tests/capstone_writes.py` lists the six places where Capstone's own answer is completed from the manual. Capstone can't decode 12 of the table's instructions (`lvlx`, `lvrx`, `stvlx`, `stvrx` and their `l` forms, `lswx`, `stswx`, `eciwx`, `ecowx`). Their registers are in the test by hand. The 491 names Capstone knows and the table does not are in `tests/data/not_on_the_ppu.txt`, and the test fails when one is added or lost.
 
 **Runs, `e130b01` and after**, every field of the analysis of all 24 files.
 
@@ -781,4 +781,22 @@ Every new reference was worked out again with Capstone by a script that shares n
 
 None of the faults in R3-1 and R3-3 changed a result in these 24 files. They were real, but no program at hand has the pattern.
 
+The table has every word of code at hand. In the 1,277,110 words inside functions of the retail game, 3,859 are not in it. Capstone can't decode 3,845 of those, and reads the other 14 as `attn` and as an instruction of POWER10, so they are data, such as jump tables, between the code.
+
+The hook check warns in more places: where `bdnz` counts `ctr` down (it only knew `mtctr`), and where the patch would cover a word that is no PPU instruction. Checked at each address of the PRX, one PSL1GHT program and one Rust program.
+
 **Seen, not changed.** `lwz r4, 8(0)` reads from address 8, and the walk takes the base from `r0`. After an `sc` the walk still holds what `r3` had, though the kernel puts its result there. Both are about what is read or what a call returns, not about this table.
+
+### Class B: what makes code reachable
+
+**Cause.** `find_syscalls` drops an `sc` no path gets to. It took every reference from another function as a way in, and a data reference is not one.
+
+**Fix.** `CONTROL_FLOW` in `analysis/xrefs.py` names the kinds that can make a place run: branch, call, switch case, and a resolved call through a pointer. `_reached_code` uses those only, and the branch has to run itself: a word that looks like a branch, in data that another function jumps over, does not count either. Functions that are known only because something calls them follow the same rule. The hook check has the same list now. It had left out switch cases, so a patch over the start of a case could be called safe.
+
+**Test.** `tests/test_review3_reachability.py`, 4 plain tests, 3 fail at `e130b01`: five ways of reading the word, a branch that never runs, and a switch case inside a patch. The other one makes sure that code reached through two other functions keeps its site.
+
+**Runs, after class A and after class B.** All 24 files are the same in every field: 982 sites in the corpus, 453 in the retail game, 7 in the PRX, `allpaths.py` 982, 451 and 7. None of them has an `sc` word in data that another function reads. In the hook check, 128 places in the PRX and 553 in the PSL1GHT program now list a switch case as a way in.
+
+Finding the sites of the retail game takes 2.4 seconds, 0.3 before.
+
+**What it can't see.** A computed jump whose target is not known, from another function into the middle of this one.

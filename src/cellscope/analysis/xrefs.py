@@ -43,6 +43,10 @@ REF_STRING = "string"  # resolved to printable text
 REF_SWITCH = "switch"  # computed jump through a recovered switch table
 REF_ICALL = "icall"  # call (or tail call) through a function pointer, resolved
 
+# The kinds that can make the place they point at run. Reading, writing or taking
+# the address of a word says nothing about whether it is code.
+CONTROL_FLOW = frozenset((REF_CALL, REF_BRANCH, REF_SWITCH, REF_ICALL))
+
 # The count register lives next to the GPRs in a RegisterFile under this key.
 CTR = 64
 

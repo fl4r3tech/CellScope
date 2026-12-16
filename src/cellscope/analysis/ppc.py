@@ -717,6 +717,11 @@ def writes(ins: Insn) -> Writes:
     return _writes(ins.raw)
 
 
+def on_the_ppu(ins: Insn) -> bool:
+    """Whether the PPU has this instruction. Data read as code often is none."""
+    return _what_it_writes(ins.raw) is not None
+
+
 def decode_stream(data: bytes, base_addr: int = 0) -> List[Insn]:
     """Decode a whole byte range. ``len(data)`` should be a multiple of 4."""
     out = []
