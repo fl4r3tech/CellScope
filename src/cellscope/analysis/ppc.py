@@ -530,7 +530,8 @@ class Writes(NamedTuple):
 # it writes, one letter per destination. An empty word means no register at all.
 #
 #   D  the general register in bits 6 to 10    A  the one in bits 11 to 15
-#   U  the base register, in bits 11 to 15, of an update form (none when it is 0)
+#   U  the base register, in bits 11 to 15, of an update form (r0 too: that form is
+#      invalid, but the manual's formula for it writes RA like any other)
 #   M  every general register from bits 6 to 10 up to r31 (lmw)
 #   I  as many registers as the byte count in the instruction fills (lswi)
 #   X  a byte count from XER, known only when it runs: any of them (lswx)
@@ -646,6 +647,8 @@ _WRITES_VX = _table("""
 def _what_it_writes(w: int) -> Optional[str]:
     """The table's word for *w*, or None for an instruction the PPU does not have."""
     op = opcd(w)
+    if op == 17 and not w & 2 or op == 31 and xo10(w) in (150, 214) and not w & 1:
+        return None  # sc has a fixed 1 in bit 30, stwcx. and stdcx. have one in bit 31
     if op == 31:
         return _WRITES_X31.get(xo10(w))
     if op in (58, 62):
@@ -682,7 +685,7 @@ def _writes(w: int) -> Writes:
         elif letter == "A":
             gpr.add(ra(w))
         elif letter == "U":
-            gpr.update((ra(w),) if ra(w) else ())
+            gpr.add(ra(w))
         elif letter == "M":
             gpr.update(range(rt(w), 32))
         elif letter == "I":  # 0 stands for 32 bytes, and r0 comes after r31

@@ -145,11 +145,55 @@ def _names(w):
             | {f"cr{n}" for n in w.cr} | set(w.special))
 
 
-# What Capstone cannot decode. Register sets from the Cell and PowerPC manuals, for
-# bits 6 to 10 = 9: the PPU's unaligned vector loads and stores, string forms, eciwx.
-SILENT = {519: {"v9"}, 551: {"v9"}, 775: {"v9"}, 807: {"v9"}, 647: set(), 679: set(),
-          903: set(), 935: set(), 533: {f"r{n}" for n in range(32)}, 661: set(),
-          310: {"r9"}, 438: set()}
+# What Capstone cannot decode, with the registers the manuals give: the PPU's unaligned
+# vector loads and stores, string forms, eciwx and ecowx, tlbiel with its L bit, dssall
+# with a stream number and the record forms of mtfsb0 and mtfsb1. docs/REVIEW_FINDINGS.md
+# has the pages. "v" and "r" stand for the register in bits 6 to 10.
+SILENT = {(31, 519): {"v"}, (31, 551): {"v"}, (31, 775): {"v"}, (31, 807): {"v"},
+          (31, 647): set(), (31, 679): set(), (31, 903): set(), (31, 935): set(),
+          (31, 533): {f"r{n}" for n in range(32)}, (31, 661): set(),
+          (31, 310): {"r"}, (31, 438): set(), (31, 274): set(), (31, 822): set(),
+          (63, 70): {"cr1"}, (63, 38): {"cr1"}}
+
+
+def _key(word):
+    """Primary and extended opcode, as the manuals' opcode maps have them."""
+    op, low = word >> 26, word >> 1 & 0x3FF
+    if op == 4:
+        return op, word & (0x3F if word & 0x20 else 0x7FF)
+    if op in (59, 63) and low & 31 >= 18:
+        return op, low & 31
+    return op, low if op in (19, 31, 63) else 0
+
+
+def _reserved():
+    """{opcodes: the bits the processor ignores}, from tests/data/reserved_fields.tsv"""
+    out = {}
+    with open(os.path.join(os.path.dirname(__file__), "data", "reserved_fields.tsv"),
+              encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            op, xo, name, bits, manual, page = line.rstrip("\n").split("\t")
+            assert manual and int(page) and (int(op), int(xo)) not in out, line
+            mask = 0
+            for part in bits.split():
+                first, _, last = part.partition("-")
+                for bit in range(int(first), int(last or first) + 1):
+                    mask |= 1 << (31 - bit)
+            key = int(op), int(xo)
+            word = key[0] << 26 | key[1] << (key[0] != 4)
+            assert _key(word) == _key(word | mask) == key, line  # no opcode bit among them
+            out[key] = mask
+    return out
+
+
+def _by_manual(word):
+    """What the manual says a word Capstone cannot read writes, or None."""
+    names = SILENT.get(_key(word))
+    if names is None or _key(word)[0] == 63 and not word & 1:
+        return None
+    return {n + str(word >> 21 & 31) if n in ("v", "r") else n for n in names}
 
 
 def _not_on_the_ppu():
@@ -182,26 +226,60 @@ def test_undecodable_words_stay_uncovered_beside_a_decoded_sibling():
         assert undecoded == {word | 1}
 
 
+def _settle(word, reserved):
+    """(how, registers) for a word Capstone cannot read. A reserved field is cleared
+    first, then Capstone or the manual says what the instruction writes."""
+    plain = word & ~reserved.get(_key(word), 0)
+    got = capstone_writes.writes(plain)
+    if got is not None and plain != word:
+        return "reserved fields", got[1]
+    names = _by_manual(plain)
+    return (None, None) if names is None else ("manual", names)
+
+
 def test_the_table_has_exactly_the_registers_capstone_finds():
+    """No word is left over. Capstone reads it, or reads it without its reserved
+    fields, or the manual has what it writes."""
     words = set(capstone_writes.every_word())
     checked, undecoded, unknown = _coverage(words)
-    manual = {_x(xo, 9, 10, 12): registers for xo, registers in SILENT.items()}
-    assert set(manual) <= undecoded
-    for word, registers in manual.items():
-        assert _names(ppc.writes(ppc.decode(word))) == registers, hex(word)
     assert unknown == _not_on_the_ppu()
-    unverified = undecoded - manual.keys()
-    # This inventory is a change detector. None of these words earns coverage.
-    path = os.path.join(os.path.dirname(__file__), "data", "unverified_write_words.txt")
-    with open(path, encoding="ascii") as fh:
-        expected = {int(line, 16) for line in fh}
-    assert unverified == expected, {
-        "new gaps": sorted(map(hex, unverified - expected)),
-        "no longer gaps": sorted(map(hex, expected - unverified)),
-    }
-    assert (len(words), len(checked), len(manual), len(unverified)) == (101588, 24404, 12, 8130)
-    assert checked.isdisjoint(undecoded)
+    reserved, how, unverified = _reserved(), {"reserved fields": set(), "manual": set()}, {}
+    for word in sorted(undecoded):
+        way, names = _settle(word, reserved)
+        if way is None:
+            unverified[hex(word)] = ppc.decode(word).mnemonic
+        else:
+            assert _names(ppc.writes(ppc.decode(word))) == names, (hex(word), way)
+            how[way].add(word)
+    assert unverified == {}
+    assert (len(words), len(checked)) == (101588, COUNTS[0])
+    assert (len(how["reserved fields"]), len(how["manual"])) == COUNTS[1:]
     assert checked | undecoded == {w for w in words if ppc._what_it_writes(w) is not None}
+    assert {_key(w) for w in undecoded} >= reserved.keys()  # no row that checks nothing
+
+
+# Read by Capstone, read without the reserved fields, taken from the manual.
+COUNTS = (24390, 7896, 216)
+
+
+def test_an_update_form_with_ra_0_leaves_r0_unknown():
+    """An invalid form, but Book I (page 37) and Ghidra's p-code both write RA in it."""
+    for word in (_d(33, 5, 0, 4), _d(37, 5, 0, 4), _d(49, 1, 0, 4), _x(55, 5, 0, 12), _x(183, 5, 0, 12)):
+        assert 0 in ppc.writes(ppc.decode(word)).gpr, hex(word)
+        _, an = _walk([S.lis(0, DATA >> 16), word, S.mr(9, 0), S.lwz(6, 9, 0x40), S.BLR])
+        assert _targets(an, CODE + 12) == set(), hex(word)
+
+
+def test_a_fixed_one_bit_is_part_of_the_instruction():
+    """Book II, page 25: bit 31 of stwcx. and stdcx. is a 1, and Book I, page 26: bit 30
+    of sc is. With a 0 there the PPU has no such instruction."""
+    for word in (_x(150, 9, 10, 12), _x(214, 9, 10, 12)):
+        assert ppc.on_the_ppu(ppc.decode(word | 1)) and not ppc.on_the_ppu(ppc.decode(word))
+        assert _names(ppc.writes(ppc.decode(word | 1))) == {"cr0"}
+        assert {9, 10} <= ppc.writes(ppc.decode(word)).gpr  # unknown, so nothing is kept
+    for word in (0x44000000, 0x44000001):
+        assert not ppc.on_the_ppu(ppc.decode(word))
+    assert ppc.on_the_ppu(ppc.decode(S.SC)) and ppc.writes(ppc.decode(S.SC)) == ppc.Writes()
 
 
 def test_an_instruction_the_table_does_not_have_counts_as_a_write():

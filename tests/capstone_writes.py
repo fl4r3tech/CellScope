@@ -50,8 +50,10 @@ def writes(word, addr=0x00100000):
             name = i.reg_name(op.reg)
             out.add(f"cr{int(name) // 4}" if name.isdigit() else name)
         elif op.type == cppc.PPC_OP_MEM and m[0] in "ls" and m.endswith(("u", "ux")):
-            if i.reg_name(op.mem.base) != "0":  # r0 there is the number 0
-                out.add(i.reg_name(op.mem.base))
+            # It prints 0 for r0. Such a form is invalid, but as the manual writes it
+            # (Book I, page 37: RA <- EA) the register changes.
+            base = i.reg_name(op.mem.base)
+            out.add("r0" if base == "0" else base)
     out |= {n for n in (i.reg_name(r) for r in i.regs_write)
             if n in ("lr", "ctr", "xer") or n.startswith("cr")}
     if word >> 26 in (16, 19) and word >> 21 & 4:

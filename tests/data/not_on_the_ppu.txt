@@ -15,7 +15,7 @@ lxvd2x lxvdsx lxvh8x lxvl lxvll lxvp lxvprl lxvprll lxvpx lxvrbx lxvrdx lxvrhx l
 lxvrwx lxvw4x lxvwsx lxvx maddhd maddhdu maddld mcrxrx mfbhrbe mfdcr mffprd mffprwz mfpmr mfvsrd
 mfvsrld mfvsrwz modsd modsw modud moduw msgsync mtdcr mtfprd mtfprwa mtfprwz mtpmr mtvsrbmi
 mtvsrd mtvsrdd mtvsrwa mtvsrws mtvsrwz nap paste pdepd pextd popcntd popcntw rfdi rfebb rfmci
-setb setbc setbcr setnbc setnbcr slbfee slbieg slbsync stbcix stbcx stbepx stdat stdcix stfdepx
+scv setb setbc setbcr setnbc setnbcr slbfee slbieg slbsync stbcix stbcx stbepx stdat stdcix stfdepx
 sthcix sthcx sthepx stop stq stqcx stwat stwcix stwepx stxsd stxsdx stxsibx stxsihx stxsiwx
 stxssp stxsspx stxvb16x stxvd2x stxvh8x stxvl stxvll stxvp stxvprl stxvprll stxvpx stxvrbx
 stxvrdx stxvrhx stxvrl stxvrll stxvrwx stxvw4x stxvx subfus tabort tabortdc tabortdci tabortwc
