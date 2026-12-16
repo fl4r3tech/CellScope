@@ -1189,7 +1189,7 @@ The addresses of the retail game and the PRX are in a private file, because neit
 
 **They are settled.** Two sources do it:
 
-* **Reserved bits.** In most of them some reserved bit is set. Capstone and Ghidra refuse such a word, but the PPU does not: Book I, version 2.02, section 1.5.2, page 3, says that the processor ignores reserved fields in instructions. The vector manual draws the same fields as shaded zeros (table iii, page 22). So the word does what the one without those bits does. `tests/data/reserved_fields.tsv` has the reserved bits of 174 instructions with the manual and page of each. The pages from Book I, Book II and the vector manual were read in the PDFs. For 39 instructions the page is from the index that Ghidra ships, and the bits are the ones Ghidra's own patterns ask to be 0.
+* **Reserved bits.** In most of them some reserved bit is set. Capstone and Ghidra refuse such a word, but the PPU does not: Book I, version 2.02, section 1.5.2, page 3, says that the processor ignores reserved fields in instructions. The vector manual draws the same fields as shaded zeros (table iii, page 22). So the word does what the one without those bits does. `tests/data/reserved_fields.tsv` has the reserved bits of 174 instructions with the manual and page of each. The pages were read in the PDFs. 39 of them came from the index that Ghidra ships at first. Those were looked up in the manuals later, see "The 39 pages that came from an index" below.
 * **The manuals.** The 12 instructions above with any registers, and `tlbiel` with its L bit, `dssall` with a stream number, `mtfsb0.` and `mtfsb1.`
 
 | Words of the table | |
@@ -1223,17 +1223,77 @@ Where the two differ, Ghidra is the one that is off, or the form is invalid:
 | 5,998 | Float record forms write `cr3` beside `cr1` | `cr1flags` in Ghidra's `ppc_common.sinc`, line 1665, says `cr3` where it means `cr1`. Book I, pages 111 and on: CR1 |
 | 104 | A vector compare with the record bit does not write `cr6` | `altivec.sinc` says "TODO change CR6". Vector manual, table 4-12, page 74. Capstone has `cr6` |
 | 32 | `lvlxl` and `lvrxl` are taken for `stvepxl` and `stvepx` | Vector manual, pages 124 and 126 |
-| 32 | `slbmfee` and `slbmfev` do not write `rt` | Programming Environments Manual 2.3, pages 544 and 545. Capstone has it |
+| 32 | `slbmfee` and `slbmfev` do not write `rt` | Book III, version 2.02, page 52. Capstone has it |
 | 22 | `mtcrf` writes all 8 fields | The others get their own value back. Book I, page 83 |
 | 16 | `lswx` writes one register | Book I, page 48: as many as XER counts |
-| 16 | `sradi.` does not write `cr0` | Programming Environments Manual, page 550. Capstone has it |
+| 16 | `sradi.` does not write `cr0` | Book I, page 79. Capstone has it |
 | 12 | `bcctr` that counts down: CellScope counts `ctr`, and `lr` with the link bit | An invalid form, Book I, page 25. Counting more is the careful side |
 | 10 | `mtfsb1.` and one form of `mtfsf.` do not write `cr1` | Book I, pages 121 and 122 |
-| 8 | `divw.` writes XER with the overflow bit clear | Programming Environments Manual, page 395. Capstone has no XER there |
+| 8 | `divw.` writes XER with the overflow bit clear | Book I, page 58. Capstone has no XER there |
 | 2 | `nop` writes `r0` | It gets its own value back |
-| 2 | `addc r0,r0,rB` is taken for `msgclru` | Programming Environments Manual, page 355 |
+| 2 | `addc r0,r0,rB` is taken for `msgclru` | Book I, page 53 |
 
 `tests/test_review4_sleigh.py` runs it where `GHIDRA_INSTALL_DIR` names a Ghidra folder. Elsewhere it is skipped, so CI has 1 skipped test.
+
+### The 39 pages that came from an index
+
+For 39 instructions the manual and page in `reserved_fields.tsv` were copied from the index in Ghidra 12.2, and the pages had not been opened. Each instruction was looked up in a manual now. The opcode, the extended opcode and the reserved bits drawn there are the ones in the table for all 39, so no bit changed and the table of what each instruction writes did not either.
+
+The citations did change:
+
+* **25 vector instructions** cited the AltiVec manual, revision 0.1 of 1998, and no copy of that revision was found. They cite IBM's vector manual now, which covers the Cell.
+* **11 supervisor instructions** cited version 2.3 of IBM's Programming Environments Manual, which could not be opened either. 9 cite Book III now, and `slbia` and `slbmte` cite version 3.0 of that manual.
+* **`ldbrx` and `stdbrx` had a wrong page.** They are on page 70 of Power ISA 3.1 and not on page 95. The index does not give the number printed on the page. `hrfid`, which cited the same manual, cites Book III now.
+* **`vrefp`**, not one of the 39, is drawn on page 235 of the vector manual and not on page 236. Corrected too.
+* Four reasons in `tools/verification/check_sleigh.py` cited version 2.3 as well. They cite Book I and Book III now.
+
+| Instruction | Extended opcode | Reserved bits | Manual | Page |
+|---|---:|---|---|---:|
+| `dss` | 822 | 7-8, 11-20, 31 | VMX, version 2.07c | 114 |
+| `dst` | 342 | 7-8, 31 | VMX, version 2.07c | 115 |
+| `dstst` | 374 | 7-8, 31 | VMX, version 2.07c | 117 |
+| `lvebx` | 7 | 31 | VMX, version 2.07c | 119 |
+| `lvehx` | 39 | 31 | VMX, version 2.07c | 121 |
+| `lvewx` | 71 | 31 | VMX, version 2.07c | 122 |
+| `lvsl` | 6 | 31 | VMX, version 2.07c | 127 |
+| `lvsr` | 38 | 31 | VMX, version 2.07c | 129 |
+| `lvx` | 103 | 31 | VMX, version 2.07c | 130 |
+| `lvxl` | 359 | 31 | VMX, version 2.07c | 131 |
+| `mfvscr` | 1540 | 11-20 | VMX, version 2.07c | 132 |
+| `mtvscr` | 1604 | 6-15 | VMX, version 2.07c | 133 |
+| `stvebx` | 135 | 31 | VMX, version 2.07c | 134 |
+| `stvehx` | 167 | 31 | VMX, version 2.07c | 135 |
+| `stvewx` | 199 | 31 | VMX, version 2.07c | 136 |
+| `stvx` | 231 | 31 | VMX, version 2.07c | 141 |
+| `stvxl` | 487 | 31 | VMX, version 2.07c | 142 |
+| `vexptefp` | 394 | 11-15 | VMX, version 2.07c | 180 |
+| `vlogefp` | 458 | 11-15 | VMX, version 2.07c | 182 |
+| `vupkhpx` | 846 | 11-15 | VMX, version 2.06 | 275 |
+| `vupkhsb` | 526 | 11-15 | VMX, version 2.06 | 276 |
+| `vupkhsh` | 590 | 11-15 | VMX, version 2.06 | 277 |
+| `vupklpx` | 974 | 11-15 | VMX, version 2.06 | 278 |
+| `vupklsb` | 654 | 11-15 | VMX, version 2.06 | 279 |
+| `vupklsh` | 718 | 11-15 | VMX, version 2.06 | 280 |
+| `hrfid` | 274 | 6-20, 31 | Book III, version 2.02 | 13 |
+| `rfid` | 18 | 6-20, 31 | Book III, version 2.02 | 13 |
+| `mfmsr` | 83 | 11-20, 31 | Book III, version 2.02 | 23 |
+| `slbie` | 434 | 6-15, 31 | Book III, version 2.02 | 49 |
+| `slbmfee` | 915 | 11-15, 31 | Book III, version 2.02 | 52 |
+| `slbmfev` | 851 | 11-15, 31 | Book III, version 2.02 | 52 |
+| `tlbie` | 306 | 6-9, 11-15, 31 | Book III, version 2.02 | 53 |
+| `tlbiel` | 274 | 6-9, 11-15, 31 | Book III, version 2.02 | 54 |
+| `tlbia` | 370 | 6-20, 31 | Book III, version 2.02 | 55 |
+| `tlbsync` | 566 | 6-20, 31 | Book III, version 2.02 | 56 |
+| `slbia` | 498 | 6-20, 31 | PEM, version 3.0 | 479 |
+| `slbmte` | 402 | 11-15, 31 | PEM, version 3.0 | 483 |
+| `ldbrx` | 532 | 31 | Power ISA, version 3.1 | 70 |
+| `stdbrx` | 660 | 31 | Power ISA, version 3.1 | 70 |
+
+* VMX, version 2.07c, and Book I: the manuals linked under "The 12 instructions Capstone can't decode" above. Section 6.2 of VMX describes the instructions.
+* VMX, version 2.06: IBM, *PowerPC Microprocessor Family: Vector/SIMD Multimedia Extension Technology Programming Environments Manual*, August 22, 2005 ([PDF](https://math-atlas.sourceforge.net/devel/assembly/vector_simd_pem.ppc.2005AUG23.pdf)). Only part of the text of 2.07c could be read, up to page 282, so the 6 `vupk` instructions are cited from this one.
+* Book III: IBM, *PowerPC Operating Environment Architecture*, version 2.02, January 28, 2005 ([PDF](https://kib.kiev.ua/x86docs/POWER/PPC_Vers202_Book3_public.pdf)).
+* PEM: IBM, *PowerPC Microprocessor Family: The Programming Environments Manual for 64-bit Microprocessors*, version 3.0, July 15, 2005 ([PDF](https://ftp.kaist.ac.kr/NetBSD/misc/macallan/pem_64bit_v3.0.2005jul15.pdf)).
+* Power ISA: *Power ISA*, version 3.1, May 1, 2020 ([PDF](https://kib.kiev.ua/x86docs/POWER/ISA/OPF_PowerISA_v3.1.pdf)). `ldbrx` and `stdbrx` are not in version 2.02 of the architecture.
 
 ### R4-13: numbers in the release text
 

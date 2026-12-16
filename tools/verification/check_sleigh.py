@@ -30,7 +30,7 @@ CRS = {f"cr{n}" for n in range(8)}
 
 # (what it is, a test of (word, Ghidra's name, only in Ghidra, only in CellScope)).
 # Each one was traced in Ghidra 12.2's PowerPC sources. tests/data/reserved_fields.tsv
-# names the manuals. The PEM pages are from the index Ghidra ships.
+# names the manuals.
 REASONS = (
     ("Ghidra writes cr3 for a float record form. Its macro cr1flags (ppc_common.sinc, line "
      "1665) sets the last bit of cr1 in cr3 by mistake. Book I, page 111: CR1",
@@ -41,9 +41,9 @@ REASONS = (
      "\"TODO change CR6\"). VMX manual, table 4-12, page 74: CR6. Capstone has it too",
      lambda w, name, more, less: w >> 26 == 4 and w & 0x400 and not more and less == {"cr6"}),
     ("Ghidra leaves cr0 out of sradi. (ppc_instructions.sinc, line 3268, has no cr0flags). "
-     "Record form, PEM page 550: CR0. Capstone has it too",
+     "Record form, Book I, page 79: CR0. Capstone has it too",
      lambda w, name, more, less: name == "sradi." and not more and less == {"cr0"}),
-    ("Ghidra writes xer in divw. with the overflow bit clear. PEM page 395: only "
+    ("Ghidra writes xer in divw. with the overflow bit clear. Book I, page 58: only "
      "with the overflow bit. Capstone has no xer there either",
      lambda w, name, more, less: name == "divw." and not w & 0x400 and more == {"xer"} and not less),
     ("Ghidra writes one register for lswx. Book I, page 48: as many as XER counts, so the "
@@ -53,9 +53,9 @@ REASONS = (
      "which load a vector. VMX manual, pages 124 and 126",
      lambda w, name, more, less: name in ("stvepx", "stvepxl") and not more
      and less == {f"v{w >> 21 & 31}"}),
-    ("Ghidra has msgclru, of a later ISA, where the PPU has addc r0,r0,rB. PEM page 355",
+    ("Ghidra has msgclru, of a later ISA, where the PPU has addc r0,r0,rB. Book I, page 53",
      lambda w, name, more, less: name == "msgclru" and not more and less == {"r0", "xer"}),
-    ("Ghidra leaves rt out of slbmfee and slbmfev. PEM pages 544, 545: it "
+    ("Ghidra leaves rt out of slbmfee and slbmfev. Book III, page 52: it "
      "moves an SLB entry to rt. Capstone has it too",
      lambda w, name, more, less: name in ("slbmfee", "slbmfev") and not more
      and less == {f"r{w >> 21 & 31}"}),

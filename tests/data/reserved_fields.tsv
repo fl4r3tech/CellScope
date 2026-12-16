@@ -7,122 +7,123 @@
 #
 # Bits are numbered as in the manuals: 0 is the highest, 31 the lowest. Page is where
 # the instruction is drawn. Manuals:
-#   Book I, Book II  PowerPC Architecture, version 2.02, January 28, 2005
+#   Book I, II, III  PowerPC Architecture, version 2.02, January 28, 2005
 #   VMX              IBM Vector/SIMD Multimedia Extension PEM, version 2.07c, October 26, 2006
-#   PEM              IBM Programming Environments Manual, version 2.3, March 31, 2005
-#   AltiVec          AltiVec Technology PEM, revision 0.1, November 1998
-#   PowerISA 3.1     Power ISA, version 3.1, May 1, 2020
-# The pages of PEM, AltiVec and PowerISA 3.1 are from the index Ghidra 12.2 ships, and
-# the bits are the ones its SLEIGH patterns ask to be 0. The others were read in the PDF.
+#   VMX 2.06         the same manual, version 2.06, August 22, 2005
+#   PEM              IBM Programming Environments Manual for 64-bit Microprocessors,
+#                    version 3.0, July 15, 2005
+#   Power ISA 3.1    Power ISA, version 3.1, May 1, 2020
+# Each page was read in the PDF and is the one printed on it. docs/REVIEW_FINDINGS.md has
+# the links.
 #
 # opcode  extended  instruction  reserved bits  manual  page
 4	44	vsldoi	21	VMX	248
-4	266	vrefp	11-15	VMX	236
+4	266	vrefp	11-15	VMX	235
 4	330	vrsqrtefp	11-15	VMX	244
-4	394	vexptefp	11-15	AltiVec	190
-4	458	vlogefp	11-15	AltiVec	192
+4	394	vexptefp	11-15	VMX	180
+4	458	vlogefp	11-15	VMX	182
 4	522	vrfin	11-15	VMX	238
-4	526	vupkhsb	11-15	AltiVec	295
+4	526	vupkhsb	11-15	VMX 2.06	276
 4	586	vrfiz	11-15	VMX	240
-4	590	vupkhsh	11-15	AltiVec	296
+4	590	vupkhsh	11-15	VMX 2.06	277
 4	650	vrfip	11-15	VMX	239
-4	654	vupklsb	11-15	AltiVec	298
+4	654	vupklsb	11-15	VMX 2.06	279
 4	714	vrfim	11-15	VMX	237
-4	718	vupklsh	11-15	AltiVec	299
+4	718	vupklsh	11-15	VMX 2.06	280
 4	780	vspltisb	16-20	VMX	254
 4	844	vspltish	16-20	VMX	255
-4	846	vupkhpx	11-15	AltiVec	294
+4	846	vupkhpx	11-15	VMX 2.06	275
 4	908	vspltisw	16-20	VMX	256
-4	974	vupklpx	11-15	AltiVec	297
-4	1540	mfvscr	11-20	AltiVec	146
-4	1604	mtvscr	6-15	AltiVec	147
+4	974	vupklpx	11-15	VMX 2.06	278
+4	1540	mfvscr	11-20	VMX	132
+4	1604	mtvscr	6-15	VMX	133
 17	0	sc	6-19 27-29 31	Book I	26
 19	0	mcrf	9-10 14-20 31	Book I	30
 19	16	bclr	16-18	Book I	25
-19	18	rfid	6-20 31	PEM	530
+19	18	rfid	6-20 31	Book III	13
 19	33	crnor	31	Book I	29
 19	129	crandc	31	Book I	29
 19	150	isync	6-20 31	Book II	22
 19	193	crxor	31	Book I	28
 19	225	crnand	31	Book I	28
 19	257	crand	31	Book I	28
-19	274	hrfid	6-20 31	PowerISA 3.1	1178
+19	274	hrfid	6-20 31	Book III	13
 19	289	creqv	31	Book I	29
 19	417	crorc	31	Book I	29
 19	449	cror	31	Book I	28
 19	528	bcctr	16-18	Book I	25
 31	0	cmp	9 31	Book I	60
 31	4	tw	31	Book I	64
-31	6	lvsl	31	AltiVec	140
-31	7	lvebx	31	AltiVec	136
+31	6	lvsl	31	VMX	127
+31	7	lvebx	31	VMX	119
 31	19	mfcr	12-20 31	Book I	83
 31	21	ldx	31	Book I	39
 31	23	lwzx	31	Book I	37
 31	26	cntlzw	16-20	Book I	70
 31	32	cmpl	9 31	Book I	61
-31	38	lvsr	31	AltiVec	142
-31	39	lvehx	31	AltiVec	138
+31	38	lvsr	31	VMX	129
+31	39	lvehx	31	VMX	121
 31	53	ldux	31	Book I	39
 31	54	dcbst	6-10 31	Book II	21
 31	55	lwzux	31	Book I	37
 31	58	cntlzd	16-20	Book I	70
 31	68	td	31	Book I	64
-31	71	lvewx	31	AltiVec	139
-31	83	mfmsr	11-20 31	PEM	488
+31	71	lvewx	31	VMX	122
+31	83	mfmsr	11-20 31	Book III	23
 31	86	dcbf	6-9 31	Book II	41
 31	87	lbzx	31	Book I	34
-31	103	lvx	31	AltiVec	144
+31	103	lvx	31	VMX	130
 31	104	neg	16-20	Book I	55
 31	119	lbzux	31	Book I	34
 31	122	popcntb	16-20 31	Book I	70
-31	135	stvebx	31	AltiVec	148
+31	135	stvebx	31	VMX	134
 31	144	mtcrf	20 31	Book I	83
 31	149	stdx	31	Book I	43
 31	151	stwx	31	Book I	42
-31	167	stvehx	31	AltiVec	149
+31	167	stvehx	31	VMX	135
 31	181	stdux	31	Book I	43
 31	183	stwux	31	Book I	42
-31	199	stvewx	31	AltiVec	150
+31	199	stvewx	31	VMX	136
 31	200	subfze	16-20	Book I	55
 31	202	addze	16-20	Book I	55
 31	215	stbx	31	Book I	40
-31	231	stvx	31	AltiVec	151
+31	231	stvx	31	VMX	141
 31	232	subfme	16-20	Book I	54
 31	234	addme	16-20	Book I	54
 31	246	dcbtst	31	Book II	19
 31	247	stbux	31	Book I	40
-31	274	tlbiel	6-9 11-15 31	PEM	601
+31	274	tlbiel	6-9 11-15 31	Book III	54
 31	278	dcbt	31	Book II	19
 31	279	lhzx	31	Book I	35
-31	306	tlbie	6-9 11-15 31	PEM	600
+31	306	tlbie	6-9 11-15 31	Book III	53
 31	310	eciwx	31	Book II	34
 31	311	lhzux	31	Book I	35
 31	339	mfspr	31	Book I	82
 31	341	lwax	31	Book I	38
-31	342	dst	7-8 31	AltiVec	132
+31	342	dst	7-8 31	VMX	115
 31	343	lhax	31	Book I	36
-31	359	lvxl	31	AltiVec	145
-31	370	tlbia	6-20 31	PEM	599
+31	359	lvxl	31	VMX	131
+31	370	tlbia	6-20 31	Book III	55
 31	371	mftb	31	Book II	30
 31	373	lwaux	31	Book I	38
-31	374	dstst	7-8 31	AltiVec	134
+31	374	dstst	7-8 31	VMX	117
 31	375	lhaux	31	Book I	36
-31	402	slbmte	11-15 31	PEM	546
+31	402	slbmte	11-15 31	PEM	483
 31	407	sthx	31	Book I	41
-31	434	slbie	6-15 31	PEM	543
+31	434	slbie	6-15 31	Book III	49
 31	438	ecowx	31	Book II	34
 31	439	sthux	31	Book I	41
 31	467	mtspr	31	Book I	81
-31	487	stvxl	31	AltiVec	152
-31	498	slbia	6-20 31	PEM	542
+31	487	stvxl	31	VMX	142
+31	498	slbia	6-20 31	PEM	479
 31	512	mcrxr	9-20 31	Book I	135
 31	519	lvlx	31	VMX	123
-31	532	ldbrx	31	PowerISA 3.1	95
+31	532	ldbrx	31	Power ISA 3.1	70
 31	533	lswx	31	Book I	48
 31	534	lwbrx	31	Book I	44
 31	535	lfsx	31	Book I	104
 31	551	lvrx	31	VMX	125
-31	566	tlbsync	6-20 31	PEM	603
+31	566	tlbsync	6-20 31	Book III	56
 31	567	lfsux	31	Book I	104
 31	597	lswi	31	Book I	48
 31	598	sync	6-8 11-20 31	Book II	26
@@ -130,7 +131,7 @@
 31	616	nego	16-20	Book I	55
 31	631	lfdux	31	Book I	105
 31	647	stvlx	31	VMX	137
-31	660	stdbrx	31	PowerISA 3.1	95
+31	660	stdbrx	31	Power ISA 3.1	70
 31	661	stswx	31	Book I	49
 31	662	stwbrx	31	Book I	45
 31	663	stfsx	31	Book I	107
@@ -146,11 +147,11 @@
 31	775	lvlxl	31	VMX	124
 31	790	lhbrx	31	Book I	44
 31	807	lvrxl	31	VMX	126
-31	822	dss	7-8 11-20 31	AltiVec	131
-31	851	slbmfev	11-15 31	PEM	545
+31	822	dss	7-8 11-20 31	VMX	114
+31	851	slbmfev	11-15 31	Book III	52
 31	854	eieio	6-20 31	Book II	28
 31	903	stvlxl	31	VMX	138
-31	915	slbmfee	11-15 31	PEM	544
+31	915	slbmfee	11-15 31	Book III	52
 31	918	sthbrx	31	Book I	45
 31	922	extsh	16-20	Book I	68
 31	935	stvrxl	31	VMX	140
