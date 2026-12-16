@@ -194,7 +194,7 @@ def _by_the_facade(pm, program, **options):
     return moved
 
 
-def _by_the_script(pm, program, folder, clean=False, said=None):
+def _by_the_script(pm, program, folder, clean=False, said=None, ask=None):
     """PS3_ImportSymbols.py itself, with the file ``analyze --symbols`` writes."""
     path = os.path.join(str(folder), "syms.txt")
     write_symbols(pm, path)
@@ -204,6 +204,8 @@ def _by_the_script(pm, program, folder, clean=False, said=None):
     scope = {
         "currentProgram": program,
         "getScriptArgs": lambda: args,
+        "isRunningHeadless": lambda: ask is None,
+        "askYesNo": ask,
         "askFile": lambda *_: types.SimpleNamespace(getAbsolutePath=lambda: path),
         "getFunctionAt": lambda at: types.SimpleNamespace(setName=lambda *_: None),
         "disassemble": program.disassemble,
@@ -332,3 +334,46 @@ def test_matching_user_data_needs_explicit_cleanup(tmp_path):
                 assert [m.at for m in program.marks] == ([] if clean else list(yours))
             args = ["ghidra-import", "a.prx"] + (["--clean-conflicting-data"] if clean else [])
             assert build_parser().parse_args(args).clean_conflicting_data is clean
+
+
+def test_gui_cleanup_requires_yes_and_reports_the_count_last(tmp_path):
+    from unittest.mock import patch
+
+    data = P.build()[0]
+    pm = analyze(data, Options())
+    for name in ("PS3_Analyze.py", "PS3_ImportSymbols.py"):
+        for answer in (False, True):
+            program = _Program().load(pm)
+            original = program.data[0x40]
+            lines, asked = [], []
+
+            def ask(title, question):
+                if "sweep" in question:
+                    return False
+                assert program.data.get(0x40) is original
+                assert (0x40, "g_counters") in program.names()
+                asked.append(question)
+                return answer
+
+            if name == "PS3_ImportSymbols.py":
+                _by_the_script(pm, program, tmp_path, clean=not answer, said=lines, ask=ask)
+            else:
+                path = os.path.join(SCRIPTS, name)
+                scope = {"__file__": path, "currentProgram": program, "print": lines.append,
+                         "isRunningHeadless": lambda: False, "askYesNo": ask,
+                         "getScriptArgs": lambda: [] if answer else ["--clean-conflicting-data"]}
+                facade = GhidraFacade(program, program)
+                with open(path, encoding="utf-8") as fh:
+                    code = compile(fh.read(), path, "exec")
+                with patch("cellscope.ghidra.compat.facade_from_globals", return_value=facade), \
+                        patch.object(facade, "original_file_bytes", return_value=data), \
+                        patch("cellscope.ghidra.apply.find_load_delta", return_value=0), \
+                        patch("cellscope.ghidra.apply.apply_program_map", return_value="done"):
+                    _with_ghidra(lambda: exec(code, scope))
+            assert len(asked) == 1
+            if answer:
+                assert 0x40 not in program.data
+            else:
+                assert program.data[0x40] is original
+            assert "kept %d data unit" % (0 if answer else 1) in lines[-1]
+            assert "--clean-conflicting-data" in lines[-1] and "ghidra-import" in lines[-1]

@@ -1042,7 +1042,7 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 
 **Fix, in both scripts and in `ghidra-import`.** Labels and functions are moved as before. The data under them stays, and each piece is printed with its address and length. `--clean-conflicting-data` clears what matches the loader's type and length exactly, as before. Disassembly goes on, and an error mark goes, only where something was cleared. `ghidra-import` no longer takes shortened options, so `--clean` can't be read as the long one by accident.
 
-**Test.** `test_matching_user_data_needs_explicit_cleanup` in `tests/test_misplaced_symbols.py`, on both scripts, with and without the option. At `6581e09` the data is gone. Four older tests now ask for the cleanup, and so does the smoke test: 71 of 71 on Ghidra 12.2. The smoke test does not run the scripts without the option.
+**Test.** `test_matching_user_data_needs_explicit_cleanup` in `tests/test_misplaced_symbols.py`, on both scripts, with and without the option. At `6581e09` the data is gone. Four older tests now ask for the cleanup, and so does the smoke test: 71 of 71 on Ghidra 12.2. The smoke test did not run the scripts without the option then. It does now, see the second patch below.
 
 **Runs on Ghidra 12.2, the SDK-built PRX.**
 
@@ -1055,7 +1055,15 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 | Loaded by hand, `PS3_ImportSymbols.py` with the option | 64,982 | 844 | 0 | none |
 | Loaded by hand, `PS3_ImportSymbols.py` | 26,874 | 827 | 154 | 1,199 pieces |
 
-**What it costs.** Without the option, a PRX loaded by hand is about where it was before L3 was fixed: `PS3_Analyze.py` prints 24 errors and sets up 1 of 4 switch tables. The option is a script argument. The Script Manager in the Ghidra window has no field for one, so there the way to a clean program is `ghidra-import`. The option also has to be there on the first run, because afterwards nothing says where the data was misplaced.
+**What it costs.** Without the option, a PRX loaded by hand is about where it was before L3 was fixed: `PS3_Analyze.py` prints 24 errors and sets up 1 of 4 switch tables. The option is a script argument, and the Script Manager in the Ghidra window has no field for one. The second patch asks there instead. The cleanup has to be chosen on the first run, because afterwards nothing says where the data was misplaced.
+
+**Second patch.** In the Ghidra window both scripts ask, before they move anything, whether to delete the matching data. "No" keeps it. Without a window they still go by `--clean-conflicting-data` alone. Both end with one line that gives the number of pieces kept, the option, and `ghidra-import`.
+
+**Test.** `test_gui_cleanup_requires_yes_and_reports_the_count_last` runs both scripts with both answers on the stand-in for Ghidra, each time with a script argument that says the opposite, and the answer decides. It fails at `d273343`, where nothing is asked. The smoke test has 6 new checks on Ghidra 12.2 for the two scripts without the option: no error, the data is kept and the symbol moved, and the summary is the last line. 77 of 77 pass.
+
+**Runs on Ghidra 12.2, the SDK-built PRX loaded by hand.** Both scripts, with and without the option, then auto-analysis: the four programs are the same in every line of the dump as before this patch, so the table above still holds. Without the option both scripts end with `kept 1199 data units`.
+
+**Not run.** The question was answered on the stand-in and not by a click in a Ghidra window. The summary is also printed when nothing was kept, and then it says `kept 0 data units` and still names the option.
 
 ### The last runs of this round
 

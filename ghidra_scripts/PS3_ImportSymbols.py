@@ -42,7 +42,7 @@ MISPLACED = re.compile(
 )
 
 
-def move_symbols(space, symbols, clean_conflicting_data=False):
+def move_symbols(space, symbols, clean_conflicting_data=False, kept=None):
     """GhidraFacade.move_symbols in src/cellscope/ghidra/compat.py, without cellscope
     and in Python 2 syntax. Change both. Returns how many were at the wrong address."""
     from ghidra.program.model.data import Undefined
@@ -52,7 +52,8 @@ def move_symbols(space, symbols, clean_conflicting_data=False):
     listing = currentProgram.getListing()  # noqa: F821
     functions = currentProgram.getFunctionManager()  # noqa: F821
     moved = 0
-    kept = {}
+    if kept is None:
+        kept = {}
     freed = []
     for old, new, size, flags, name in symbols:
         if "n" in flags:
@@ -116,6 +117,19 @@ def move_symbols(space, symbols, clean_conflicting_data=False):
     return moved
 
 
+def _want_cleanup():
+    try:
+        if isRunningHeadless():  # noqa: F821
+            return "--clean-conflicting-data" in list(getScriptArgs())  # noqa: F821
+        return askYesNo(  # noqa: F821
+            "cellscope: PRX repair",
+            "Delete matching undefined data at misplaced PRX symbols?\n"
+            "This can delete data you created. No keeps the data in place.",
+        )
+    except NameError:
+        return False
+
+
 def main():
     from ghidra.program.model.symbol import SourceType
 
@@ -154,14 +168,12 @@ def main():
     finally:
         fh.close()
 
+    kept = {}
     if misplaced:
-        try:
-            clean = "--clean-conflicting-data" in list(getScriptArgs())  # noqa: F821
-        except NameError:
-            clean = False
+        clean = _want_cleanup()
         try:
             print("cellscope: moved %d of %d symbols that Ghidra's loader had put at the "
-                  "wrong address" % (move_symbols(space, misplaced, clean), len(misplaced)))
+                  "wrong address" % (move_symbols(space, misplaced, clean, kept), len(misplaced)))
         except Exception as exc:
             print("cellscope: could not move the misplaced symbols: %s" % exc)
 
@@ -215,6 +227,10 @@ def main():
             print("cellscope: could not set r2: %s" % exc)
 
     print("cellscope: %d created, %d renamed, %d failed" % (created, renamed, failed))
+    if misplaced:
+        print("cellscope: kept %d data unit%s. Use ghidra-import for a fresh import "
+              "or pass --clean-conflicting-data on first repair."
+              % (len(kept), "" if len(kept) == 1 else "s"))
 
 
 main()

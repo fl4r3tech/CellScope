@@ -420,6 +420,8 @@ def test_prx_loaded_by_hand(work):
         ("PS3_Analyze after auto-analysis", True, analyze_it),
         ("PS3_ImportSymbols", False, import_it),
         ("PS3_ImportSymbols after auto-analysis", True, import_it),
+        ("PS3_Analyze default", False, (analyze_it[0], ())),
+        ("PS3_ImportSymbols default", False, (import_it[0], (str(syms),))),
     )):
         path = work / ("by_hand_%d.prx" % i)
         path.write_bytes(data)
@@ -430,6 +432,19 @@ def test_prx_loaded_by_hand(work):
                 if first:
                     pyghidra.analyze(program, pyghidra.task_monitor())
                 out, err = run_script(pyghidra, SCRIPTS / script, project, program, args=script_args)
+                if "--clean-conflicting-data" not in script_args:
+                    script_ran_clean(label, out, err)
+                    at = program.getAddressFactory().getDefaultAddressSpace().getAddress(0x40)
+                    unit = program.getListing().getDefinedDataAt(at)
+                    last = out.rstrip().split("\n")[-1]
+                    check(label + ": keeps data and moves the symbol",
+                          wrong and unit is not None and unit.getLength() == 0x80
+                          and "g_counters" not in names_at(program, 0x40)
+                          and "g_counters" in names_at(program, 0x1040))
+                    check(label + ": reports the conflict and cleanup option",
+                          "kept data at 0x00000040" in out and "kept 1 data unit" in last
+                          and "--clean-conflicting-data" in last and "ghidra-import" in last, last)
+                    continue
                 pyghidra.analyze(program, pyghidra.task_monitor())
                 found = sorted(int(f.getEntryPoint().getOffset())
                                for f in program.getFunctionManager().getFunctions(True))

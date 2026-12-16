@@ -110,7 +110,7 @@ class GhidraFacade:
             return False
 
     def move_symbols(self, symbols, delta: int = 0, *, clean_conflicting_data: bool = False,
-                     log=print) -> int:
+                     log=print, kept=None) -> int:
         """Put symbols that Ghidra's loader misplaced where they belong. Returns
         how many of them were at the wrong address.
 
@@ -127,7 +127,8 @@ class GhidraFacade:
             listing = self.program.getListing()
             functions = self.program.getFunctionManager()
             moved = 0
-            kept = {}
+            if kept is None:
+                kept = {}
             freed = []  # (first, last) address of each piece of data removed
             # All the wrong ones go first: a right place can be under one of them.
             for s in symbols:
