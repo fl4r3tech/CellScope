@@ -21,7 +21,7 @@ descriptor evidence in the image. It cannot prove the supplied boundaries,
 TOCs, switch edges or relocation are correct.
 
 Usage: python3 check_references.py SRC BINARY [--list]
-SRC is CellScope's src folder. --list prints each reference that is not the same.
+SRC is CellScope's src folder. --list prints each reference that is not the same, and every unverified table.
 The exit code is 1 when one is DIFFERENT, or an r2 or a switch table does not fit.
 """
 import collections
@@ -660,7 +660,7 @@ def check(src, path, show=False, out=print):
         f"that is in another's, {len(wrong)} fit neither" + "".join(
             f"\n    {a:#010x} r2 {r2:#x}" for a, r2 in wrong[:20]))
     out(f"  switch tables: {good_tables} as in the file, {len(bad_tables)} unverified"
-        + "".join(f" {a:#010x}" for a in bad_tables[:20]))
+        + "".join(f" {a:#010x}" for a in (bad_tables if show else bad_tables[:20])))
     out(f"  found here and not by CellScope: {more}")
     return not (total["DIFFERENT"] or wrong or bad_tables)
 
