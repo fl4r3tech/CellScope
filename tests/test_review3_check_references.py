@@ -37,14 +37,27 @@ def test_it_imports_nothing_of_cellscope():
 
 
 def test_the_two_open_programs_agree():
-    for name, total, one_path in (("rust-hello-world-release", 161, 0),
-                                  ("psl1ght-sys-threadtest", 1673, 12)):
+    for name, total, same, one_path, unknown in (
+            ("rust-hello-world-release", 161, 161, 0, 0),
+            ("psl1ght-sys-threadtest", 1673, 1661, 9, 3)):
         lines = []
         assert _tool().check(SRC, _corpus_path(name), out=lines.append), lines
         assert lines[0].endswith(f": {total} data references")
         (counts,) = [line.split() for line in lines if line.startswith("  all")]
-        assert counts == ["all", str(total - one_path), "same", str(one_path), "one", "path",
-                          "0", "not", "settled", "0", "DIFFERENT"]
+        assert counts == ["all", str(same), "same", str(one_path), "one", "path",
+                          str(unknown), "not", "settled", "0", "DIFFERENT"]
+
+
+def test_unknown_is_not_a_second_address():
+    from types import SimpleNamespace
+
+    tool = _tool()
+    image = SimpleNamespace(text=lambda _: False)
+    fn = SimpleNamespace(word=lambda _: 0x38630004)
+    for values, verdict in (({104, None}, "not settled"), ({None}, "not settled"),
+                            ({104, 208, None}, "one path"), ({104}, "same")):
+        fn.found = {0: [(values, "data")]}
+        assert tool.judge(image, fn, 0, 104, "data") == verdict
 
 
 def test_a_wrong_reference_is_seen():

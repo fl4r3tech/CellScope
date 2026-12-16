@@ -13,7 +13,7 @@ For each reference of CellScope the answer is one of:
 
   same          the address is the only one the instruction can have there
   one path      it is one of several, because paths with different values meet
-  not settled   the sets hold something unknown and the address is not in them
+  not settled   unknown values prevent a conclusion
   DIFFERENT     every value is known and the address is none of them
 
 and for what only this script finds, a count. Taken over from CellScope, and not
@@ -376,12 +376,11 @@ def judge(image, function, frm, to, kind):
     unknown = several = False
     for values, what in function.found.get(frm, ()):
         low = {None if v is None else v & LOW32 for v in values}
-        if to not in low:
-            unknown |= UNKNOWN in low
-        elif fits(image, function.word(frm), to, kind, what):
-            if len(low) == 1:
+        unknown |= UNKNOWN in low
+        if to in low and fits(image, function.word(frm), to, kind, what):
+            if low == {to}:
                 return "same"
-            several = True
+            several |= bool(low - {to, UNKNOWN})
     return "one path" if several else "not settled" if unknown else "DIFFERENT"
 
 
