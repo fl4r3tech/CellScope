@@ -752,7 +752,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | R3-13 | 7c, exit codes | An `OSError` that names a file leaves `ghidra-import` as a traceback | should fix | pending, chunk 9 |  |
 | R3-14 | 7c3, `split_overruns` | `bl .+4` followed by `mflr` is taken for a call, so the function is cut in two | should fix | pending, chunk 9 |  |
 | R3-15 | R2-17, PR text | The text of pull request 4 is out of date | should fix | pending, chunk 9 | The maintainer posts it |
-| R3-16 | Public claims | README, CHANGELOG and the reply say more than was measured | should fix | pending, chunk 8 |  |
+| R3-16 | Public claims | README, CHANGELOG and the reply say more than was measured | should fix | **confirmed**, fixed | Right. The syscall and reference claims in the v0.6.2 section, the feature list of the README and the reply now give a count and the number of programs it comes from: 1,442 sites, 1,440 numbered, 24 programs. `tests/test_review3_claims.py` fails when "all" or "every" comes back into those three texts. Three quotes in the claims file changed with them |
 | R3-17 | R2-18, evidence | The PRX, the 20 corpus programs that are not in the repository and the Ghidra runs can't be repeated by a reviewer | minor | pending, chunk 9 |  |
 
 ### Class A: which registers an instruction writes
@@ -778,6 +778,8 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | `struct` behind `r3`, `r4`, `r5` of every function, and the words a signature hides | | the same in all 24 files |
 
 Every new reference was worked out again with Capstone by a script that shares no code with CellScope, and is right. The float lists grew because only `lfs` and `lfd` used to count, and `fmr`, `lfsx` and float math write a register too. Nothing else about those calls changed, and no other part reads the list.
+
+The general registers in the table were also compared once with a second decoder, the p-code of Ghidra 12.2, on 15,620 of those words, with no script kept. They are the same for 510 of Ghidra's instruction names, the vector loads that Capstone can't read among them. The rest is explained: update forms with base 0, which are invalid and where Ghidra writes `r0`, the no-ops `ori 0,0,0` and `xori 0,0,0`, `lswx`, whose count is known only when it runs, the two `slbmf` instructions, where Ghidra's p-code has no output, and `addc r0,r0,r0`, which Ghidra reads as `msgclru`.
 
 None of the faults in R3-1 and R3-3 changed a result in these 24 files. They were real, but no program at hand has the pattern.
 
@@ -812,3 +814,24 @@ One case can't be told apart: plain undefined data you set yourself, of exactly 
 **Test.** `tests/test_review3_prx_repair.py`, 4 plain tests, each on both scripts, all failing at `e130b01`. The smoke test has 4 new checks in the real Ghidra: a typedef named `undefined_custom` at a moved variable stays, and so does a mark at 0x300. 71 of 71 pass on Ghidra 12.2.
 
 **Runs.** The SDK-built PRX loaded by hand, each script before and after auto-analysis: the dump of the Ghidra program is the same in every line as at `e130b01`, all four times. With `PS3_Analyze.py` first that is 65,260 instructions, 841 functions and no marks. 1,446 of 1,447 symbols are moved, as before. Nothing in this class touches the analysis, so the 24 files, the sites and `allpaths.py` stay as after class B.
+
+### The release text (R3-16)
+
+The v0.6.2 section of the CHANGELOG, the feature list in the README and the reply no longer say "all" or "every". Where they claimed a result they now give a count and what it was counted on. The other rows about public text, R3-5, R3-15 and R3-17, are not settled by this.
+
+### The last runs of chunk 8
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11, at the commit of class C, the last one that changes code. The commit after it changes text and adds one test.
+
+| Check | Recorded at `e130b01` | Now |
+|---|---|---|
+| Tests, both runners | 416, 0 skipped | 436, 0 skipped. 21 are new and 1 was replaced |
+| 22 corpus programs, sites | 982, 982 numbered | the same |
+| `allpaths.py`, corpus | 982 of 982 | the same |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 270,210 references, 211 switch tables | 270,216 references (class A), the rest the same |
+| `allpaths.py`, retail game | 451 of 451, the other 2 not settled | the same |
+| SDK-built PRX | 7 sites, 841 functions, 20,037 references, 4 of 4 switch tables | the same |
+| `allpaths.py`, SDK-built PRX | 7 of 7 | the same |
+| `ghidra-import`, the 24 files | exit code 0, 0 errors | exit code 0, 0 errors. For the retail game each line of the Ghidra program's dump is the same as at `e130b01` |
+| Ghidra smoke test | 67 of 67 | 71 of 71, 4 of them new |
+| Time to analyze the retail game | 20 seconds | 25 to 26 seconds |

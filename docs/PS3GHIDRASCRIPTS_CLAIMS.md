@@ -118,8 +118,8 @@ longer in the file named.
 |---|---|---|---|---|
 | N1 | README.md | "Its README asks for the release `.zip` that matches your Ghidra version" | confirmed | Its README line 17 (row 2). |
 | N2 | README.md | "on Ghidra 12.2, `DefinePS3Syscalls.java` no longer compiles" | confirmed | Line 250 calls `checkCanceled()`, and the run on 12.2 fails on it (row 3). It is the only call of that name in the scripts. |
-| N3 | README.md | "its 9,100 entry NID database named all 203 imports" | confirmed | `data/nids.txt` has 9,100 lines. VERIFICATION section 4, 203 of 203, every name hashes. |
-| N4 | CHANGELOG.md | "every number the same as Ps3GhidraScripts gives" | confirmed | VERIFICATION section 3: 451 numbered by both, 0 different, the same 2 numbered by neither. |
+| N3 | README.md | "its 9,100 entry NID database named 203 of 203 imports" | confirmed | `data/nids.txt` has 9,100 lines. VERIFICATION section 4, 203 of 203, every name hashes. |
+| N4 | CHANGELOG.md | "Ps3GhidraScripts gives the same 451 numbers" | confirmed | VERIFICATION section 3: 451 numbered by both, 0 different, the same 2 numbered by neither. |
 | N5 | CHANGELOG.md | "Ps3GhidraScripts sets the same value." | confirmed | Its run on the PSL1GHT sample left `r2` at 0x103F4 on 26 of the 27 memory blocks and no value on the other. |
 | N6 | CHANGELOG.md | "Unlike the Java `Ps3GhidraScripts` extension, it handles PRX relocations" | confirmed | Its README line 5: "Relocations are not currently supported." (row 8). |
 | N7 | CHANGELOG.md | "33 of its 38 landed and 5 did not" | confirmed | `tests/data/ps3ghidrascripts_history.tsv`, held by a test. |
@@ -132,7 +132,7 @@ longer in the file named.
 | N14 | reply | "Your CI builds the extension without compiling the scripts" | confirmed | `.github/workflows/main.yml` line 38 runs `./gradlew`, which packs `ghidra_scripts` (row 3). |
 | N15 | reply | "neither can number the other 2" | confirmed | Its run printed and bookmarked both (row 14), and CellScope lists both as unknown. |
 | N16 | reply | "Your scripts end up with the same value on the sample I tested (0x103F4)" | confirmed | See N5. |
-| N17 | CHANGELOG.md | "Ps3GhidraScripts' database names all 203 imports and CellScope's names 57" | confirmed | See N3. |
+| N17 | CHANGELOG.md | "Ps3GhidraScripts' database names 203 of 203 imports and CellScope's names 57" | confirmed | See N3. |
 | N18 | docs/VERIFICATION_v0.6.2.md | "11.4.2 is in its CI matrix" | confirmed | `.github/workflows/main.yml` line 10. |
 | N19 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts prints and bookmarks them" | confirmed | `DefinePS3Syscalls.java` lines 291 to 293, and the log of the run on the retail game (row 14). |
 | N20 | docs/VERIFICATION_v0.6.2.md | "Ps3GhidraScripts was right." | confirmed | About the 10 sites CellScope first left unnumbered: its numbers are the ones `allpaths.py` finds on every path, VERIFICATION section 3. |
