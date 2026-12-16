@@ -5,12 +5,9 @@ their bounds and r2, its references and its switch tables. Nothing of CellScope
 is imported here. The ELF is read by the small loader below and the instructions
 are decoded by Capstone 6 (`pip install capstone==6.0.0a11`).
 
-How a reference is worked out. Each register holds the set of constants it can
-have, pushed through the function along its branches. Where paths meet the sets
-are joined. A loop is gone through once, so a pointer that moves along a table
-has its first value, which is what CellScope gives too. CellScope reads a
-function from top to bottom and forgets at every branch target, so the two get
-to a value by different ways.
+Propagate whole register states along branches and cut loop back edges.
+When too many states meet, retain only the facts common to them. Combine
+addresses for reporting only after evaluating each state separately.
 
 For each reference of CellScope the answer is one of:
 
@@ -170,10 +167,10 @@ def insn(word):
 
 
 def _pairs(a, b, how):
-    if UNKNOWN in a or UNKNOWN in b:
-        known = {how(x, y) & ALL64 for x in a for y in b if x is not None and y is not None}
-        return known | {UNKNOWN}
-    return {how(x, y) & ALL64 for x in a for y in b}
+    # Each operand belongs to the same incoming state.
+    x, = a
+    y, = b
+    return {UNKNOWN} if x is None or y is None else {how(x, y) & ALL64}
 
 
 def _signed(value, bits):
@@ -280,21 +277,21 @@ class Function:
                     stack.pop()
                     open_.discard(k)
                     order.append(k)
-        came = {k: {"r2": {self.r2}} for k in entries}
+        initial = frozenset({("r2", self.r2)}) if self.r2 is not None else frozenset()
+        came = {k: {initial} for k in entries}
         for k in reversed(order):
-            state = came.pop(k)
-            self._step(self.start + 4 * k, insn(self.words[k]), state)
+            incoming = came.pop(k)
+            if len(incoming) > MOST:
+                incoming = {frozenset.intersection(*incoming)}
+            outgoing = set()
+            for facts in incoming:
+                state = {reg: {value} for reg, value in facts}
+                self._step(self.start + 4 * k, insn(self.words[k]), state)
+                outgoing.add(frozenset((r, v) for r, values in state.items() for v in values
+                                       if v is not UNKNOWN))
             for t in next_[k]:
-                if (k, t) in loop:
-                    continue
-                there = came.get(t)
-                if there is None:
-                    came[t] = dict(state)
-                    continue
-                for reg in set(there) | set(state):
-                    a, b = there.get(reg, {UNKNOWN}), state.get(reg, {UNKNOWN})
-                    if a != b:
-                        there[reg] = a | b
+                if (k, t) not in loop:
+                    came.setdefault(t, set()).update(outgoing)
 
     def _load(self, addresses, size, signed):
         out = set()
@@ -331,7 +328,7 @@ class Function:
             if i.update:
                 new[base] = where
             if index and name in ("lwzx", "lwax", "ldx"):
-                self.tables[addr] = get(base) | get(index)
+                self.tables.setdefault(addr, set()).update(get(base) | get(index))
         elif name in ("addi", "addis"):
             k = ops[2] << (16 if name == "addis" else 0)
             new[ops[0]] = _pairs(get(ops[1]), {k}, lambda x, y: x + y)
@@ -355,7 +352,10 @@ class Function:
         elif name == "mfctr" or (name == "mfspr" and 9 in ops):
             new[ops[0]] = get("ctr")
         if refs:
-            self.found[addr] = refs
+            if addr not in self.found:
+                self.found[addr] = [(set(), kind) for _, kind in refs]
+            for (seen, _), (values, _) in zip(self.found[addr], refs):
+                seen.update(values)
         for reg in i.writes:
             if reg in state and reg not in new:
                 del state[reg]

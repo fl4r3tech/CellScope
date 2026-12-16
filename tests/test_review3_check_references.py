@@ -78,3 +78,26 @@ def test_a_wrong_switch_table_is_seen():
         moved = s[:2] + [s[2] + 4] + s[3:]
         assert not tool.switch_fits(image, function, moved)
         assert not tool.switch_fits(image, function, s[:3] + [s[3][::-1] + [s[0]]] + s[4:])
+
+
+def test_merged_registers_stay_on_their_own_path():
+    import struct
+    from types import SimpleNamespace
+
+    import synthetic as S
+    import synthetic_v06 as V
+
+    tool = _tool()
+    for tail in ([V.lwzx(3, 9, 10)], [S.add(8, 9, 10), S.lwz(3, 8, 0)]):
+        words = [S.bne(0, 16), S.li(9, 100), S.li(10, 4), S.b(12, 24),
+                 S.li(9, 200), S.li(10, 8)] + tail
+        code = struct.pack(">%dI" % len(words), *words)
+        memory = code.ljust(256, b"\0")
+        image = SimpleNamespace(read=lambda a, n: memory[a:a + n] if 0 <= a <= len(memory) - n else None)
+        fn = tool.Function(image, 0, len(code), None, [])
+        at = len(code) - 4
+        assert fn.found[at] == [({104, 208}, "data"), ({0}, "pointer")]
+        for possible in (104, 208):
+            assert tool.judge(image, fn, at, possible, "data") == "one path"
+        for impossible in (108, 204):
+            assert tool.judge(image, fn, at, impossible, "data") == "DIFFERENT"
