@@ -432,6 +432,10 @@ class RegisterFile:
     def get(self, reg: int) -> Optional[int]:
         return self._v.get(reg)
 
+    def memory_base(self, ra: int) -> Optional[int]:
+        """An RA field of zero supplies zero only in address calculations."""
+        return 0 if ra == 0 else self.get(ra)
+
     def set(self, reg: int, value: Optional[int]) -> None:
         self.fresh.add(reg)
         if value is None:
@@ -1088,7 +1092,7 @@ class CodeAnalyzer:
 
         if cat == ppc.CAT_LOAD:
             update = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1)
-            base = regs.get(ins.ra)
+            base = regs.memory_base(ins.ra)
             self._apply_load(ins, regs, fn)
             if update:
                 # lwzu r9, 4(r11) also moves r11 forward by 4. Keeping the old
@@ -1097,7 +1101,7 @@ class CodeAnalyzer:
             return
 
         if cat == ppc.CAT_STORE:
-            base = regs.get(ins.ra)
+            base = regs.memory_base(ins.ra)
             if base is not None and ins.ra != 1:
                 ea = (base + ins.imm) & 0xFFFFFFFF
                 if self.space.is_mapped(ea):
@@ -1113,7 +1117,7 @@ class CodeAnalyzer:
 
         if cat == ppc.CAT_STORE_INDEXED:
             # stwx rS, rA, rB writes memory[rA + rB] (rA = 0 reads as zero).
-            a = 0 if ins.ra == 0 else regs.get(ins.ra)
+            a = regs.memory_base(ins.ra)
             b = regs.get(ins.rb)
             if a is not None and b is not None:
                 ea = (a + b) & 0xFFFFFFFF
@@ -1259,7 +1263,7 @@ class CodeAnalyzer:
             regs.set(2, self._cur_toc)
             return
 
-        base = regs.get(ins.ra)
+        base = regs.memory_base(ins.ra)
         if base is not None and ins.ra != 1:
             ea = (base + ins.imm) & 0xFFFFFFFF
             is_toc = ins.ra == 2
@@ -1279,7 +1283,7 @@ class CodeAnalyzer:
         self, ins: ppc.Insn, regs: RegisterFile, fn: Function, state: _FlowState
     ) -> None:
         """``lwzx rD, rA, rB``: rD = memory[rA + rB] (rA = 0 reads as zero)."""
-        a = 0 if ins.ra == 0 else regs.get(ins.ra)
+        a = regs.memory_base(ins.ra)
         b = regs.get(ins.rb)
         update = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra != 0
         fills_gpr = ins.mnemonic not in ppc.FLOAT_FORMS

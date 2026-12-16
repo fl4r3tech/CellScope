@@ -194,7 +194,7 @@ class CallSiteScanner:
                 regs.set(2, self._cur_toc)
                 return
 
-            base = regs.get(ins.ra)
+            base = regs.memory_base(ins.ra)
             value = None
             if base is not None and ins.ra != 1 and ins.width in (4, 8):
                 ea = (base + ins.imm) & 0xFFFFFFFF
@@ -209,7 +209,7 @@ class CallSiteScanner:
             return
         if cat == ppc.CAT_STORE:
             if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
-                base = regs.get(ins.ra)
+                base = regs.memory_base(ins.ra)
                 regs.set(ins.ra, None if base is None else base + ins.imm)
             return
         if cat == ppc.CAT_ROTATE:

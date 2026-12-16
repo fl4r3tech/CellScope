@@ -110,3 +110,31 @@ def test_text_needs_its_0_in_memory():
     # Two sections of one segment, with the 0 in the second one.
     joined = AddressSpace(raw, [region(0x1000, 0, 8, 8), region(0x1008, 8, 8, 8)])
     assert joined.printable_cstring(0x1000) == "00001111text"
+
+
+def test_displacements_use_literal_zero_even_when_r0_holds_a_pointer():
+    from cellscope.analysis.callsites import CallSiteScanner
+
+    for load, store, low in ((S.lwz, S.stw, 8), (S.ld, S.std, 12)):
+        words = [S.li(0, 0x100), load(3, 0, 8), store(4, 0, 8),
+                 S.mr(4, 0), S.bl(F + 16, F + 24), S.BLR, S.BLR]
+        code = b"".join(struct.pack(">I", w) for w in words).ljust(0x400, b"\0")
+        data = bytearray(0x200)
+        struct.pack_into(">I", data, low, 0x180)
+        struct.pack_into(">I", data, low + 0x100, 0x190)
+        space = AddressSpace(code + bytes(data), [
+            Region(vaddr=F, memsz=len(code), offset=0, filesz=len(code), flags=5, name=".text"),
+            Region(vaddr=0, memsz=len(data), offset=len(code), filesz=len(data), flags=6, name=".data")])
+        an = CodeAnalyzer(space)
+        an.analyze_from_seeds([(F, "", "test")])
+        assert {r.to for r in an.refs if r.frm == F + 4} == {8, 0x180}
+        assert {r.to for r in an.refs if r.frm == F + 8} == {8}
+        (site,) = CallSiteScanner(space, an).scan().sites
+        assert site.args == {3: 0x180, 4: 0x100}
+
+
+def test_literal_zero_is_never_a_toc_register():
+    from cellscope.analysis import ppc, sigs
+
+    words = [S.lwz(3, 0, 8), S.stw(4, 0, 8), S.ld(5, 0, 8), S.std(6, 0, 8)]
+    assert sigs.classify_instructions([ppc.decode(w) for w in words], toc_reg=0) == [True] * 4

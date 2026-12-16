@@ -144,7 +144,7 @@ def classify_instructions(
                 or ins.mnemonic in ("addi", "ori", "oris") and ins.ra in half_built):
             wildcard = True
             building = building | {ins.rt}
-        elif ins.category in (ppc.CAT_LOAD, ppc.CAT_STORE) and ins.ra == toc_reg:
+        elif ins.category in (ppc.CAT_LOAD, ppc.CAT_STORE) and ins.ra != 0 and ins.ra == toc_reg:
             wildcard = True
         keep.append(not wildcard)
     return keep
