@@ -455,11 +455,8 @@ def _cmd_ghidra_import(args) -> int:
     except CellScopeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return IMPORT_NOT_DONE
-    except OSError as exc:
-        if exc.filename:
-            raise  # main() words these, and returns 2
-        print(f"error: {exc}", file=sys.stderr)
-        return IMPORT_NOT_DONE
+    except OSError:
+        raise  # main() words these, and returns 2
     except Exception as exc:  # Ghidra's own errors arrive as Java exceptions
         import traceback
 
@@ -624,26 +621,52 @@ def _never_crash_on_output() -> None:
             pass  # not a TextIOWrapper (a test's StringIO, say): nothing to do
 
 
+def _explain(exc: OSError) -> str:
+    """What the system refused, and for which file."""
+    name = exc.filename
+    if name is None:
+        return str(exc) or type(exc).__name__
+    # Windows reports opening a folder as PermissionError, not IsADirectoryError.
+    if isinstance(exc, (IsADirectoryError, PermissionError)) and os.path.isdir(name):
+        return f"expected a file but got a folder: {name}"
+    if isinstance(exc, FileNotFoundError):
+        return f"file not found: {name}"
+    if isinstance(exc, PermissionError):
+        return f"permission denied: {name}"
+    return f"{exc.strerror or type(exc).__name__}: {name}"
+
+
+def _drop_output() -> None:
+    """Nothing more can be written to stdout: a closed pipe, or a full disk.
+
+    Python writes what is left in its buffer once more when it ends, and a
+    second error there would replace the exit code.
+    """
+    try:
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     _never_crash_on_output()
     args = build_parser().parse_args(argv)
     try:
-        return args.func(args)
+        code = args.func(args)
+        sys.stdout.flush()
+        return code
     except EncryptedFileError as exc:
         print(f"\n{exc}\n", file=sys.stderr)
         return 3
     except CellScopeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    except FileNotFoundError as exc:
-        print(f"error: file not found: {exc.filename}", file=sys.stderr)
-        return 2
-    except (IsADirectoryError, PermissionError) as exc:
-        # Windows reports opening a folder as PermissionError, not IsADirectoryError.
-        if exc.filename and os.path.isdir(exc.filename):
-            print(f"error: expected a file but got a folder: {exc.filename}", file=sys.stderr)
-        else:
-            print(f"error: permission denied: {exc.filename}", file=sys.stderr)
+    except OSError as exc:  # every kind, with a file name or without
+        _drop_output()
+        print(f"error: {_explain(exc)}", file=sys.stderr)
         return 2
 
 
