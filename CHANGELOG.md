@@ -504,7 +504,7 @@ toolkit now encodes them:
 ### Documentation
 
 - A step-by-step guide to installing and checking CellScope in Ghidra, a guide to
-  writing extensions, and a command-line reference generated from the tool
+  writing extensions, and a command-line reference built from the tool
   itself.
 - A code of conduct, a security policy, and issue and pull request templates.
 

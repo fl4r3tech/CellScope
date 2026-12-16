@@ -447,7 +447,7 @@ class RegisterFile:
         """Forget every register the instruction wrote and nobody worked out.
 
         Each walk clears ``fresh``, works out the values it can, and ends with
-        this, so a write it does not model can't leave an old value behind.
+        this, so a write it does not follow can't leave an old value behind.
         """
         for reg in written.gpr:
             if reg not in self.fresh:
@@ -1239,7 +1239,7 @@ class CodeAnalyzer:
                 regs.set(ins.rt, regs.get(CTR))
             return
 
-        # Anything we don't model destroys what it writes: _apply drops it. Being
+        # Anything we don't follow destroys what it writes: _apply drops it. Being
         # conservative here is what keeps false references out of the graph.
 
     def _apply_load(self, ins: ppc.Insn, regs: RegisterFile, fn: Function) -> None:

@@ -1,7 +1,7 @@
 # Command-line reference
 
 This page lists every `cellscope` command and every option it accepts. It is
-generated from the command-line parser itself by `tools/gen_cli_docs.py`, so it
+built from the command-line parser itself by `tools/gen_cli_docs.py`, so it
 always matches the tool. For worked examples, see the README.
 
 Run any command with `--help` to see the same text in your terminal.

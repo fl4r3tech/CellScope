@@ -2,8 +2,8 @@
 
 Every test here exists because the toolkit was wrong on real data in a way the
 synthetic image did not provoke. They are kept together so the lesson stays
-visible: a clean synthetic suite proves the code does what you modelled, not that
-you modelled the right thing.
+visible: a clean synthetic suite proves the code does what you assumed, not that
+you assumed the right thing.
 """
 
 import struct

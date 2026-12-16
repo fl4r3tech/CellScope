@@ -5,14 +5,13 @@ the issue, the references, the checks behind every statement, the changelog
 section, the reply drafted for the issue, and the findings of the outside reviews. The code changes are in the pull
 request and in the comparison against v0.6.1. Nothing here is released yet.
 
-## 1. Issue #3, in full
+## 1. Issue #3
 
 [Issue #3](https://github.com/fl4r3tech/CellScope/issues/3), "Wrong syscall numbers, missed syscalls and false claims about Ps3GhidraScripts", opened by
-clienthax on 2026-12-12. Quoted as written:
+clienthax on 2026-12-12. The introduction above the first point is left out here and is on
+the issue page. The rest is quoted as written:
 
 ````text
-I'm the author of Ps3GhidraScripts, which the README says CellScope "replaces". I read through the code, and a lot of it looks like generated output that nobody checked against real data. Details below.
-
 ### 1. The seed syscall table is wrong
 
 `src/cellscope/ps3/syscalls.py`, `SEED_SYSCALLS`. The names look plausible but the numbers don't line up:
@@ -300,7 +299,7 @@ place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
 The statements about Ps3GhidraScripts themselves are checked in
 [PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
 
-The first runs were on Dec 14, 2026, on Linux, by the maintainer's setup, and they
+The first runs were on Dec 14, 2026, on Linux, on my own setup, and they
 were repeated the same way on Dec 15 after the review fixes and the fixes that came
 after them. Only the tests have also run on Windows, in CI. Nobody else has repeated the runs on real programs.
 
@@ -325,9 +324,9 @@ Section 3 says what it can and cannot show.
 
 | Name here | What it is | Why |
 |---|---|---|
-| retail game | the main executable of a commercial PS3 game, decrypted from the maintainer's own disc copy. Not named and not shipped: CellScope keeps game files out of the repository. | the case that matters |
+| retail game | the main executable of a commercial PS3 game, decrypted from my own disc copy. Not named and not shipped: CellScope keeps game files out of the repository. | the case that matters |
 | PSL1GHT sample | `sys/threadtest` from PSL1GHT, built for CellScope's test corpus (sha256 `c4914474...f97796`) | open source homebrew, with symbols to check answers against |
-| SDK-built PRX | a PRX the maintainer built with Sony's SDK for a private project, with symbols. Not shipped. | exports, variables, relocations |
+| SDK-built PRX | a PRX I built with Sony's SDK for a private project, with symbols. Not shipped. | exports, variables, relocations |
 | synthetic export file | `tests/synthetic_varexport.py`: CellScope's synthetic executable plus an export entry with only variables | no real binary at hand has one |
 
 #### 2. CellScope's own tests
@@ -340,9 +339,9 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 229 passed, 0 failed, 0 skipped
 ```
 
-These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 505 now. With Ghidra installed they all pass.
-Without it, as in CI, both runners pass 504 and skip 1, the one that asks Ghidra
+These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
+after that added more tests. There are 507 now. With Ghidra installed they all pass.
+Without it, as in CI, both runners pass 506 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -362,18 +361,18 @@ them).
 
 As committed, `tests/test_syscall_sites.py` cannot be collected on v0.6.1, because
 it imports `find_syscalls`, which is new. `tools/verification/baseline_tests.py
-fe6f829` does the run above: it puts v0.6.1's `src` under these tests with a small
+8bf7d1c` does the run above: it puts v0.6.1's `src` under these tests with a small
 adapter that calls v0.6.1's `find_syscall_stubs` and reports its results the new
 way. An earlier version of this section gave 11 of 12 for syscall discovery from a
 run whose adapter was not kept. With the published one it is 10 of 12.
 
 Each of the 8 pieces of the new syscall code was also broken in turn by hand, and a
-test caught every one. That was done once, at `fe6f829`, and has no script.
+test caught every one. That was done once, at `8bf7d1c`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`77/77 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 24
+`77/77 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `8bf7d1c`, and 24
 for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
-6 were first made at `fe6f829` and repeated on Dec 15 and 16, 2026 after each round of fixes,
+6 were first made at `8bf7d1c` and repeated on Dec 15 and 16, 2026 after each round of fixes,
 with the same results for the retail game, apart from the three counts in section 6.
 
 #### 3. Syscalls
@@ -602,13 +601,13 @@ CellScope is right in each. The table per program and the reasoning are in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), "Each open case, traced by hand". Loop back
 edges are cut.
 
-"One path" requires two distinct concrete addresses in the model. Unknown
+"One path" requires two distinct known addresses. Unknown
 alternatives alone leave a match unsettled. More than 16 incoming states
 are reduced to their common facts. The switch check recognizes local unsigned
 guards and straight-line unguarded tables. Unsupported forms are unverified, and give
 exit code 1.
 
-The first run of the script was at `f0efea4`, and it found 84 wrong references: 19 in the
+The first run of the script was at `ca80d5a`, and it found 84 wrong references: 19 in the
 retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), R3-5.
 
@@ -925,7 +924,7 @@ Two facts about the testing that no code can change:
 
 ## 6. The reply drafted for issue #3
 
-Not posted. Written for the maintainer to edit and post himself.
+Not posted yet. This is my draft.
 
 Thanks for taking the time to go through the code and write this up. You were right on almost the whole list, and checking them properly turned up more problems on my side. Here is what got fixed, what didn't, and why.
 
@@ -969,7 +968,7 @@ Thanks again, and thanks for building Ps3GhidraScripts in the first place.
 
 ## 7. Review findings
 
-Three outside reviews of this branch at `fe6f829` gave 44 findings: 29 were
+Three outside reviews of this branch at `8bf7d1c` gave 44 findings: 29 were
 confirmed and fixed, 15 were rejected because the check showed the code or the
 text was already right, or because the reviewer could not open a page. The letter
 is the review. The evidence for each row, and the test that holds it, is in
@@ -997,18 +996,18 @@ What changed in this packet because of them:
   review only when the cleanup is chosen). What is left is two facts about the test
   files, at the end of section 5.
 
-A second review, of the branch at `2a09f19`, gave 18 more findings, 3 of them
+A second review, of the branch at `da3794e`, gave 18 more findings, 3 of them
 blocking: R2-1 to R2-18 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). All 18 were
 confirmed. 17 are fixed. R2-18 is a limit that cannot be fixed, described in section 8.
 
-A third review, of the branch at `e130b01`, gave 17 more, 4 of them blocking: R3-1 to
+A third review, of the branch at `0935934`, gave 17 more, 4 of them blocking: R3-1 to
 R3-17 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). 15 are fixed, the 4 blocking ones among
-them. R3-15 is the text of the pull request, which the maintainer posts. R3-17 is the same
+them. R3-15 is the text of the pull request, which I post separately. R3-17 is the same
 limit as R2-18. Since R3-5, data references have a second check that anyone can run.
 
-A fourth review, of the branch at `6581e09`, gave 15 more, 4 of them blocking: R4-1 to
+A fourth review, of the branch at `4c2e8ca`, gave 15 more, 4 of them blocking: R4-1 to
 R4-15 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). 12 are fixed, the 4 blocking ones among
-them. R4-12 is the text of the pull request, which the maintainer posts. R4-14 is the same
+them. R4-12 is the text of the pull request, which I post separately. R4-14 is the same
 limit as R2-18, and R4-15 says what the reviewer could not run and names no fault.
 
 | ID | Area | Finding | Severity given | Result |
@@ -1061,7 +1060,7 @@ limit as R2-18, and R4-15 says what the reviewer could not run and names no faul
 ## 8. What outsiders can't reproduce
 
 These results rest on files that can't be shared, so nobody outside the project can
-check them. Take them as the maintainer's report and not as evidence you can rerun.
+check them. Take them as my report and not as evidence you can rerun.
 
 * **The retail game.** 453 `sc` sites, 451 numbered, 5 functions named after their
   syscall, 57 of 203 imports named, and the same file in Ps3GhidraScripts. It is a
@@ -1078,7 +1077,7 @@ What anyone can rerun:
 
 * All the tests, with `pip install --pre capstone==6.0.0a11 pytest`. They use made-up
   binaries and the two programs in `tests/corpus/`, and no others. The logs of the CI runs need a GitHub sign-in.
-* The v0.6.1 baseline: `tools/verification/baseline_tests.py fe6f829`.
+* The v0.6.1 baseline: `tools/verification/baseline_tests.py 8bf7d1c`.
 * The second check of data references and switch tables on those two programs:
   `tools/verification/check_references.py`. VERIFICATION, section 8, describes
   the required inputs and what the answers mean.

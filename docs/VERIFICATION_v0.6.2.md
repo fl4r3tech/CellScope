@@ -5,7 +5,7 @@ place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
 The statements about Ps3GhidraScripts themselves are checked in
 [PS3GHIDRASCRIPTS_CLAIMS.md](PS3GHIDRASCRIPTS_CLAIMS.md).
 
-The first runs were on Dec 14, 2026, on Linux, by the maintainer's setup, and they
+The first runs were on Dec 14, 2026, on Linux, on my own setup, and they
 were repeated the same way on Dec 15 after the review fixes and the fixes that came
 after them. Only the tests have also run on Windows, in CI. Nobody else has repeated the runs on real programs.
 
@@ -30,9 +30,9 @@ Section 3 says what it can and cannot show.
 
 | Name here | What it is | Why |
 |---|---|---|
-| retail game | the main executable of a commercial PS3 game, decrypted from the maintainer's own disc copy. Not named and not shipped: CellScope keeps game files out of the repository. | the case that matters |
+| retail game | the main executable of a commercial PS3 game, decrypted from my own disc copy. Not named and not shipped: CellScope keeps game files out of the repository. | the case that matters |
 | PSL1GHT sample | `sys/threadtest` from PSL1GHT, built for CellScope's test corpus (sha256 `c4914474...f97796`) | open source homebrew, with symbols to check answers against |
-| SDK-built PRX | a PRX the maintainer built with Sony's SDK for a private project, with symbols. Not shipped. | exports, variables, relocations |
+| SDK-built PRX | a PRX I built with Sony's SDK for a private project, with symbols. Not shipped. | exports, variables, relocations |
 | synthetic export file | `tests/synthetic_varexport.py`: CellScope's synthetic executable plus an export entry with only variables | no real binary at hand has one |
 
 ## 2. CellScope's own tests
@@ -45,9 +45,9 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 229 passed, 0 failed, 0 skipped
 ```
 
-These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 505 now. With Ghidra installed they all pass.
-Without it, as in CI, both runners pass 504 and skip 1, the one that asks Ghidra
+These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
+after that added more tests. There are 507 now. With Ghidra installed they all pass.
+Without it, as in CI, both runners pass 506 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -67,18 +67,18 @@ them).
 
 As committed, `tests/test_syscall_sites.py` cannot be collected on v0.6.1, because
 it imports `find_syscalls`, which is new. `tools/verification/baseline_tests.py
-fe6f829` does the run above: it puts v0.6.1's `src` under these tests with a small
+8bf7d1c` does the run above: it puts v0.6.1's `src` under these tests with a small
 adapter that calls v0.6.1's `find_syscall_stubs` and reports its results the new
 way. An earlier version of this section gave 11 of 12 for syscall discovery from a
 run whose adapter was not kept. With the published one it is 10 of 12.
 
 Each of the 8 pieces of the new syscall code was also broken in turn by hand, and a
-test caught every one. That was done once, at `fe6f829`, and has no script.
+test caught every one. That was done once, at `8bf7d1c`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`77/77 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 24
+`77/77 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `8bf7d1c`, and 24
 for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
-6 were first made at `fe6f829` and repeated on Dec 15 and 16, 2026 after each round of fixes,
+6 were first made at `8bf7d1c` and repeated on Dec 15 and 16, 2026 after each round of fixes,
 with the same results for the retail game, apart from the three counts in section 6.
 
 ## 3. Syscalls
@@ -307,13 +307,13 @@ CellScope is right in each. The table per program and the reasoning are in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), "Each open case, traced by hand". Loop back
 edges are cut.
 
-"One path" requires two distinct concrete addresses in the model. Unknown
+"One path" requires two distinct known addresses. Unknown
 alternatives alone leave a match unsettled. More than 16 incoming states
 are reduced to their common facts. The switch check recognizes local unsigned
 guards and straight-line unguarded tables. Unsupported forms are unverified, and give
 exit code 1.
 
-The first run of the script was at `f0efea4`, and it found 84 wrong references: 19 in the
+The first run of the script was at `ca80d5a`, and it found 84 wrong references: 19 in the
 retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), R3-5.
 

@@ -499,7 +499,7 @@ def decode(word: int, addr: int = 0) -> Insn:
     if op in (20, 23):  # rlwimi / rlwnm: like rlwinm, the destination is RA
         ins.mnemonic = "rlwimi" if op == 20 else "rlwnm"
         ins.rt, ins.ra = ra(w), rt(w)
-        ins.category = CAT_OTHER  # the result is not modeled
+        ins.category = CAT_OTHER  # the result is not worked out
         return ins
 
     ins.mnemonic = f"op{op}"

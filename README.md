@@ -40,7 +40,7 @@ Engine-specific analyses plug in as [extensions](#extensions).
 |---|---|
 | [docs/TESTING_IN_GHIDRA.md](docs/TESTING_IN_GHIDRA.md) | installing and checking CellScope in Ghidra, step by step |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | writing your own analysis as an extension, without forking CellScope |
-| [docs/CLI.md](docs/CLI.md) | every command and option, generated from the tool itself |
+| [docs/CLI.md](docs/CLI.md) | every command and option, built from the tool itself |
 | [docs/SUBMITTING.md](docs/SUBMITTING.md) | how to send test reports, NID names, bug reports, proposals, and pull requests |
 | [examples/string_registrars.py](examples/string_registrars.py) | a complete, tested example extension |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
@@ -428,7 +428,7 @@ tools/                 assess_hook_sites.py, ghidra_smoke.py, release_check.py,
                        gen_cli_docs.py
 docs/                  TESTING_IN_GHIDRA.md, EXTENSIONS.md, CLI.md, SUBMITTING.md
 tests/                 synthetic PPU ELF + synthetic PRX, two small open source
-                       programs (tests/corpus), 505 tests
+                       programs (tests/corpus), 507 tests
 ```
 
 `tests/synthetic.py` builds a small PPC64 big-endian executable that contains, by
