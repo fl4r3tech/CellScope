@@ -800,17 +800,22 @@ def loads_own_address(ins: Insn, read: Reader) -> bool:
         return False
     if gap == 0:
         return True  # a return to the next instruction would go round for ever
-    saved = {reg}
+    saved, slots, sp = {reg}, set(), 0
     for nxt in code:
         if nxt.mnemonic == "mtlr" and nxt.rt in saved:
-            return False  # the saved return address, possibly copied through mr
+            return False  # the saved return address, possibly copied or reloaded
         if nxt.link:
             continue  # a nested call only borrows lr until it returns
-        # These immediate forms copy the entire register when the immediate is zero.
-        # addi/addis with RA zero decode as li/lis and do not copy r0.
-        move = nxt.mnemonic == "mr" or (nxt.imm == 0 and nxt.mnemonic in (
-            "addi", "addis", "ori", "oris", "xori", "xoris"))
-        copied = move and nxt.ra in saved
+        copied = _copy_source(nxt) in saved
+        # Where the low word of the address is, when it goes through the stack.
+        slot = sp + nxt.imm + (4 if nxt.mnemonic in ("std", "ld") else 0)
+        if nxt.ra == 1 and nxt.category == CAT_STORE:
+            (slots.add if nxt.rt in saved and nxt.mnemonic in ("std", "stw")
+             else slots.discard)(slot)
+        elif nxt.ra == 1 and nxt.mnemonic in ("ld", "lwz"):
+            copied = slot in slots
+        if nxt.rt == nxt.ra == 1 and nxt.mnemonic in ("stdu", "stwu", "addi"):
+            sp += nxt.imm
         written = flow_writes(nxt)
         saved.difference_update(written.gpr)
         if copied:
@@ -820,6 +825,24 @@ def loads_own_address(ins: Insn, read: Reader) -> bool:
         if nxt.category in (CAT_BRANCH, CAT_BRANCH_REG):
             return False  # goes back through lr, or on to somewhere else
     return False
+
+
+def _copy_source(ins: Insn) -> Optional[int]:
+    """The register whose address *ins* puts in ``rt`` unchanged, or ``None``.
+
+    An address has 32 bits, so a form that only widens or cuts off the upper half
+    copies it too. With RA 0, ``addi`` and ``addis`` decode as ``li`` and ``lis``.
+    """
+    if ins.mnemonic == "mr" or ins.mnemonic == "and" and ins.rb == ins.ra:
+        return ins.ra
+    if ins.imm == 0 and ins.mnemonic in ("addi", "addis", "addic", "addic.",
+                                         "ori", "oris", "xori", "xoris"):
+        return ins.ra
+    if ins.mnemonic == "extsw" or ins.preserved_mask & 0xFFFFFFFF == 0xFFFFFFFF:
+        return ins.ra
+    if ins.mnemonic == "rldicr" and ins.sh == 0 and ins.mb == 63:
+        return ins.ra
+    return None
 
 
 def decode_at(read: Reader, addr: int, lo: int, hi: int) -> Optional[Insn]:
