@@ -1317,3 +1317,17 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 | Ghidra smoke test | 77 of 77 | the same |
 
 Those two calls are the only difference between the dumps of the 24 files at `aa68d2e` and now: each address, number, function, reference, name and string is the same, and so are `struct`, the signatures and the hook site check.
+
+## After the fourth review: text, sources and the checker
+
+Three things were tidied up on top of the fourth review. No code of CellScope changed beyond comments and the first line of the header files that `sig` and `struct` write.
+
+* **Wording and commit ids.** Comments and docs were reworded in places. The commits of this branch were written again with the same content and dates, and some of their messages were reworded, so the commit ids in this file are the ones of the branch as it is now. `tests/test_public_wording.py` checks the wording.
+* **Sources.** The 39 pages that had come from an index were looked up in the manuals, see R4-11.
+* **The checker's exit code.** `check_references.py` gives 1 on 6 of the 24 programs because of the 58 switch tables it can't read. Neither of the two programs in `tests/corpus/bin` is among them: both give 0. VERIFICATION, section 8, and `tools/verification/README.md` list the 6 now.
+
+The 22 PSL1GHT and Rust programs were run through `check_references.py` again: the same 4 of them give 1, with the same 8 tables, and nothing is different. The retail game and the SDK-built PRX were not run again.
+
+| Check | Recorded before | Now |
+|---|---|---|
+| Tests, both runners | 504 and 1 skipped without Ghidra | 506 and 1 skipped. 2 are new |

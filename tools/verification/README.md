@@ -27,6 +27,12 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   from `SRC` and supplies the references, switch targets and image, including PRX
   relocation. Install `capstone==6.0.0a11`. Use `--list` for non-identical results.
   A disagreement or an unverified switch gives exit code 1.
+  It gives 0 on the two programs in `tests/corpus/bin`. It gives 1 on 6 of the 24
+  programs tested, because it can't read 58 of their switch tables: the retail game (48),
+  the SDK-built PRX (2), and `psl1ght-graphics-blitting` and `psl1ght-sys-msgdialog`, each
+  with symbols and stripped (2 in each of the 4). Each table was traced by hand, and
+  CellScope is right in all 58. `docs/REVIEW_FINDINGS.md`, "Each open case, traced by
+  hand", says why the script stops and what decides.
 
 * `python3 check_sleigh.py GHIDRA_FOLDER` compares the registers CellScope says each
   instruction writes with the ones Ghidra's own p-code writes, on 32,502 instruction

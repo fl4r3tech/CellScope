@@ -607,6 +607,20 @@ are reduced to their common facts. The switch check recognizes local unsigned
 guards and straight-line unguarded tables. Unsupported forms are unverified, and give
 exit code 1.
 
+So the exit code is 1 on 6 of the 24 programs, and 0 on the other 18, the two in
+`tests/corpus/bin` among them. The 6, with the tables the script can't read:
+
+| Program | Unverified tables |
+|---|---:|
+| retail game | 48 of 211 |
+| SDK-built PRX | 2 of 4 |
+| `psl1ght-graphics-blitting` | 2 of 15 |
+| `psl1ght-graphics-blitting`, stripped | 2 of 15 |
+| `psl1ght-sys-msgdialog` | 2 of 14 |
+| `psl1ght-sys-msgdialog`, stripped | 2 of 14 |
+
+That makes 58. Each was traced by hand, and CellScope has the right cases in all 58.
+
 The first run of the script was at `ca80d5a`, and it found 84 wrong references: 19 in the
 retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), R3-5.
