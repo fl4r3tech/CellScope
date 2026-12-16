@@ -94,6 +94,26 @@ Programs that were analyzed or imported wrong:
   the next one, and now none do. `ghidra-import` gave 12 to 181 errors on them and now
   gives none. References that were counted for both functions are counted once, so there
   are fewer: 749 and not 987 in the smallest program, with none missing.
+- **References no longer get lost behind float, vector and cache instructions.** `lfs f9`
+  loads a float register, but CellScope took it for a write of `r9`. It lost the address
+  in `r9`, or put the bits of the float there. Float math, vector math, some stores and
+  cache hints did the same. On the retail game that hid 14,285 references to data, 2,769
+  of them to strings, 3,677 known call arguments and 7 of 211 switch tables.
+  37 references were wrong, and 17 functions had the wrong `r2`. All of that is fixed.
+  Signatures and the hook site check made the same mistake and are fixed too.
+- **`struct` follows a base register that moves.** `lwzu r0, 4(r3)` also adds 4 to `r3`.
+  `struct` ignored that, so the fields read after it got the wrong offset. On the retail
+  game 2,485 of 26,832 field accesses were at a wrong offset and 5,632 right ones were missing. When
+  a loop moves the register an unknown number of times, `struct` now stops using it.
+- **The entry point of a PSL1GHT program is the address of its code.** It was given as the
+  address of its descriptor, 0x10000000. It is 0x103F4 in all 14 tested.
+- **An SDK-built PRX that you load into Ghidra by hand is put right by the scripts.**
+  Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
+  `PS3_ImportSymbols.py` now move them before they do anything else, also when
+  auto-analysis ran first. Names and types you set yourself stay. With `PS3_Analyze.py`
+  and then auto-analysis, the PRX tested ends up as `ghidra-import` makes it: no errors,
+  4 of 4 switch tables and 65,260 instructions, where it had 20 errors, 1 and 27,008.
+  For `PS3_ImportSymbols.py`, write the symbol file again with this version.
 
 Corrected while this release was in review:
 
@@ -165,25 +185,18 @@ Corrected while this release was in review:
   and its `number` can be null. With `analyze_code=False` syscalls are still reported, by
   the straight-line rule only.
 
-### Known limitations
+### What the test numbers rest on
 
-- **Others can't check the retail game and SDK-built PRX numbers.** Those two files can't
-  be shared. The packet in
+Two facts about the testing that no code can change:
+
+- **The retail game and the SDK-built PRX can't be shared**, so others can't check the
+  numbers that come from them. The packet in
   [docs/REVIEW_PACKET_issue3.md](docs/REVIEW_PACKET_issue3.md), section 8, lists what
   rests on them and what anyone can rerun.
-- **Unusual library entries are tested on hand-built tables only.** No real program tested
-  has an export entry with only variables, a TLS entry, or an entry that is not 0x1C
-  (exports) or 0x2C (imports).
-- **A PRX built with Sony's SDK that is loaded into Ghidra by hand** still gets its symbols
-  in the wrong places from Ghidra's own loader. Use `ghidra-import`, or load the copy that
-  `relocs --out` writes.
-- **The entry point of a PSL1GHT program is given as the address of its descriptor**, not
-  of the code.
-- **Float loads can hide a reference.** The code walk treats a load into a float register
-  as a load into the general register with the same number, so it can lose or mistake that
-  register's value.
-- **`struct` can give wrong field offsets after a load or store that also moves its base
-  register** (`lwzu`, `stwu` and the like).
+- **No real program at hand has an unusual library entry**: an export with only
+  variables, a TLS entry, or a size other than 0x1C (exports) or 0x2C (imports). That
+  goes for the 24 programs tested and the 33 ELFs in RPCS3's `ps3autotests`. Those entries
+  are tested on tables built by hand from psdevwiki's layout.
 
 ## v0.6.1 (2026-12-12): correct syscall names
 

@@ -46,7 +46,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 388 now, and both runners pass all of them with
+after that added more tests. There are 416 now, and both runners pass all of them with
 0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -75,10 +75,10 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`59/59 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 6
+`67/67 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 14
 for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
 6 were first made at `fe6f829` and repeated on Dec 15, 2026 after each round of fixes,
-with the same results for the retail game.
+with the same results for the retail game, apart from the three counts in section 6.
 
 ## 3. Syscalls
 
@@ -224,7 +224,7 @@ source settles the question instead: `createExportEnts` reads
 `num_func + num_var + num_tlsvar` NIDs for every entry (`AnalyzePs3Binary.java`
 lines 591 and 611) and skips none for having no functions, so it handles them.
 CellScope did not before v0.6.2. None of the real binaries at hand has such an
-entry.
+entry, and neither has any of the 33 ELFs in RPCS3's `ps3autotests` (`b5cff06`).
 
 ## 6. `ghidra-import` on the retail game
 
@@ -234,14 +234,17 @@ cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --ove
   functions from .opd    17501
   library functions named 203      (146 of them by library and NID only)
   library functions typed 122
-  r2 ranges set          913
-  references injected    70058
-  switch tables recovered 204
+  r2 ranges set          901
+  references injected    81959
+  switch tables recovered 211
   syscall sites commented 453
   auto-analysis done in 139s, saved, exit code 0, 319 s in all
 ```
 
-The later runs gave every count above again. Only the times differ.
+The times are from the first run. Every later run gave the same counts until the last
+round of fixes ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), chunk 7e, L5), which changed
+three: 913 `r2` ranges, 70,058 references and 204 switch tables before. There are fewer
+ranges because 17 functions between others of the second TOC now get its `r2` too.
 
 Read back from the saved project: language `PowerPC:BE:64:64-32addr`, 18,350
 functions, all 451 numbered `sc` sites disassembled (the 2 shared entries above

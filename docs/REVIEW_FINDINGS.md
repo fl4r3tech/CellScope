@@ -627,7 +627,7 @@ Measured on the 22 corpus programs, the retail game and the SDK-built PRX. In th
 | # | Limitation | What it does | How common | Root cause | State |
 |---|---|---|---|---|---|
 | L1 | Others can't check the retail game and SDK-built PRX numbers | Nothing wrong in the tool | Those two files, always | The files are commercial or built with a licensed SDK. No code can change it | a fact |
-| L2 | Unusual library entries are tested on hand-built tables only | No wrong output known. No real program shows that the reading is right | 0 of the 24 files have one, and 0 of the 33 ELFs in RPCS3's `ps3autotests` (`b5cff06`). The PRX has the one export entry, 0x1C bytes, with functions and a variable | No such program to test with. The code for them is `_header_is_sane` (`ps3/libraries.py`) and the size lists above it | open |
+| L2 | Unusual library entries are tested on hand-built tables only | No wrong output known. No real program shows that the reading is right | 0 of the 24 files have one, and 0 of the 33 ELFs in RPCS3's `ps3autotests` (`b5cff06`). The PRX has the one export entry, 0x1C bytes, with functions and a variable | No such program to test with. The code for them is `_header_is_sane` (`ps3/libraries.py`) and the size lists above it | a fact |
 | L3 | An SDK-built PRX loaded into Ghidra by hand | Wrong output. After `PS3_Analyze.py` and auto-analysis: 20 errors, 1 of 4 switch tables, 27,008 instructions where `ghidra-import` gets 65,260 | Every PRX whose symbols are offsets (the one tested) | Ghidra's loader takes the offsets for addresses. `ghidra_import` loads a corrected copy (`ghidra/importer.py`, `image_to_load`). `PS3_Analyze.py` works on what is loaded and never moves them (`ghidra/apply.py`, `apply_program_map`) | **fixed** |
 | L4 | The entry point of a PSL1GHT program is given as its descriptor | Wrong output: 0x10000000, which is data, in the report and as `entry_code` in the JSON. Functions and references are not affected, since the code has a descriptor in `.opd` too | 14 of the 14 PSL1GHT programs | `ProgramMap.entry_point` (`pipeline.py` line 108) only looks in the descriptor table. This descriptor is in `.rodata` | **fixed** |
 | L5 | Float loads can hide a reference | Wrong and missing output, and not only for float loads. Any instruction whose register field names a float or vector register, or no register, wipes the general register of that number, or puts a float's bits in it | Retail game: 129,626 instructions, 3,909 of them while that register held a known value. SDK-built PRX: 3,599 and 94 | No rule for which instructions write a general register. `_WRITES_RT` goes by category (`analysis/xrefs.py` line 373), and `lfs` is a plain load (`analysis/ppc.py` line 118). The same guess is made in `callsites.py` (237), `sigs.py` (161, 164), `hooks.py` (179) and `ps3/syscalls.py` (298) | **fixed** |
@@ -703,3 +703,30 @@ What Ghidra's own loader does when it opens the file can't be changed from here.
 | `PS3_ImportSymbols.py`, then auto-analysis | 14 names failed, 26,878 instructions | 0 failed, 64,982 | The corrected copy with the same script: the same, and 10 more labels |
 
 1,446 of the 1,447 listed symbols were moved. The other one shares its name with a symbol that belongs at that address. In the 23 other files there is nothing to move, and every field of all 24 is the same as after L4.
+
+### L2: the maintainer's decision
+
+There is no wrong output to fix. No program at hand has an export with only variables, a TLS entry or another entry size, and a program made for the purpose would only show our own reading of the layout again. The maintainer decided to state it as a fact. The CHANGELOG says what was searched.
+
+### The public text
+
+"Known limitations" is out of the CHANGELOG. In its place are two facts about the test files, L1 and L2. The four fixes are under "Fixed". The reply, the PR text, the packet, VERIFICATION and README.md have the same, with the new counts: 416 tests and 67 smoke checks.
+
+### The last runs
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11, at `fd6be3a`, the last commit that changes code. The commits after it change text only.
+
+| Check | Recorded at `fd9877b` | Now |
+|---|---|---|
+| Tests, both runners | 388, 0 skipped | 416, 0 skipped |
+| 22 corpus programs, sites | 982, all numbered, all inside functions | the same |
+| `allpaths.py`, corpus | 982 of 982 | 982 of 982 |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 255,600 references, 204 switch tables | 270,210 references and 211 switch tables (L5), the rest the same |
+| `allpaths.py`, retail game | 451 of 451, the other 2 not settled | the same |
+| SDK-built PRX | 7 sites, 841 functions, 19,182 references, 4 of 4 switch tables | 20,037 references (L5), the rest the same |
+| `allpaths.py`, SDK-built PRX | 7 of 7 | 7 of 7 |
+| Import and export entries and their names, all 24 files | 203 entries in the retail game, 11 in the PRX | no difference in any field |
+| `ghidra-import`, all 24 files | exit code 0, 0 errors | exit code 0, 0 errors |
+| Ghidra smoke test | 59 of 59 | 67 of 67 |
+
+In Ghidra, 6 of the 8 Rust programs are the same in every line. The differences in the others come from L5: more references, the cases of the new switch tables (17 instructions in each PSL1GHT program, 3,777 in the retail game), strings that now have a reference, and the `r2` of 17 retail functions. `compare_imports.py` was not run again, because nothing it compares has changed.

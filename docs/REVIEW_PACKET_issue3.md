@@ -341,7 +341,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 388 now, and both runners pass all of them with
+after that added more tests. There are 416 now, and both runners pass all of them with
 0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -370,10 +370,10 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `fe6f829`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`59/59 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 6
+`67/67 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `fe6f829`, and 14
 for the exit codes and for PRX symbols came later. The Ghidra runs here and in section
 6 were first made at `fe6f829` and repeated on Dec 15, 2026 after each round of fixes,
-with the same results for the retail game.
+with the same results for the retail game, apart from the three counts in section 6.
 
 #### 3. Syscalls
 
@@ -519,7 +519,7 @@ source settles the question instead: `createExportEnts` reads
 `num_func + num_var + num_tlsvar` NIDs for every entry (`AnalyzePs3Binary.java`
 lines 591 and 611) and skips none for having no functions, so it handles them.
 CellScope did not before v0.6.2. None of the real binaries at hand has such an
-entry.
+entry, and neither has any of the 33 ELFs in RPCS3's `ps3autotests` (`b5cff06`).
 
 #### 6. `ghidra-import` on the retail game
 
@@ -529,14 +529,17 @@ cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --ove
   functions from .opd    17501
   library functions named 203      (146 of them by library and NID only)
   library functions typed 122
-  r2 ranges set          913
-  references injected    70058
-  switch tables recovered 204
+  r2 ranges set          901
+  references injected    81959
+  switch tables recovered 211
   syscall sites commented 453
   auto-analysis done in 139s, saved, exit code 0, 319 s in all
 ```
 
-The later runs gave every count above again. Only the times differ.
+The times are from the first run. Every later run gave the same counts until the last
+round of fixes ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), chunk 7e, L5), which changed
+three: 913 `r2` ranges, 70,058 references and 204 switch tables before. There are fewer
+ranges because 17 functions between others of the second TOC now get its `r2` too.
 
 Read back from the saved project: language `PowerPC:BE:64:64-32addr`, 18,350
 functions, all 451 numbered `sc` sites disassembled (the 2 shared entries above
@@ -658,6 +661,26 @@ Programs that were analyzed or imported wrong:
   the next one, and now none do. `ghidra-import` gave 12 to 181 errors on them and now
   gives none. References that were counted for both functions are counted once, so there
   are fewer: 749 and not 987 in the smallest program, with none missing.
+- **References no longer get lost behind float, vector and cache instructions.** `lfs f9`
+  loads a float register, but CellScope took it for a write of `r9`. It lost the address
+  in `r9`, or put the bits of the float there. Float math, vector math, some stores and
+  cache hints did the same. On the retail game that hid 14,285 references to data, 2,769
+  of them to strings, 3,677 known call arguments and 7 of 211 switch tables.
+  37 references were wrong, and 17 functions had the wrong `r2`. All of that is fixed.
+  Signatures and the hook site check made the same mistake and are fixed too.
+- **`struct` follows a base register that moves.** `lwzu r0, 4(r3)` also adds 4 to `r3`.
+  `struct` ignored that, so the fields read after it got the wrong offset. On the retail
+  game 2,485 of 26,832 field accesses were at a wrong offset and 5,632 right ones were missing. When
+  a loop moves the register an unknown number of times, `struct` now stops using it.
+- **The entry point of a PSL1GHT program is the address of its code.** It was given as the
+  address of its descriptor, 0x10000000. It is 0x103F4 in all 14 tested.
+- **An SDK-built PRX that you load into Ghidra by hand is put right by the scripts.**
+  Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
+  `PS3_ImportSymbols.py` now move them before they do anything else, also when
+  auto-analysis ran first. Names and types you set yourself stay. With `PS3_Analyze.py`
+  and then auto-analysis, the PRX tested ends up as `ghidra-import` makes it: no errors,
+  4 of 4 switch tables and 65,260 instructions, where it had 20 errors, 1 and 27,008.
+  For `PS3_ImportSymbols.py`, write the symbol file again with this version.
 
 Corrected while this release was in review:
 
@@ -729,25 +752,18 @@ Corrected while this release was in review:
   and its `number` can be null. With `analyze_code=False` syscalls are still reported, by
   the straight-line rule only.
 
-##### Known limitations
+##### What the test numbers rest on
 
-- **Others can't check the retail game and SDK-built PRX numbers.** Those two files can't
-  be shared. The packet in
+Two facts about the testing that no code can change:
+
+- **The retail game and the SDK-built PRX can't be shared**, so others can't check the
+  numbers that come from them. The packet in
   [docs/REVIEW_PACKET_issue3.md](docs/REVIEW_PACKET_issue3.md), section 8, lists what
   rests on them and what anyone can rerun.
-- **Unusual library entries are tested on hand-built tables only.** No real program tested
-  has an export entry with only variables, a TLS entry, or an entry that is not 0x1C
-  (exports) or 0x2C (imports).
-- **A PRX built with Sony's SDK that is loaded into Ghidra by hand** still gets its symbols
-  in the wrong places from Ghidra's own loader. Use `ghidra-import`, or load the copy that
-  `relocs --out` writes.
-- **The entry point of a PSL1GHT program is given as the address of its descriptor**, not
-  of the code.
-- **Float loads can hide a reference.** The code walk treats a load into a float register
-  as a load into the general register with the same number, so it can lose or mistake that
-  register's value.
-- **`struct` can give wrong field offsets after a load or store that also moves its base
-  register** (`lwzu`, `stwu` and the like).
+- **No real program at hand has an unusual library entry**: an export with only
+  variables, a TLS entry, or a size other than 0x1C (exports) or 0x2C (imports). That
+  goes for the 24 programs tested and the 33 ELFs in RPCS3's `ps3autotests`. Those entries
+  are tested on tables built by hand from psdevwiki's layout.
 
 ## 6. The reply drafted for issue #3
 
@@ -761,7 +777,7 @@ Thanks for taking the time to go through the code and write this up. You were ri
 
 I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so now it names 5. No site lost its number because of that: 451 are still numbered, the other 2 are still listed as unknown, and all 453 get a comment.
 
-**3. Variable-only exports.** Fixed. The checks now cover every table an entry uses, and every word in it, not just the function tables. None of the real binaries I have contains a variable-only entry, so this one is tested on a file I built by hand.
+**3. Variable-only exports.** Fixed. The checks now cover every table an entry uses, and every word in it, not just the function tables. None of the real binaries I could get contains a variable-only entry, and neither does anything in RPCS3's ps3autotests, so this one is tested on a file I built by hand.
 
 **4. Entry sizes.** Fixed. Only the two layouts psdevwiki documents are read now, 0x1C for exports and 0x2C for imports. psdevwiki mentions a 0x28 export with a question mark and no layout, and RPCS3's loader doesn't have one either, so a 0x28 entry gets reported instead of read. Any other size is reported too, instead of skipped silently. Every entry in the programs I tested has one of the two documented sizes, so those reports are only tested on hand-built tables.
 
@@ -775,6 +791,10 @@ Running all this on real programs turned up more bugs in CellScope that you didn
 - In Rust programs built with rust-ps3, CellScope missed the `_start` function, because its descriptor is in the 32 bit form while the rest are 64 bit.
 - On the one PRX built with Sony's SDK that I tested, `ghidra-import` printed 29 errors and left out 3 of the 4 switch tables. Now it prints none and all 4 are there.
 - `ghidra-import` also printed errors on PSL1GHT and Rust programs that still have their symbols. All 11 that I tested now import without any.
+- CellScope lost track of a register when a float or vector instruction used the same number. `lfs f9` wiped what it knew about `r9`. On the retail game that hid over 14,000 references to data.
+- The `struct` command gave wrong field offsets after loads like `lwzu`, which also move their base register.
+- On PSL1GHT programs the entry point was given as the address of its descriptor and not of the code.
+- If you load an SDK-built PRX into Ghidra by hand, the scripts now put the symbols where they belong. Before, only `ghidra-import` did.
 
 One change to know about if you run it from a script: `ghidra-import` used to exit with code 0 even when parts of the import failed. Now that's a 1, and a 2 means the import wasn't done at all. `--allow-errors` brings back the 0 for failed parts.
 
@@ -811,7 +831,10 @@ What changed in this packet because of them:
   second review). So are the errors it printed on PSL1GHT and Rust programs with
   symbols. `ghidra-import` also has exit codes that say when a part failed. The runs
   before and after are in chunks 7a to 7c3 of [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md).
-* **What is still limited** is at the end of section 5.
+* **The known limitations that earlier drafts listed are fixed** (chunk 7e): references
+  lost behind float loads, `struct` after a load that moves its base, the entry point of
+  PSL1GHT programs, and an SDK-built PRX loaded into Ghidra by hand. What is left is two
+  facts about the test files, at the end of section 5.
 
 A second review, of the branch at `2a09f19`, gave 18 more findings, 3 of them
 blocking: R2-1 to R2-18 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). All 18 were
