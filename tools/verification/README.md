@@ -28,6 +28,10 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   relocation. Install `capstone==6.0.0a11`. Use `--list` for non-identical results.
   A disagreement or an unverified switch gives exit code 1.
 
+* `python3 check_sleigh.py GHIDRA_FOLDER` compares the registers CellScope says each
+  instruction writes with the ones Ghidra's own p-code writes, on 32,502 instruction
+  words. It needs pyghidra, and `JAVA_HOME` for Ghidra's Java. Each known difference has
+  its reason and source in the script. One without a reason gives exit code 1.
 * `python3 history_audit.py CLONE OUT.tsv` lists every commit and pull request of
   Ps3GhidraScripts with what happened to it. The result is in
   `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file
