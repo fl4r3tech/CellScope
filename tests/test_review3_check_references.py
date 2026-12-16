@@ -23,17 +23,34 @@ def _tool():
     return check_references
 
 
-def test_it_imports_nothing_of_cellscope():
+def test_only_the_embedded_exporter_imports_cellscope():
+    def imports(tree):
+        names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names.update(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                names.add(node.module or "")
+        return {name.split(".")[0] for name in names}
+
     with open(TOOL, encoding="utf-8") as fh:
-        tree = ast.parse(fh.read())
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names |= {a.name for a in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            names.add(node.module)
-    assert not [n for n in names if n.startswith("cellscope")]
-    assert "capstone" in names
+        outer = imports(ast.parse(fh.read()))
+    tool = _tool()
+    embedded = ast.parse(tool._ASK_CELLSCOPE)
+    assert "exporter imports CellScope in a subprocess" in tool.__doc__
+    assert "capstone" in outer and "cellscope" not in outer
+    assert imports(embedded) == {"json", "sys", "cellscope"}
+    assert [(n.module, [a.name for a in n.names]) for n in ast.walk(embedded)
+            if isinstance(n, ast.ImportFrom)] == [("cellscope", ["Options", "analyze"])]
+
+
+def test_checker_scope_is_disclosed():
+    for path in ("CHANGELOG.md", "README.md", "tools/verification/README.md",
+                 "docs/VERIFICATION_v0.6.2.md", "docs/REVIEW_PACKET_issue3.md"):
+        with open(os.path.join(ROOT, path), encoding="utf-8") as fh:
+            text = " ".join(fh.read().split())
+        assert "decodes and propagates independently, using CellScope's function boundaries and TOCs" in text, path
+        assert "`check_references.py`, which run without CellScope" not in text, path
 
 
 def test_the_two_open_programs_agree():

@@ -179,11 +179,11 @@ Corrected while this release was in review:
     on the retail game and 3 in each of the 14 PSL1GHT programs.
   - A word that another function only reads is not taken for code. No `sc` site in the
     24 programs changed.
-  - Data references now have a second check that anyone can run,
-    `tools/verification/check_references.py`. It shares no code with CellScope. It found 84
-    wrong references in the 24 programs, the 22 and the 62 above. Now it gives the same
-    address for 163,562 of 163,872. For the other 310 it finds CellScope's address on one
-    path and something else on another.
+  - `tools/verification/check_references.py` decodes and propagates
+    independently, using CellScope's function boundaries and TOCs. Its subprocess
+    also supplies switch targets and the program image, including PRX relocation.
+    The earlier checker reported 310 of 163,872 references as "one path".
+    Its merged values and unknowns did not establish distinct paths.
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
@@ -214,7 +214,7 @@ Corrected while this release was in review:
 - **Two open source programs in `tests/corpus/`**, one Rust and one PSL1GHT, with their
   sources, checksums and license notices. The tests read them.
 - **The tests need Capstone 6** (`pip install capstone==6.0.0a11`), for `allpaths.py`
-  and `check_references.py`, which run without CellScope. Without Capstone those tests fail, so a run can't pass
+  and `check_references.py`. The latter launches CellScope. Without Capstone those tests fail, so a run can't pass
   with the check left out. CellScope itself still needs nothing but Python.
   `.github/workflows/tests.yml` runs both test runners on Linux and Windows.
 

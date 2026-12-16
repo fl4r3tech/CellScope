@@ -442,6 +442,13 @@ relocations must reproduce the original image **byte for byte**, so a relocation
 type encoded wrongly fails loudly instead of producing pointers that are subtly
 wrong.
 
+## Checking data references
+
+`tools/verification/check_references.py` decodes and propagates independently,
+using CellScope's function boundaries and TOCs. A CellScope subprocess supplies
+the references, switch targets and image, including PRX relocation. See
+[verification, section 8](docs/VERIFICATION_v0.6.2.md#8-data-references-worked-out-again).
+
 ## Roadmap
 
 See [ROADMAP.md](ROADMAP.md). Next up are a one-command Ghidra import, real

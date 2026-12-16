@@ -1,9 +1,9 @@
 """Second check: work out every data reference of a program again.
 
-CellScope runs in a process of its own and hands over a list: its functions with
-their bounds and r2, its references and its switch tables. Nothing of CellScope
-is imported here. The ELF is read by the small loader below and the instructions
-are decoded by Capstone 6 (`pip install capstone==6.0.0a11`).
+The embedded exporter imports CellScope in a subprocess. The checker decodes
+and propagates independently, using CellScope's function boundaries and TOCs.
+It uses the supplied switch targets for control flow and reads CellScope's
+image (relocated for a PRX) with the loader below and Capstone 6.0.0a11.
 
 Propagate whole register states along branches and cut loop back edges.
 When too many states meet, retain only the facts common to them. Combine
@@ -16,10 +16,9 @@ For each reference of CellScope the answer is one of:
   not settled   unknown values prevent a conclusion
   DIFFERENT     every value is known and the address is none of them
 
-and for what only this script finds, a count. Taken over from CellScope, and not
-checked: where a function starts and ends, and for a PRX the relocated image. The
-r2 of a function is looked up in the file: it has to stand next to the function's
-address in a descriptor, or, for a function without one, in some descriptor.
+The checker also counts additional candidates. The r2 check looks for
+descriptor evidence in the image. It cannot prove the supplied boundaries,
+TOCs, switch edges or relocation are correct.
 
 Usage: python3 check_references.py SRC BINARY [--list]
 SRC is CellScope's src folder. --list prints each reference that is not the same.

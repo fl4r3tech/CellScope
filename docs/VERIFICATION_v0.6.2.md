@@ -273,10 +273,11 @@ with code 0 all the same. The causes and the runs before and after are in
 
 ## 8. Data references, worked out again
 
-`tools/verification/check_references.py` works out each data reference of a program a
-second time. It imports nothing of CellScope: CellScope runs in another process and
-hands over its list. The script reads the ELF itself, decodes with Capstone 6.0.0a11
-and follows the paths of each function, where CellScope reads it from top to bottom.
+`tools/verification/check_references.py` decodes and propagates independently,
+using CellScope's function boundaries and TOCs. A subprocess imports CellScope
+and supplies its references, switch targets for control flow and ELF image,
+including PRX relocation. The descriptor lookup checks consistency of supplied
+TOCs. Agreement cannot validate those inputs or prove path feasibility.
 
 ```
 python3 -m pip install capstone==6.0.0a11
@@ -284,22 +285,27 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-| | References | same | right on one path | not settled | different | Switch tables |
-|---|---|---|---|---|---|---|
-| `psl1ght-sys-threadtest`, in the repository | 1,673 | 1,661 | 12 | 0 | 0 | 12 of 12 |
-| `rust-hello-world-release`, in the repository | 161 | 161 | 0 | 0 | 0 | none |
-| 22 corpus programs, the two above included | 48,098 | 47,930 | 168 | 0 | 0 | 178 of 178 |
-| retail game | 107,249 | 107,121 | 128 | 0 | 0 | 211 of 211 |
-| SDK-built PRX | 8,525 | 8,511 | 14 | 0 | 0 | 4 of 4 |
+The earlier checker labeled 310 of 163,872 references across 24 programs
+"one path". Separate register merges could invent addresses, and unknowns
+could inflate that count. These historical figures do not establish how many
+references have distinct concrete alternatives. Rerun the commands above for
+the current public results. Loop back edges are cut.
 
-"Right on one path" means that paths with different values meet in front of the
-instruction, and CellScope gives one of them. In a loop both give the first round. The
-`r2` of each function was found in the file too.
+With R4-5 through R4-8 applied to `b97641e` and Capstone 6.0.0a11:
+
+| Program | Same | One path | Not settled | Different | Switches verified |
+|---|---:|---:|---:|---:|---:|
+| `psl1ght-sys-threadtest` | 1,661 | 9 | 3 | 0 | 12 of 12 |
+| `rust-hello-world-release` | 161 | 0 | 0 | 0 | none |
+
+"One path" requires two distinct concrete addresses in the model. Unknown
+alternatives alone leave a match unsettled. More than 16 incoming states
+are reduced to their common facts. The switch check recognizes local unsigned
+guards and straight-line unguarded tables. Unsupported forms are unverified.
 
 The first run of the script was at `f0efea4`, and it found 84 wrong references: 19 in the
 retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), R3-5.
 
-What agreement does not show: where a function starts and ends is taken from CellScope,
-and so is the relocated copy of the PRX. The script also finds addresses CellScope does
-not give, 13,781 in the retail game, so the list of references is not complete.
+The earlier run reported 13,781 additional candidate addresses in the retail
+game. These have not been individually validated.
