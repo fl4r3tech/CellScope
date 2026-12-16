@@ -1115,3 +1115,16 @@ The second patches for R4-2, R4-3 and R4-4, on the same tools, at the commit of 
 | Ghidra smoke test | 71 of 71 | 77 of 77, 6 of them new |
 
 The call arguments are the only thing in the analysis that changed, and R4-2 is the cause: a value set before an `sc` is not shown at a call behind it any more.
+
+### R4-11 — Coverage by complete instruction word
+
+With Capstone 6.0.0a11, the generator yields 101,588 distinct 32-bit words.
+The CellScope write table recognizes 32,546. Capstone decodes 24,404 of those.
+The 12 manual examples above apply only to their specific sampled words with
+register fields 9, 10 and 12. The other 8,130 are unverified, including
+reserved-bit variants. Recognition by the table does not imply a valid encoding.
+
+`tests/data/unverified_write_words.txt` lists those words in hexadecimal. The
+test compares sets in both directions. Investigate additions and removals before
+updating the inventory. A matching opcode never supplies evidence for a different
+word. The remaining generated words do not contribute to checked write sets.

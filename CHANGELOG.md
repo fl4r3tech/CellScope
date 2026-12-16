@@ -172,9 +172,10 @@ Corrected while this release was in review:
   - One table says which registers an instruction writes, and the parts that track
     registers use it. Before, `lmw` and `lswi` could leave a stale number in `r11`, and
     `lfsu` could leave a switch with too few cases. The table was compared with
-    Capstone 6 over 101,588 instruction words: the registers are the same for the words
-    both can read. 12 of its instructions Capstone can't read, and those are checked by
-    hand. The 24 programs tested kept their syscall numbers and switch tables.
+    Capstone 6 on 101,588 distinct words. Of the 32,546 recognized by the table,
+    24,404 have a Capstone comparison and 12 have manual checks. The remaining
+    8,130 are tracked as unverified. The 24 programs tested kept their syscall
+    numbers and switch tables.
   - Indexed stores (`stfsx`, `stwx`) give a reference when the address is known: 6 more
     on the retail game and 3 in each of the 14 PSL1GHT programs.
   - A word that another function only reads is not taken for code. No `sc` site in the

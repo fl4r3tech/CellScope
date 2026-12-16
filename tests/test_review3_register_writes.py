@@ -145,15 +145,6 @@ def _names(w):
             | {f"cr{n}" for n in w.cr} | set(w.special))
 
 
-def _extended(word):
-    op = word >> 26
-    if op == 4:
-        return op, word & 0x3F if word & 0x20 else word & 0x7FF
-    if op in (59, 63) and (word >> 1) & 0x1F >= 18:
-        return op, (word >> 1) & 0x1F
-    return op, (word >> 1) & 0x3FF
-
-
 # What Capstone cannot decode. Register sets from the Cell and PowerPC manuals, for
 # bits 6 to 10 = 9: the PPU's unaligned vector loads and stores, string forms, eciwx.
 SILENT = {519: {"v9"}, 551: {"v9"}, 775: {"v9"}, 807: {"v9"}, 647: set(), 679: set(),
@@ -167,27 +158,50 @@ def _not_on_the_ppu():
         return {name for line in fh if not line.startswith("#") for name in line.split()}
 
 
-def test_the_table_has_exactly_the_registers_capstone_finds():
-    """The whole set, for each instruction in the table: none missing, none extra."""
-    wrong, checked, unchecked, unknown = {}, set(), {}, set()
-    for word in capstone_writes.every_word():
+def _coverage(words):
+    """Keep the full encoding even when two words have the same opcode."""
+    checked, undecoded, unknown = set(), set(), set()
+    for word in set(words):
         known = ppc._what_it_writes(word) is not None
         got = capstone_writes.writes(word)
         if got is None:
             if known:
-                unchecked[_extended(word)] = word
+                undecoded.add(word)
         elif not known:
             unknown.add(got[0].rstrip("."))
         else:
-            checked.add(_extended(word))
-            if _names(ppc.writes(ppc.decode(word))) != got[1]:
-                wrong[got[0]] = (hex(word), sorted(got[1]))
-    assert wrong == {}
-    assert {k for k in unchecked if k not in checked} == {(31, xo) for xo in SILENT}
-    for xo, registers in SILENT.items():
-        assert _names(ppc.writes(ppc.decode(_x(xo, 9, 10, 12)))) == registers, xo
-    # Nothing the PPU has is missing from the table.
+            assert _names(ppc.writes(ppc.decode(word))) == got[1], (hex(word), got[0])
+            checked.add(word)
+    return checked, undecoded, unknown
+
+
+def test_undecodable_words_stay_uncovered_beside_a_decoded_sibling():
+    for word in (0x44000002, 0x7C000000):
+        checked, undecoded, _ = _coverage([word, word, word | 1])
+        assert checked == {word}
+        assert undecoded == {word | 1}
+
+
+def test_the_table_has_exactly_the_registers_capstone_finds():
+    words = set(capstone_writes.every_word())
+    checked, undecoded, unknown = _coverage(words)
+    manual = {_x(xo, 9, 10, 12): registers for xo, registers in SILENT.items()}
+    assert set(manual) <= undecoded
+    for word, registers in manual.items():
+        assert _names(ppc.writes(ppc.decode(word))) == registers, hex(word)
     assert unknown == _not_on_the_ppu()
+    unverified = undecoded - manual.keys()
+    # This inventory is a change detector. None of these words earns coverage.
+    path = os.path.join(os.path.dirname(__file__), "data", "unverified_write_words.txt")
+    with open(path, encoding="ascii") as fh:
+        expected = {int(line, 16) for line in fh}
+    assert unverified == expected, {
+        "new gaps": sorted(map(hex, unverified - expected)),
+        "no longer gaps": sorted(map(hex, expected - unverified)),
+    }
+    assert (len(words), len(checked), len(manual), len(unverified)) == (101588, 24404, 12, 8130)
+    assert checked.isdisjoint(undecoded)
+    assert checked | undecoded == {w for w in words if ppc._what_it_writes(w) is not None}
 
 
 def test_an_instruction_the_table_does_not_have_counts_as_a_write():
@@ -206,7 +220,7 @@ def _table_words():
     Capstone says it writes. Asks nothing of CellScope."""
     newer = _not_on_the_ppu()
     for word in capstone_writes.every_word():
-        if word >> 26 in (16, 18) or _extended(word) in ((19, 16), (19, 528)):
+        if word >> 26 in (16, 18) or (word >> 26 == 19 and (word >> 1) & 1023 in (16, 528)):
             continue
         got = capstone_writes.writes(word)
         if got is not None and got[0].rstrip(".") not in newer:
@@ -294,3 +308,19 @@ def test_two_syscalls_cannot_share_one_load_of_r11():
     assert fn.syscall_sites == expected
     assert _writes_r11(ppc.decode(S.SC))
     assert {s.addr: s.number for s in find_syscalls(an)} == expected
+
+
+def test_losing_one_encoding_fails_even_if_its_opcode_still_decodes():
+    from unittest.mock import patch
+
+    import pytest
+
+    lost = _d(14, 9, 10, 12 << 11)
+    decode = capstone_writes.writes
+
+    def missing(word):
+        return None if word == lost else decode(word)
+
+    with patch.object(capstone_writes, "writes", missing):
+        with pytest.raises(AssertionError):
+            test_the_table_has_exactly_the_registers_capstone_finds()
