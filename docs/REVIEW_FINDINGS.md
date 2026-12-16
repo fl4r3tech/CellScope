@@ -733,7 +733,7 @@ In Ghidra, 6 of the 8 Rust programs are the same in every line. The differences 
 
 ## Third review: findings on `e130b01`
 
-A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them blocking, numbered R3-1 to R3-17 in the reviewer's order. Two are regressions of chunk 7e. The faults kept coming back because each fix had covered the case that was reported. So chunk 8 takes them by class, and fixes what each class has in common: which registers an instruction writes (A), what makes code reachable (B), and what the PRX repair may delete (C). The rows marked pending are for chunk 9.
+A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them blocking, numbered R3-1 to R3-17 in the reviewer's order. Two are regressions of chunk 7e. The faults kept coming back because each fix had covered the case that was reported. So chunk 8 takes them by class, and fixes what each class has in common: which registers an instruction writes (A), what makes code reachable (B), and what the PRX repair may delete (C). The rest are in chunk 9, at the end of this file.
 
 | ID | Area | Finding | Severity given | Status | Evidence and fix |
 |---|---|---|---|---|---|
@@ -744,7 +744,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | R3-5 | L5, references | The new references and switch tables of chunk 7e are checked by a script and dumps the reviewer does not have | should fix | pending, chunk 9 |  |
 | R3-6 | L5, references | `stfsx` and `stfsux` give no reference when both address registers are known, and `stfsux` drops a base that can be worked out | should fix | **confirmed**, fixed | Reproduced at `e130b01`. It was not only float stores: no indexed store gave a reference, `stwx` and `stdx` included. Fix: indexed stores are read as the indexed loads are, and a base that moves by a known amount keeps its value. Counts below |
 | R3-7 | L5, test | The Capstone test only asks whether one register is among the ones written. It can't see a missing second register or one too many | should fix | **confirmed**, fixed | Right, and the sentence about it under L5 said more than the test did. Replaced: the table is now compared with the complete set, both ways. See class A below. A second test sends the same words through both register walks and checks all 32 registers after each. It finds 52 wrong instruction and walk pairs at `e130b01` |
-| R3-8 | L6, `struct` | A register set from another one on one path only keeps the last offset after the paths meet | should fix | pending, chunk 9 |  |
+| R3-8 | L6, `struct` | A register set from another one on one path only keeps the last offset after the paths meet | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: `mr r31,r3`, a branch over `addi r31,r3,4`, then `lwz r5,16(r31)` gave +20 only. Cause: the walk read a function from top to bottom as one path, with a rule for each case someone had thought of. Fix: it follows the function's own paths. See R3-8 below |
 | R3-9 | 7b, `r2` | A descriptor whose `r2` less 0x8000 is in code is accepted | should fix | pending, chunk 9 |  |
 | R3-10 | L4, entry point | A valid entry descriptor outside `.opd` is rejected when its second word is the real TOC | should fix | pending, chunk 9 |  |
 | R3-11 | 7a, `_start` | Without sections, the 32-bit entry descriptor is found at the end of the table only | should fix | pending, chunk 9 |  |
@@ -835,3 +835,27 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 | `ghidra-import`, the 24 files | exit code 0, 0 errors | exit code 0, 0 errors. For the retail game each line of the Ghidra program's dump is the same as at `e130b01` |
 | Ghidra smoke test | 67 of 67 | 71 of 71, 4 of them new |
 | Time to analyze the retail game | 20 seconds | 25 to 26 seconds |
+
+## Chunk 9: the rest of the third review
+
+### R3-8: `struct` where two paths meet
+
+**Cause.** The walk went from the top of a function to the bottom and carried what it knew from one instruction to the next, also past a return and over a label. Rules on top of that covered single cases: volatile registers were dropped at every branch target, and a register moved by `lwzu` or `addi r9,r9,8` was dropped where a jump passed over the move. A register set from another one had no rule.
+
+**Fix.** `_Flow` in `analysis/structs.py` splits the function into blocks, with the cases of a known switch table as edges. Each block starts with what the blocks that lead into it agree on, and the accesses are written down only when nothing changes any more. In a loop a pointer that moves along keeps its first value, which is a real element, and is dropped where the loop ends. Padding and other code nothing leads to has no say. The two old rules are gone. A struct returned by a call (`recover_returns`) is followed the same way, so it is not assumed on a path around the call.
+
+**Test.** `tests/test_review3_struct_paths.py`, 10 plain tests, 6 fail at `f0efea4`. The other four hold what was right before: the same offset on both paths, padding, a loop that leaves the pointer alone, and an outer loop that moves it.
+
+**Runs, `f0efea4` and after,** every access behind `r3`, `r4` and `r5` of every function:
+
+| | Before | After | Gone | New |
+|---|---|---|---|---|
+| Retail game | 29,807 | 53,348 | 67 | 23,608 |
+| SDK-built PRX | 466 | 813 | 5 | 352 |
+| The 7 PSL1GHT programs with symbols | 338 to 1,286 | 1,011 to 2,045 | 13 each | 686 to 776 |
+| `rust-hello-world-release`, `rust-http-server-release` | 69, 48 | 105, 109 | 0 | 36, 61 |
+| The 2 Rust debug programs | 513, 507 | the same | 0 | 0 |
+
+The stripped copies give the same as their twins. The new ones were lost before at a branch target or after a return in the middle of a function. A script on Capstone, with no CellScope code, worked out each access that came or went again, from the sets of values each register can have: each new one has the only offset possible there. Of those gone, 29 in the retail game had an offset no path gives and 33 were right on one path only, like the 13 in each PSL1GHT program. The last 5 there and the 5 in the PRX are right in the first round of a loop and come after it, or in a loop entered at two places. Pointer fields: 593 more in the retail game, none gone.
+
+Nothing else uses this walk, so the sites, references and `allpaths.py` are as before.
