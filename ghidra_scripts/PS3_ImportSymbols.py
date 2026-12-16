@@ -21,6 +21,13 @@
 # TOC_RANGE lines come from programs with more than one TOC: each function in
 # another TOC group gets its own r2 over its own body, after TOC_BASE is set
 # everywhere.
+#
+#     # MISPLACED 0x00000040 0x00041040 128 og g_counters   (from, to, size, flags)
+#
+# MISPLACED lines come from a PRX whose symbol table holds offsets. Ghidra's
+# loader takes them for addresses, so its labels and data land on code. They are
+# moved before any name is applied. In a program made by ghidra-import, or from
+# the file `relocs --out` writes, there is nothing to move and nothing changes.
 
 import re
 
@@ -29,6 +36,72 @@ TOC = re.compile(r"^#\s*TOC_BASE\s+(0[xX][0-9a-fA-F]+)")
 TOC_RANGE = re.compile(
     r"^#\s*TOC_RANGE\s+(0[xX][0-9a-fA-F]+)\s+(0[xX][0-9a-fA-F]+)\s+(0[xX][0-9a-fA-F]+)"
 )
+
+MISPLACED = re.compile(
+    r"^#\s*MISPLACED\s+(0[xX][0-9a-fA-F]+)\s+(0[xX][0-9a-fA-F]+)\s+(\d+)\s+(\S+)\s+(\S.*?)\s*$"
+)
+
+
+def move_symbols(space, symbols):
+    """GhidraFacade.move_symbols in src/cellscope/ghidra/compat.py, without cellscope
+    and in Python 2 syntax. Change both. Returns how many were at the wrong address."""
+    from ghidra.program.model.data import ArrayDataType, Undefined, Undefined1DataType
+    from ghidra.program.model.symbol import SourceType
+
+    table = currentProgram.getSymbolTable()  # noqa: F821
+    listing = currentProgram.getListing()  # noqa: F821
+    functions = currentProgram.getFunctionManager()  # noqa: F821
+    moved = 0
+    for old, new, size, flags, name in symbols:
+        if "n" in flags:
+            continue
+        was = space.getAddress(old)
+        fn = functions.getFunctionAt(was)
+        if (fn is not None and str(fn.getName()) == name
+                and fn.getSymbol().getSource() == SourceType.IMPORTED):
+            functions.removeFunction(was)
+        found = [x for x in table.getSymbols(was)
+                 if str(x.getName()) == name and x.getSource() == SourceType.IMPORTED]
+        if not found:
+            continue
+        moved += 1
+        for x in found:
+            x.delete()
+        if "g" in flags and "e" not in flags:
+            table.removeExternalEntryPoint(was)
+        data = listing.getDefinedDataAt(was)
+        if data is not None and str(data.getDataType().getName()).startswith("undefined"):
+            listing.clearCodeUnits(was, data.getMaxAddress(), False)
+    if not moved:
+        return 0
+    for old, new, size, flags, name in symbols:
+        at = space.getAddress(new)
+        if not currentProgram.getMemory().contains(at):  # noqa: F821
+            continue
+        if not [x for x in table.getSymbols(at) if str(x.getName()) == name]:
+            table.createLabel(at, name, SourceType.IMPORTED)
+        if "g" in flags:
+            table.addExternalEntryPoint(at)
+        if "o" in flags and size > 0 and listing.getDefinedDataAt(at) is None:
+            if size <= 8:
+                kind = Undefined.getUndefinedDataType(size)
+            else:
+                kind = ArrayDataType(Undefined1DataType.dataType, size, 1)
+            try:
+                listing.createData(at, kind)
+            except Exception:
+                pass
+    marks = currentProgram.getBookmarkManager()  # noqa: F821
+    for mark in list(marks.getBookmarksIterator("Error")):
+        if (str(mark.getCategory()) != "Bad Instruction"
+                or "conflicting data" not in str(mark.getComment())):
+            continue
+        at = mark.getAddress()
+        if listing.getInstructionAt(at) is None:
+            disassemble(at)  # noqa: F821
+        if listing.getInstructionAt(at) is not None:
+            marks.removeBookmark(mark)
+    return moved
 
 
 def main():
@@ -41,6 +114,7 @@ def main():
     created = renamed = failed = 0
     toc_base = None
     toc_ranges = []
+    misplaced, names = [], []
 
     fh = open(path, "r")
     try:
@@ -54,31 +128,44 @@ def main():
             if m_range:
                 toc_ranges.append(tuple(int(g, 16) for g in m_range.groups()))
                 continue
+            m_mis = MISPLACED.match(line)
+            if m_mis:
+                old, new, size, flags, name = m_mis.groups()
+                misplaced.append((int(old, 16), int(new, 16), int(size), flags, name))
+                continue
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
             m = LINE.match(line)
             if not m:
                 continue
-            addr_value = int(m.group(1), 16)
-            name = m.group(2)
-            try:
-                addr = space.getAddress(addr_value)
-                fn = getFunctionAt(addr)  # noqa: F821
-                if fn is None:
-                    disassemble(addr)  # noqa: F821
-                    fn = createFunction(addr, name)  # noqa: F821
-                    if fn is not None:
-                        created += 1
-                    else:
-                        createLabel(addr, name, True, SourceType.USER_DEFINED)  # noqa: F821
-                        created += 1
-                else:
-                    fn.setName(name, SourceType.USER_DEFINED)
-                    renamed += 1
-            except Exception:
-                failed += 1
+            names.append((int(m.group(1), 16), m.group(2)))
     finally:
         fh.close()
+
+    if misplaced:
+        try:
+            print("cellscope: moved %d of %d symbols that Ghidra's loader had put at the "
+                  "wrong address" % (move_symbols(space, misplaced), len(misplaced)))
+        except Exception as exc:
+            print("cellscope: could not move the misplaced symbols: %s" % exc)
+
+    for addr_value, name in names:
+        try:
+            addr = space.getAddress(addr_value)
+            fn = getFunctionAt(addr)  # noqa: F821
+            if fn is None:
+                disassemble(addr)  # noqa: F821
+                fn = createFunction(addr, name)  # noqa: F821
+                if fn is not None:
+                    created += 1
+                else:
+                    createLabel(addr, name, True, SourceType.USER_DEFINED)  # noqa: F821
+                    created += 1
+            else:
+                fn.setName(name, SourceType.USER_DEFINED)
+                renamed += 1
+        except Exception:
+            failed += 1
 
     if toc_base is not None:
         try:

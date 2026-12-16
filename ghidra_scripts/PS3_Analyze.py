@@ -175,6 +175,14 @@ def main():
         print("cellscope: Ghidra placed the program %+#x from the file's addresses; "
               "shifting annotations to match." % delta)
 
+    # A PRX from Sony's linker keeps offsets in its symbol table, and Ghidra's
+    # loader takes them for addresses. Its labels and data then lie over code.
+    misplaced = pm.misplaced_in_ghidra()
+    if misplaced:
+        n = facade.move_symbols(misplaced, delta)
+        print("cellscope: moved %d of %d symbols that Ghidra's loader had put at the "
+              "wrong address" % (n, len(misplaced)))
+
     report = apply_program_map(facade, pm, rebase_delta=delta, log=print)
     print(str(report))
     print("cellscope: done. Run Ghidra auto-analysis now if you have not already.")

@@ -250,6 +250,55 @@ def with_absolute_symbols(elf: ElfFile) -> Optional[bytes]:
     return None if out is None else bytes(out)
 
 
+@dataclasses.dataclass(frozen=True)
+class MisplacedSymbol:
+    """A named symbol that a loader which takes every value for an address puts
+    at ``was`` instead of ``address``."""
+
+    name: str
+    was: int
+    address: int
+    size: int
+    is_object: bool
+    is_global: bool
+    #: Another symbol of this name really is at ``was``.
+    name_belongs_there: bool
+    #: Some global symbol really is at ``was``.
+    global_belongs_there: bool
+
+
+def misplaced_symbols(elf: ElfFile) -> List[MisplacedSymbol]:
+    """What Ghidra's ELF loader put at the wrong address in this file.
+
+    Empty for a file whose symbols are addresses. *elf* has to be the file as
+    Ghidra imported it: the copy that :func:`with_absolute_symbols` makes has
+    nothing left to move.
+    """
+    out: List[MisplacedSymbol] = []
+    for sec in elf.sections:
+        if sec.sh_type not in (C.SHT_SYMTAB, C.SHT_DYNSYM) or sec.sh_size == 0:
+            continue
+        if not 0 <= sec.sh_link < len(elf.sections):
+            continue
+        names = elf.sections[sec.sh_link]
+        entsize = sec.sh_entsize or (24 if elf.is64 else 16)
+        syms = _read_symbols(elf, sec.sh_offset, sec.sh_size // entsize,
+                             names.sh_offset, names.sh_size, "")
+        if not _is_section_relative(elf, syms):
+            continue
+        # Only what is in a loaded section has an address at all.
+        placed = [(s, s.value + _section_base(elf, s)) for s in syms
+                  if s.name and not s.is_tls and s.sym_type not in (STT_SECTION, STT_FILE)
+                  and 0 < s.shndx < len(elf.sections) and elf.sections[s.shndx].allocated]
+        right = {(address, s.name) for s, address in placed}
+        right_global = {address for s, address in placed if s.bind != STB_LOCAL}
+        out.extend(
+            MisplacedSymbol(s.name, s.value, address, s.size, s.is_object, s.bind != STB_LOCAL,
+                            (s.value, s.name) in right, s.value in right_global)
+            for s, address in placed if address != s.value)
+    return out
+
+
 def parse_symbols(elf: ElfFile) -> SymbolTable:
     """All symbols this file still carries, from every table we can find."""
     table = SymbolTable()

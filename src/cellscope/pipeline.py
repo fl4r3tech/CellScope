@@ -26,7 +26,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .analysis.callsites import CallSiteIndex, CallSiteScanner
 from .analysis.xrefs import CodeAnalyzer, extract_strings
 from .elf.elffile import KIND_EXEC, KIND_PRX, KIND_SPU, ElfFile, find_embedded_spu_elfs
-from .elf.symbols import SymbolTable, apply_to_analyzer, parse_symbols, with_absolute_symbols
+from .elf.symbols import (
+    MisplacedSymbol, SymbolTable, apply_to_analyzer, misplaced_symbols, parse_symbols,
+    with_absolute_symbols,
+)
 from .extensions import Extension, report_lines as _ext_report_lines
 from .extensions import suggested_names as _ext_suggested_names
 from .ps3.libraries import LibraryTables, parse_libraries
@@ -120,6 +123,11 @@ class ProgramMap:
         if self.relocations is not None and self.relocations.changed:
             return bytes(self.elf.data)
         return None
+
+    def misplaced_in_ghidra(self) -> List[MisplacedSymbol]:
+        """The symbols Ghidra puts at the wrong address when the file itself is
+        loaded, and not the copy from :meth:`image_to_load`."""
+        return misplaced_symbols(self.original_elf or self.elf)
 
     def function_names(self) -> Dict[int, str]:
         """Every name we can justify, keyed by code address."""

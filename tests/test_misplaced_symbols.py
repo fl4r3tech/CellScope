@@ -1,0 +1,266 @@
+"""A PRX from Sony's linker, loaded into Ghidra by hand.
+
+Its symbol values are offsets into their sections. Ghidra's loader takes them
+for addresses, so variables lie over code and functions appear where there are
+none. ``ghidra-import`` loads a corrected copy. ``PS3_Analyze.py`` and
+``PS3_ImportSymbols.py`` work on what is already loaded, and left it like that.
+"""
+
+import os
+import sys
+import types
+
+from cellscope import Options, analyze
+from cellscope.ghidra.compat import GhidraFacade
+from cellscope.report.exporters import write_symbols
+
+import synthetic_prx_symbols as P
+
+SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ghidra_scripts")
+IMPORTED, USER = "IMPORTED", "USER_DEFINED"
+
+
+class _Symbol:
+    def __init__(self, home, at, name, source):
+        self.home, self.at, self.name, self.source = home, at, name, source
+
+    def getName(self):
+        return self.name
+
+    def getSource(self):
+        return self.source
+
+    def getSymbol(self):  # a function stands for its own symbol here
+        return self
+
+    def delete(self):
+        self.home.labels.remove(self)
+
+
+class _Data:
+    def __init__(self, at, size, type_name):
+        self.at, self.size, self.type_name = at, size, type_name
+
+    def getDataType(self):
+        return types.SimpleNamespace(getName=lambda: self.type_name)
+
+    def getMaxAddress(self):
+        return self.at + self.size - 1
+
+
+class _Mark:
+    def __init__(self, at, text):
+        self.at, self.text = at, text
+
+    def getAddress(self):
+        return self.at
+
+    def getCategory(self):
+        return "Bad Instruction"
+
+    def getComment(self):
+        return self.text
+
+
+class _Program:
+    """As much of a Ghidra program as moving symbols touches. Addresses are
+    plain numbers. tools/ghidra_smoke.py runs the same in the real one."""
+
+    def __init__(self):
+        self.labels, self.functions, self.data = [], {}, {}
+        self.entries, self.marks, self.code = set(), [], set()
+
+    def load(self, pm):
+        """What Ghidra's loader does with the file: every value is an address."""
+        elf = pm.original_elf or pm.elf
+        for name, (address, section, size, info) in P.SYMBOLS.items():
+            at = address - elf.sections[section].sh_addr
+            self.labels.append(_Symbol(self, at, name, IMPORTED))
+            self.entries.add(at)
+            if info & 0xF == 1:
+                self.data[at] = _Data(at, size, "undefined1[%d]" % size)
+            if info & 0xF == 2:
+                self.functions.setdefault(at, _Symbol(self, at, name, IMPORTED))
+        return self
+
+    # The program is its own address factory, symbol table, listing and managers.
+    def _me(self):
+        return self
+
+    getAddressFactory = getDefaultAddressSpace = getSymbolTable = getListing = _me
+    getFunctionManager = getMemory = getBookmarkManager = _me
+
+    def getAddress(self, value):
+        return value
+
+    def contains(self, at):
+        return at < 0x1500
+
+    def getFunctionAt(self, at):
+        return self.functions.get(at)
+
+    def removeFunction(self, at):
+        del self.functions[at]
+
+    def getSymbols(self, at):
+        return [s for s in self.labels if s.at == at]
+
+    def createLabel(self, at, name, source):
+        self.labels.append(_Symbol(self, at, name, source))
+
+    def addExternalEntryPoint(self, at):
+        self.entries.add(at)
+
+    def removeExternalEntryPoint(self, at):
+        self.entries.discard(at)
+
+    def getDefinedDataAt(self, at):
+        return self.data.get(at)
+
+    def clearCodeUnits(self, start, end, context):
+        self.data = {a: d for a, d in self.data.items() if not start <= a <= end}
+
+    def createData(self, at, kind):
+        self.data[at] = _Data(at, kind[1], "undefined1[%d]" % kind[1])
+
+    def getInstructionAt(self, at):
+        return at if at in self.code else None
+
+    def disassemble(self, at):
+        if not any(d.at <= at <= d.getMaxAddress() for d in self.data.values()):
+            self.code.add(at)
+
+    def getBookmarksIterator(self, kind):
+        return iter(list(self.marks))
+
+    def removeBookmark(self, mark):
+        self.marks.remove(mark)
+
+    def names(self):
+        return {(s.at, s.name) for s in self.labels}
+
+
+def _with_ghidra(work):
+    """Run *work* with just enough of Ghidra's packages to import from."""
+    kinds = types.ModuleType("ghidra.program.model.data")
+    kinds.ArrayDataType = lambda of, count, size: ("array", count * size)
+    kinds.Undefined = types.SimpleNamespace(getUndefinedDataType=lambda size: ("undefined", size))
+    kinds.Undefined1DataType = types.SimpleNamespace(dataType="undefined1")
+    symbol = types.ModuleType("ghidra.program.model.symbol")
+    symbol.SourceType = types.SimpleNamespace(IMPORTED=IMPORTED, USER_DEFINED=USER)
+    fakes = {n: types.ModuleType(n) for n in ("ghidra", "ghidra.program", "ghidra.program.model")}
+    fakes.update({kinds.__name__: kinds, symbol.__name__: symbol})
+    before = {n: sys.modules.get(n) for n in fakes}
+    sys.modules.update(fakes)
+    try:
+        return work()
+    finally:
+        for name, module in before.items():
+            if module is None:
+                del sys.modules[name]
+            else:
+                sys.modules[name] = module
+
+
+def _by_the_facade(pm, program):
+    facade = GhidraFacade(program, program)
+    moved = _with_ghidra(lambda: facade.move_symbols(pm.misplaced_in_ghidra()))
+    assert facade.errors == []
+    return moved
+
+
+def _by_the_script(pm, program, folder):
+    """PS3_ImportSymbols.py itself, with the file ``analyze --symbols`` writes."""
+    path = os.path.join(str(folder), "syms.txt")
+    write_symbols(pm, path)
+    said = []
+    scope = {
+        "currentProgram": program,
+        "askFile": lambda *_: types.SimpleNamespace(getAbsolutePath=lambda: path),
+        "getFunctionAt": lambda at: types.SimpleNamespace(setName=lambda *_: None),
+        "disassemble": program.disassemble,
+        "print": lambda text: said.append(text),
+    }
+    with open(os.path.join(SCRIPTS, "PS3_ImportSymbols.py"), encoding="utf-8") as fh:
+        code = compile(fh.read(), "PS3_ImportSymbols.py", "exec")
+    _with_ghidra(lambda: exec(code, scope))
+    (line,) = [t for t in said if "moved" in t]
+    return int(line.split("moved ")[1].split()[0])
+
+
+RIGHT = {(address, name) for name, (address, _, _, _) in P.SYMBOLS.items()}
+
+
+def _check_in_place(program, pm):
+    assert program.names() == RIGHT
+    assert {a: d.size for a, d in program.data.items()} == {P.COUNTERS: 0x80}
+    assert program.entries == {a for a, _ in RIGHT}
+    # .cellFsRead's offset is 0, where .first has its function. Whichever name the
+    # loader gave that function, none is left with the name of an import stub.
+    assert not {f.name for f in program.functions.values()} & {".cellFsRead", ".cellFsOpen"}
+
+
+def test_every_misplaced_symbol_is_listed_with_its_address():
+    pm = analyze(P.build()[0], Options())
+    got = {s.name: (s.was, s.address) for s in pm.misplaced_in_ghidra()}
+    assert got == {".cellFsRead": (0, 0x400), ".cellFsOpen": (0x20, 0x420),
+                   "g_counters": (0x40, P.COUNTERS), "pick": (0, P.OPD), "helper": (8, P.OPD + 8)}
+
+
+def test_the_analyze_script_puts_them_in_place():
+    pm = analyze(P.build()[0], Options())
+    program = _Program().load(pm)
+    assert (0x40, "g_counters") in program.names() and 0x40 in program.data
+    assert _by_the_facade(pm, program) == 5
+    _check_in_place(program, pm)
+
+
+def test_the_import_symbols_script_puts_them_in_place(tmp_path):
+    pm = analyze(P.build()[0], Options())
+    program = _Program().load(pm)
+    assert _by_the_script(pm, program, tmp_path) == 5
+    _check_in_place(program, pm)
+
+
+def test_doing_it_twice_or_on_the_corrected_copy_changes_nothing():
+    pm = analyze(P.build()[0], Options())
+    program = _Program().load(pm)
+    _by_the_facade(pm, program)
+    assert _by_the_facade(pm, program) == 0
+    _check_in_place(program, pm)
+    corrected = analyze(pm.image_to_load(), Options())
+    assert corrected.misplaced_in_ghidra() == []
+
+
+def test_what_the_user_set_stays(tmp_path):
+    pm = analyze(P.build()[0], Options())
+    for move in (_by_the_facade, lambda pm, program: _by_the_script(pm, program, tmp_path)):
+        program = _Program().load(pm)
+        program.createLabel(0x40, "my_label", USER)
+        program.createLabel(0x40, "g_counters", USER)  # the same name, set by hand
+        program.data[0x40] = _Data(0x40, 4, "my_struct")
+        move(pm, program)
+        assert {(0x40, "my_label"), (0x40, "g_counters")} <= program.names()
+        assert program.data[0x40].type_name == "my_struct"
+
+
+def test_code_that_auto_analysis_gave_up_on_is_disassembled(tmp_path):
+    # Auto-analysis ran first: it stopped where g_counters lay over the switch.
+    pm = analyze(P.build()[0], Options())
+    for move in (_by_the_facade, lambda pm, program: _by_the_script(pm, program, tmp_path)):
+        program = _Program().load(pm)
+        program.marks = [_Mark(0x44, "Failed to disassemble at 00000044 due to conflicting data"),
+                         _Mark(0x300, "Unable to disassemble: something else")]
+        move(pm, program)
+        assert 0x44 in program.code
+        assert [m.at for m in program.marks] == [0x300], "the other mark is not ours"
+
+
+def test_a_file_whose_symbols_are_addresses_has_nothing_to_move(elf_bytes, tmp_path):
+    for data in (elf_bytes, P.build(section_relative=False)[0]):
+        pm = analyze(data, Options())
+        assert pm.misplaced_in_ghidra() == []
+        path = os.path.join(str(tmp_path), "syms.txt")
+        write_symbols(pm, path)
+        with open(path, encoding="utf-8") as fh:
+            assert "MISPLACED" not in fh.read()

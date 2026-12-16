@@ -32,6 +32,8 @@ v0.6 checks, on two more synthetic images:
                       its target
   import signatures   typed imports have the prototype's parameter count
   ghidra-import       one call makes a project, imports, applies and analyzes
+  loaded by hand      a PRX with section-relative symbols, opened as it is: each
+                      script moves them, before and after auto-analysis
 """
 
 import argparse
@@ -396,6 +398,52 @@ def test_import_exit_codes(work):
           "g_counters" in labels, str(labels))
 
 
+def test_prx_loaded_by_hand(work):
+    """The same PRX opened in Ghidra as it is. The loader puts its symbols at the
+    wrong addresses, and each script has to move them, before or after
+    auto-analysis."""
+    import pyghidra
+    import synthetic_prx_symbols
+
+    from cellscope import Options, analyze
+    from cellscope.report.exporters import write_symbols
+
+    data, truth = synthetic_prx_symbols.build()
+    (work / "hand").mkdir()
+    syms = work / "by_hand.txt"
+    write_symbols(analyze(data, Options()), str(syms))
+    analyze_it = ("PS3_Analyze.py", ())
+    import_it = ("PS3_ImportSymbols.py", (str(syms),))
+    want = sorted(truth["functions"].values())
+    for i, (label, first, (script, script_args)) in enumerate((
+        ("PS3_Analyze", False, analyze_it),
+        ("PS3_Analyze after auto-analysis", True, analyze_it),
+        ("PS3_ImportSymbols", False, import_it),
+        ("PS3_ImportSymbols after auto-analysis", True, import_it),
+    )):
+        path = work / ("by_hand_%d.prx" % i)
+        path.write_bytes(data)
+        with pyghidra.open_project(str(work / "hand"), "hand", create=True) as project:
+            where = load(pyghidra, project, path)
+            with pyghidra.program_context(project, where) as program:
+                wrong = "g_counters" in names_at(program, 0x40)
+                if first:
+                    pyghidra.analyze(program, pyghidra.task_monitor())
+                out, err = run_script(pyghidra, SCRIPTS / script, project, program, args=script_args)
+                pyghidra.analyze(program, pyghidra.task_monitor())
+                found = sorted(int(f.getEntryPoint().getOffset())
+                               for f in program.getFunctionManager().getFunctions(True))
+                left = [str(m.getComment()) for m in program.getBookmarkManager().getBookmarksIterator("Error")]
+                right = ("g_counters" in names_at(program, 0x1040)
+                         and "g_counters" not in names_at(program, 0x40))
+        ok = wrong and right and "cellscope: moved 5 of 5 symbols" in out
+        check("HAND %s: every symbol is moved to its address" % label, ok,
+              "" if ok else out[-200:] + err[-200:])
+        check("HAND %s: functions only where the code has them, no bad instructions" % label,
+              found == want and not left, "%d functions" % len(found) if found == want and not left
+              else "%s want %s, %s" % ([hex(a) for a in found], [hex(a) for a in want], left[:1]))
+
+
 def test_ghidra_import(work, data):
     """The one-command import, into its own project, in this same Ghidra."""
     from cellscope.ghidra.importer import ghidra_import
@@ -572,8 +620,9 @@ def main(argv=None):
         for what, fn, fn_args in (
             ("synthetic.prx", test_ghidra_import, (work, prx)),
             ("a PRX with section-relative symbols", test_import_exit_codes, (work,)),
+            ("a PRX with section-relative symbols, loaded by hand", test_prx_loaded_by_hand, (work,)),
         ):
-            print("[GI  ] cellscope ghidra-import on " + what)
+            print(("[HAND] " if fn is test_prx_loaded_by_hand else "[GI  ] cellscope ghidra-import on ") + what)
             try:
                 fn(*fn_args)
             except Exception:
