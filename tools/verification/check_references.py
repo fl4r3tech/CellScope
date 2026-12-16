@@ -131,8 +131,10 @@ class Insn:
         rt = word >> 21 & 31
         # What Capstone leaves out: the base of an update form, every register
         # but the first of lmw and lswi, and lswx, which it can't decode.
-        self.update = bool(self.mem and self.name and re.fullmatch(r"(l|st)\w*ux?", self.name)
-                           and self.mem[0] != "0")
+        self.update = bool(self.mem and self.name and re.fullmatch(r"(l|st)\w*ux?", self.name))
+        if self.update and self.mem[0] == "0":
+            self.update = False  # an invalid form, which leaves r0 unknown
+            self.writes.add("r0")
         if self.update:
             self.writes.add(self.mem[0])
         if self.op == 46:
@@ -454,9 +456,15 @@ def _dispatch(function, jump, table, relative):
         sources = [dest]
     for reg in sources:
         load = writer(reg, end if relative else mt)
+        if relative and load is not None and code[load].name == "extsw":
+            # Sony's compilers sign-extend the offset first. The low 32 bits of the
+            # target, which are all a PPU address has, stay the same.
+            load = writer(code[load].ops[1], load)
         if load is None or code[load].name not in ("lwzx", "lwax", "ldx"):
             continue
         base, _, index = code[load].mem
+        if relative and base not in sources:
+            base, index = index, base  # rA + rB is the same sum either way round
         if relative and (base not in sources or writer(base, end) != writer(base, load)):
             continue
         if table not in {v & LOW32 for v in function.tables.get(load, ()) if v is not None}:

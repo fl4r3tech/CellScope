@@ -115,6 +115,29 @@ def test_unguarded_switch_needs_the_full_run_of_valid_targets():
     assert not tool.switch_fits(image, fn, switch[:5] + [True])
 
 
+def test_a_guarded_switch_with_the_index_first_and_a_sign_extended_row():
+    """lwzx r0, index, table and extsw r0, r0 in front of the add, as Sony's compilers
+    write it. The rows are the same numbers, and a table cut short is still seen."""
+    import struct
+    from types import SimpleNamespace
+
+    import synthetic as S
+    import synthetic_v06 as V
+
+    tool = _tool()
+    for load, extend in ((V.lwzx(0, 9, 11), True), (V.lwzx(0, 11, 9), True), (V.lwzx(0, 9, 11), False)):
+        words = [V.cmplwi(7, 3, 2), V.bgt(7, 4, 40), S.li(11, 64), V.rldic(9, 3, 2, 30), load,
+                 V.extsw(0, 0) if extend else S.NOP, S.add(0, 0, 11), V.mtctr(0), V.BCTR, S.BLR, S.BLR]
+        blob = struct.pack(">%dI" % len(words), *words).ljust(64, b"\0")
+        blob += struct.pack(">4i", 36 - 64, 40 - 64, 36 - 64, 40 - 64)
+        image = SimpleNamespace(read=lambda a, n: blob[a:a + n], executable=[range(44)])
+        switch = [0, 32, 64, [36, 40, 36], True, True]
+        fn = tool.Function(image, 0, 44, None, [switch])
+        assert tool.switch_fits(image, fn, switch)
+        for rows in ([36, 40], [36, 40, 36, 40], [36, 36, 36]):
+            assert not tool.switch_fits(image, fn, switch[:3] + [rows, True, True])
+
+
 def test_a_wrong_switch_table_is_seen():
     tool = _tool()
     told, image = tool.ask_cellscope(SRC, _corpus_path("psl1ght-sys-threadtest"))
