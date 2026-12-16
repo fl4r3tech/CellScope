@@ -990,7 +990,7 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 | ID | Follows | Finding | Severity given | Status |
 |---|---|---|---|---|
 | R4-1 | R3-2, reachability | `bc 20,0,+12` is a branch that always goes, and the word behind it still counts as reached | blocking | **confirmed**, fixed |
-| R4-2 | R3-1, switch bounds | An `sc` writes nothing, so a bound on `r3` from before it outlives it | blocking | **confirmed**, open. The patch was not taken, see below |
+| R4-2 | R3-1, switch bounds | An `sc` writes nothing, so a bound on `r3` from before it outlives it | blocking | **confirmed**, fixed with the second version of the patch |
 | R4-3 | R3-14, own address | A function right behind its caller that keeps `lr` in a register, calls something and puts `lr` back is taken for a read of the own address | blocking | **confirmed**, fixed |
 | R4-4 | R3-4, PRX repair | Undefined data a user made goes when it looks exactly like what the loader would have made | blocking | **confirmed**, fixed by keeping it. Clearing is an option now, and loading a PRX by hand pays for it, see below |
 
@@ -1010,7 +1010,13 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 
 **Which registers.** RPCS3 at `33afa21`: every result goes to `r3` (`PPUFunction.h`, `put_result`), and some calls write more. `sys_event_queue_receive` returns its event in `r4` to `r7` (`lv2/sys_event.cpp:184` and `:507`), `sys_spu_thread_group_join` writes `r4` and `r5` (`lv2/sys_spu.cpp:1734`), `sys_event_flag_wait` writes `r4` to `r6` (`lv2/sys_event_flag.cpp:135`). So `r3` alone is not enough, and the decision for the fix is to drop every volatile register, `r0` and `r3` to `r12`.
 
-**Why the patch was not taken.** As written, for `r3` alone, its own test passes and `test_both_register_walks_change_those_registers_and_no_other` fails, because that test holds an `sc` to writing nothing. With the volatile registers `test_an_update_of_r11_before_the_sc_drops_the_old_number` fails too: the code walk reads the syscall number from `r11` after it has applied the `sc`, so the number is gone by then. It went back to its author with both.
+**Why the first patch was not taken.** As written, for `r3` alone, its own test passes and `test_both_register_walks_change_those_registers_and_no_other` fails, because that test holds an `sc` to writing nothing. With the volatile registers `test_an_update_of_r11_before_the_sc_drops_the_old_number` fails too: the code walk reads the syscall number from `r11` after it has applied the `sc`, so the number is gone by then. It went back to its author with both.
+
+**Fix, second version.** `ppc.flow_writes` is what the register walks ask now. For the word `0x44000002` it names `r0` and `r3` to `r12`, and for every other word it is `ppc.writes`, which still says what the instruction itself writes and is still held to Capstone. The call arguments, `struct`, the signatures, the code walk and the second syscall check all use it. The code walk reads `r11` before it applies the `sc`. After an `sc` the number in `r11` counts as unknown, though RPCS3 leaves `r11` alone, so a second `sc` behind one `li r11` has no number.
+
+**Test.** In `tests/test_review3_register_writes.py`: `test_syscall_result_loses_pending_and_established_bounds` and `test_two_syscalls_cannot_share_one_load_of_r11` fail at `d273343` and pass with the patch, and so does `test_both_register_walks_change_those_registers_and_no_other`, which now expects an `sc` to leave exactly those 11 registers changed. `test_code_walk_reads_r11_before_sc` passes at both. It is there for the fault of the first version, and it fails when the walk reads `r11` after the `sc` again (tried).
+
+**Runs, `d273343` against the patch, the 24 files.** The 1,442 sites and 1,440 numbers are the same, address by address, and no number became unknown. Functions, references, switch tables and their bounds, names, `struct` accesses and signatures are the same too. One thing changes: 107 calls have fewer known arguments, 329 arguments in all. 35 of the calls and 59 of the arguments are in the retail game, the others are in the PSL1GHT and Rust release programs. One call in the retail game also loses the string an argument pointed to. Those were values set before an `sc` and still shown at a call behind it. No argument is new and none has another value.
 
 ### R4-3: a nearby callee that calls something
 

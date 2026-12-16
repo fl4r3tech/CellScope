@@ -61,10 +61,12 @@ def _targets(an, site):
     return {r.to for r in an.refs if r.frm == site}
 
 
-def _switch(between):
+def _switch(between, after=S.NOP):
     """``r3 <= 1`` is checked, *between* runs, then r3 picks one of four cases."""
     words = [V.cmplwi(7, 3, 1), between, V.bgt(7, CODE + 8, CODE + 0x60)]
     words += list(S.load_addr(9, TABLE)) + [V.sldi(10, 3, 2), V.lwzx(0, 9, 10), V.mtctr(0), V.BCTR]
+    if after != S.NOP:
+        words.insert(3, after)
     words += [S.NOP] * (16 - len(words))
     words += [S.li(3, 1), S.BLR] * CASES + [S.BLR]
     _, an = _walk(words)
@@ -73,6 +75,12 @@ def _switch(between):
 
 
 # R3-1
+def test_syscall_result_loses_pending_and_established_bounds():
+    assert _switch(S.NOP).bounded
+    assert not _switch(S.SC).bounded
+    assert not _switch(S.NOP, after=S.SC).bounded
+
+
 def test_an_update_of_the_index_after_the_compare_ends_its_bound():
     assert _switch(S.NOP).bounded and len(_switch(S.NOP).targets) == 2  # the check itself
     for what, word in {
@@ -217,6 +225,9 @@ def test_both_register_walks_change_those_registers_and_no_other():
             regs = RegisterFile(POISON)
             step(regs)
             changed = {r for r in range(32) if regs.get(r) != POISON[r]}
+            if word == ppc.SC:
+                written = ppc.flow_writes(ins).gpr
+                assert changed == written == {0, *range(3, 13)}, who
             if changed - written:
                 wrong[who, "extra", ins.mnemonic] = hex(word)
             # One that was written may hold the same value again (mr r9, r9, or a
@@ -263,3 +274,23 @@ def test_struct_offsets_and_signatures_end_with_a_multiple_load():
         words = [S.lis(31, DATA >> 16), word, S.addi(31, 31, 0x40), S.BLR]
         code = b"".join(struct.pack(">I", w) for w in words)
         assert sigs.classify_instructions(ppc.decode_stream(code, CODE)) == [False, True, True, True]
+
+
+def test_code_walk_reads_r11_before_sc():
+    for update, number in ((S.NOP, 801), (_d(33, 3, 11, 8), 809)):
+        an = CodeAnalyzer(_space([S.li(11, 801), update, S.SC, S.BLR]))
+        fn = an.analyze_function(CODE)
+        assert fn.syscall_sites == {CODE + 8: number}
+        assert fn.syscall == number
+
+
+def test_two_syscalls_cannot_share_one_load_of_r11():
+    from cellscope.ps3.syscalls import find_syscalls
+
+    words = [S.li(11, 801), S.SC, S.NOP, S.SC, S.BLR]
+    an = CodeAnalyzer(_space(words))
+    fn = an.analyze_function(CODE, source="test")
+    expected = {CODE + 4: 801, CODE + 12: None}
+    assert fn.syscall_sites == expected
+    assert _writes_r11(ppc.decode(S.SC))
+    assert {s.addr: s.number for s in find_syscalls(an)} == expected

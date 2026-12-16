@@ -294,7 +294,7 @@ def _writes_r11(ins) -> bool:
     """Whether a decoded instruction can change ``r11``."""
     from ..analysis import ppc
 
-    return 11 in ppc.writes(ins).gpr
+    return 11 in ppc.flow_writes(ins).gpr
 
 
 def _number_on_every_path(space, lo: int, hi: int, sc_addr: int) -> Optional[int]:

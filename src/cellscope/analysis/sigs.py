@@ -136,7 +136,7 @@ def classify_instructions(
         half_built = building
         # Whatever it writes holds no half-built address any more, unless this
         # instruction builds one there.
-        building = building - ppc.writes(ins).gpr
+        building = building - ppc.flow_writes(ins).gpr
         if ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and ins.target is not None:
             wildcard = True
         elif (ins.mnemonic == "lis"

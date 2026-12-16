@@ -720,6 +720,17 @@ def writes(ins: Insn) -> Writes:
     return _writes(ins.raw)
 
 
+def flow_writes(ins: Insn) -> Writes:
+    """Treat LV2 sc as clobbering all volatile GPRs on return.
+
+    Read the syscall number from r11 on entry. Conservatively forget r11
+    afterwards, even on implementations that preserve it.
+    """
+    if ins.raw == SC:
+        return Writes(gpr=frozenset((0, *range(3, 13))))
+    return writes(ins)
+
+
 def on_the_ppu(ins: Insn) -> bool:
     """Whether the PPU has this instruction. Data read as code often is none."""
     return _what_it_writes(ins.raw) is not None

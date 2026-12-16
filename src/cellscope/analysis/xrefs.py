@@ -832,6 +832,8 @@ class CodeAnalyzer:
                         self._resolve_indirect(ins, regs, fn, tail=True)
                     state.forget()
 
+                # The LV2 call consumes r11 before it clobbers volatile registers.
+                syscall_number = regs.get(11) if ins.raw == ppc.SC else None
                 self._apply(ins, regs, fn)
 
                 if (ins.target is not None and not ins.link
@@ -885,7 +887,7 @@ class CodeAnalyzer:
                     # The number is whatever r11 holds here, however it got
                     # there: real code sets it several instructions earlier,
                     # with argument setup and branches in between.
-                    num = regs.get(11)
+                    num = syscall_number
                     if num is not None:
                         num &= 0xFFFFFFFF
                     fn.syscall_sites[ins.addr] = num
@@ -928,7 +930,7 @@ class CodeAnalyzer:
                 ends = not ins.link and (ins.category == ppc.CAT_BRANCH or (
                     ins.category == ppc.CAT_BRANCH_REG and ins.branches_always))
                 rows[ins.addr] = (
-                    _CALL_WRITES if ins.link else ppc.writes(ins).gpr, target, not ends)
+                    _CALL_WRITES if ins.link else ppc.flow_writes(ins).gpr, target, not ends)
                 if ends and ins.addr >= last_target:
                     return rows
             addr = insns[-1].end
@@ -1013,7 +1015,7 @@ class CodeAnalyzer:
         state.fresh = set()
         state.taken = None
         state.addr = ins.addr
-        written = ppc.writes(ins)
+        written = ppc.flow_writes(ins)
         regs.fresh.clear()
         self._apply_inner(ins, regs, fn, state)
         regs.drop_rest(written)

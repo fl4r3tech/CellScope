@@ -161,7 +161,7 @@ class CallSiteScanner:
         does not work out is unknown from here on."""
         regs.fresh.clear()
         self._values(ins, regs)
-        regs.drop_rest(ppc.writes(ins))
+        regs.drop_rest(ppc.flow_writes(ins))
 
     def _values(self, ins: ppc.Insn, regs: RegisterFile) -> None:
         """A trimmed copy of the analyzer's transfer function.

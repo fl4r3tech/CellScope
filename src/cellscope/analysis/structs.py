@@ -713,7 +713,7 @@ class StructRecoverer:
 
             # What it wrote and was not worked out above is unknown from here on:
             # lwzux moves its base by an amount nobody knows, lmw loads them all.
-            for reg in ppc.writes(ins).gpr - fresh:
+            for reg in ppc.flow_writes(ins).gpr - fresh:
                 state.pop(reg, None)
             if ins.addr == after:
                 state[seed_reg] = seed
