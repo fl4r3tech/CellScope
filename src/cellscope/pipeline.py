@@ -36,7 +36,13 @@ from .ps3.libraries import LibraryTables, parse_libraries
 from .ps3.moduleinfo import MetadataResult, parse_metadata
 from .ps3.nid import NidDatabase
 from .ps3.nidharvest import HarvestResult, apply_to_tables, harvest_corpus, harvest_file
-from .ps3.opd import OpdTable, entry_code_outside_table, find_opd_table, resolve_toc_base
+from .ps3.opd import (
+    OpdTable,
+    entry_code_outside_table,
+    entry_descriptor_outside_table,
+    find_opd_table,
+    resolve_toc_base,
+)
 from .ps3.prototypes import PrototypeDatabase, attach as _attach_prototypes
 from .ps3.relocs import RelocationResult, needs_relocation, relocate_file
 from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscalls, find_syscalls_in_space
@@ -425,8 +431,17 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
         return pmap
 
     with stage("code") as st:
+        # An entry descriptor away from the table still gives its function's r2.
+        alone = entry_descriptor_outside_table(space, elf.header.e_entry, opd)
+
+        def toc_of(code: int) -> Optional[int]:
+            own = opd.toc_for_code(code)
+            if own is None and alone is not None and alone.code == code:
+                own = alone.toc or None  # 0: _start loads r2 itself
+            return own
+
         analyzer = CodeAnalyzer(
-            space, toc_base=toc_base, toc_of=opd.toc_for_code if len(opd) else None
+            space, toc_base=toc_base, toc_of=toc_of if len(opd) or alone else None
         )
         analyzer.strings.update(pmap.strings)
         seeds: List[Tuple[int, str, str]] = []
