@@ -243,7 +243,7 @@ class Insn:
 
     @property
     def branches_always(self) -> bool:
-        """For ``bclr``/``bcctr``: BO says "branch always" (``blr``, ``bctr``).
+        """For ``bc``/``bclr``/``bcctr``: BO says "branch always" (``blr``, ``bctr``).
 
         A conditional form such as ``bgtlr cr6`` returns only sometimes, and
         the code after it still runs.
@@ -302,7 +302,7 @@ def decode(word: int, addr: int = 0) -> Insn:
         aa = bool((w >> 1) & 1)
         lk = bool(w & 1)
         ins.mnemonic = "bc" + ("l" if lk else "") + ("a" if aa else "")
-        ins.category = CAT_BRANCH_COND
+        ins.category = CAT_BRANCH if not lk and ins.branches_always else CAT_BRANCH_COND
         ins.link = lk
         ins.absolute = aa
         ins.target = (bd & 0xFFFFFFFF) if aa else (addr + bd) & 0xFFFFFFFF

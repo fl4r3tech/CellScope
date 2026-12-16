@@ -66,3 +66,14 @@ def test_a_switch_case_inside_a_patch_is_a_way_in():
     assert an.functions[F].switches[0].targets == cases
     out = assess_patch_site(space, an, F + 0x20, 4)
     assert sorted(out.inbound) == cases
+
+
+def test_branch_always_skips_syscall_data():
+    for branch in (0x4280000C, 0x42BF000C):  # BO=20 or 21, BI=0 or 31
+        words = OVER_DATA.copy()
+        words[1] = branch
+        an, sites = _sites({F: words}, [F])
+        assert sites == []
+        assert an.functions[F].syscall_sites == {}
+    words[1] = S.bne(F + 4, F + 16)
+    assert WORD in [s.addr for s in _sites({F: words}, [F])[1]]

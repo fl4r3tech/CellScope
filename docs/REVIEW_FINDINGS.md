@@ -982,3 +982,21 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 | Ghidra smoke test | 71 of 71 | the same |
 
 Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to post the text, and R3-17 is a limit.
+
+## Fourth review: findings on `6581e09`
+
+15 rows, 4 of them blocking (R4-1 to R4-4). The reviewer wrote a patch with a test for each of the four. Every patch was checked the same way: its new test has to fail at `6581e09` and pass with the patch, every other test has to pass, and the 24 files are run again. R4-5 to R4-15 are not worked on yet: they are about what `check_references.py` proves (R4-5 to R4-8, R4-13), conditional calls in `struct` and call arguments (R4-9), a base of `r0` (R4-10), the coverage count of the write table (R4-11), the text of pull request 4 (R4-12) and what a reviewer can't run (R4-14, R4-15).
+
+| ID | Follows | Finding | Severity given | Status |
+|---|---|---|---|---|
+| R4-1 | R3-2, reachability | `bc 20,0,+12` is a branch that always goes, and the word behind it still counts as reached | blocking | **confirmed**, fixed |
+
+### R4-1: a `bc` that always branches
+
+**Cause.** `decode` called every B-form branch conditional, also when its BO field tests neither the condition nor the counter.
+
+**Fix.** Such a branch has the category of `b` now, so the code walk, the search for sites, `struct` and the rest see it without a rule of their own. `bcl`, which returns, stays as it was.
+
+**Test.** `test_branch_always_skips_syscall_data` in `tests/test_review3_reachability.py`: an `sc` word that `bc 20` or `bc 21` jumps over is no site, and one behind a real condition still is. It fails at `6581e09`. Also tried by hand: BO 28 and the absolute form (`bca`) give no site, `bdnz` still goes on to the next word, and a `bc 20` out of a function gives the same functions and references as a `b`.
+
+**Runs.** All 24 files are the same in every field, function ends and tail calls included. The retail game has 71,950 `bc` words inside functions and the SDK-built PRX 5,306, and none of them branches always. Compilers write `b`.
