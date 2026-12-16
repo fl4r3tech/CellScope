@@ -235,7 +235,7 @@ cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --ove
   library functions named 203      (146 of them by library and NID only)
   library functions typed 122
   r2 ranges set          901
-  references injected    81959
+  references injected    81956
   switch tables recovered 211
   syscall sites commented 453
   auto-analysis done in 139s, saved, exit code 0, 319 s in all
@@ -244,7 +244,8 @@ cellscope ghidra-import <retail game> --ghidra <Ghidra 12.2> --project ... --ove
 The times are from the first run. Every later run gave the same counts until the last
 round of fixes ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), chunk 7e, L5), which changed
 three: 913 `r2` ranges, 70,058 references and 204 switch tables before. There are fewer
-ranges because 17 functions between others of the second TOC now get its `r2` too.
+ranges because 17 functions between others of the second TOC now get its `r2` too. R3-5
+then took out 3 references, 81,959 before.
 
 Read back from the saved project: language `PowerPC:BE:64:64-32addr`, 18,350
 functions, all 451 numbered `sc` sites disassembled (the 2 shared entries above

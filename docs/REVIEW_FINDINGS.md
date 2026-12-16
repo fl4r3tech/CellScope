@@ -963,3 +963,22 @@ The opcodes and registers in the table of `analysis/ppc.py` were compared with t
 * Book II: IBM, *PowerPC Virtual Environment Architecture*, version 2.02, January 28, 2005 ([PDF](https://wiki.raptorcs.com/w/images/b/be/PPC_Vers202_Book2_public.pdf)).
 
 The pages are the ones printed on them.
+
+### The last runs of chunk 9
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11, at the commit of R3-5, the last one that changes code. The commits after it change text only.
+
+| Check | Recorded at `f0efea4` | Now |
+|---|---|---|
+| Tests, both runners | 436, 0 skipped | 482, 0 skipped. 46 are new |
+| 22 corpus programs, sites | 982, 982 numbered | the same |
+| `allpaths.py`, corpus | 982 of 982 | the same |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 270,216 references, 211 switch tables | 270,159 references (R3-5), the rest the same |
+| `allpaths.py`, retail game | 451 of 451, the other 2 not settled | the same |
+| SDK-built PRX | 7 sites, 841 functions, 20,037 references, 4 of 4 switch tables | 20,026 references (R3-5), the rest the same |
+| `allpaths.py`, SDK-built PRX | 7 of 7 | the same |
+| `check_references.py`, the 24 files | 84 different, 14 not settled | 0 different, 0 not settled. 163,562 of 163,872 the same, 310 right on one path |
+| `ghidra-import`, the 24 files | exit code 0, 0 errors | the same. In the retail game 81,956 references are put into Ghidra, 81,959 before: the 1 string and the 2 pointers among the 57 that R3-5 took out |
+| Ghidra smoke test | 71 of 71 | the same |
+
+Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to post the text, and R3-17 is a limit.
