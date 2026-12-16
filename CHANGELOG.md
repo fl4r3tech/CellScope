@@ -5,7 +5,7 @@
 Issue #3 (clienthax, the author of Ps3GhidraScripts) showed that CellScope missed
 most syscalls, dropped exports that hold only variables, and said things about
 Ps3GhidraScripts that were not true. This release fixes that, and the bugs that
-turned up while checking the fixes. The result was run on 24 programs: a retail game,
+turned up while checking the fixes. The earlier review measured 24 programs: a retail game,
 22 PSL1GHT and Rust programs, and a PRX built with Sony's SDK. Three of them were also run
 through Ps3GhidraScripts, side by side:
 [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
@@ -171,7 +171,8 @@ Corrected while this release was in review:
   - One table says which registers an instruction writes, and the parts that track
     registers use it. Before, `lmw` and `lswi` could leave a stale number in `r11`, and
     `lfsu` could leave a switch with too few cases. The table was checked on 32,502
-    instruction words: 24,390 with Capstone 6, 7,896 the same way once the reserved
+    instruction words: 24,390 with Capstone 6 and the register corrections in
+    `tests/capstone_writes.py`, 7,896 the same way once the reserved
     bits are cleared, which the PPU ignores, and 216 with the manuals. Ghidra 12.2's
     p-code was compared too, and each difference has its reason in
     `tools/verification/check_sleigh.py`. The 24 programs tested kept their syscall
@@ -183,10 +184,12 @@ Corrected while this release was in review:
   - `tools/verification/check_references.py` decodes and propagates
     independently, using CellScope's function boundaries and TOCs. Its subprocess
     also supplies switch targets and the program image, including PRX relocation.
-    In the 24 programs it agrees on 163,562 of 163,872 references and finds none that
-    is different. 253 are right on one path and something else on another. For 57 the
-    other path loads its address while the program runs. Those were traced by hand, and
-    so were 58 of the 393 switch tables, which it can't follow by itself.
+    The earlier run on 24 programs counted 163,562 of 163,872 references as
+    matching, 253 with multiple known addresses and 57 unsettled. The latter
+    include runtime loads and computed addresses. Those and 58 of 393 switch
+    tables were traced by hand. The checker now drops volatile values at a
+    syscall, separates slots from pointers and checks other ways into switches.
+    See the verification notes for the scope of the earlier counts.
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
@@ -255,11 +258,12 @@ Corrected while this release was in review:
   layout for it either. No program tested has one.
 - **A function is named after its syscall only when it makes that one call on the paths
   through it and returns its result.** Before the call it may move an argument, widen it
-  or set it to a constant. After it, it may widen the result and save `errno`. The name
+  or set it to a constant. After it, it may widen the result. A thread-local
+  access rules out naming because its purpose is unknown. The name
   does not promise that the arguments are passed through: one of the 5 below always
   sends a size of 4. The first draft of this release named 24 functions on the retail
   game, and most of those did more than the call, like a wait loop called
-  `sys_timer_usleep`. 5 are named now. No site lost its number or its comment.
+  `sys_timer_usleep`. The earlier review kept 5. No site lost its number or its comment.
 - **Syscall sites in Ghidra get a comment** at the `sc` saying which call it makes.
 - **For scripts that use the Python API.** `find_syscall_stubs` is replaced by
   `find_syscalls` (with a code analyzer) and `find_syscalls_in_space` (without one). The

@@ -224,7 +224,8 @@ def test_the_public_texts_give_the_numbers_of_the_findings_table():
     for text in (changelog, packet):
         assert "0x28 export" in text and "_start" in text and "0x103F4" in text
         assert "10 fail there, not 11" in text and "pull request 38 did land" in text
-        assert "5 are named now" in text
+        assert "The earlier review kept 5." in text
+        assert "5 are named now" not in text
     assert "0x1C and 0x28 for exports" not in packet
 
 

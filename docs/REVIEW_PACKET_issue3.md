@@ -294,6 +294,10 @@ on the row, and what its text says is not known.
 
 ### Verifying v0.6.2 end to end, beside Ps3GhidraScripts
 
+The measurements below describe the review through `6b4c2a4`. They predate
+the stricter wrapper, register and switch checks. In particular, the 24-program
+totals and exit codes below are historical results.
+
 This is what was run to check the issue #3 fixes, the numbers it gave, and every
 place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
 The statements about Ps3GhidraScripts themselves are checked in
@@ -340,7 +344,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
-after that added more tests. There are 507 now. With Ghidra installed they all pass.
+after that added more tests. At `6b4c2a4` there were 507. With Ghidra installed they passed.
 Without it, as in CI, both runners pass 506 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
@@ -580,7 +584,7 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The 24 programs, at the last commit that changes code:
+The 24 programs, as recorded at `6b4c2a4`:
 
 | Programs | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
@@ -589,7 +593,7 @@ The 24 programs, at the last commit that changes code:
 | 14 PSL1GHT programs | 29,554 | 126 | 42 | 0 | 170 of 178 |
 | 8 Rust programs | 18,376 | 0 | 0 | 0 | none |
 
-Anyone can repeat these two:
+The two public inputs are:
 
 | Program | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
@@ -628,6 +632,11 @@ retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fi
 The earlier run reported 13,781 additional candidate addresses in the retail
 game. These have not been individually validated.
 
+The revised checker forgets volatile GPRs after an LV2 call and keeps
+unknown pointer values separate from the addresses of load slots. For switches
+it requires a consistent base and checks for branches past the guard on the
+supplied control-flow graph. Unrecognized entries can leave a table unverified.
+
 #### 9. What each instruction writes
 
 CellScope has one table of the registers that each PPU instruction writes. The tests check
@@ -639,6 +648,10 @@ it on 32,502 instruction words:
 | the same, once the reserved bits are cleared | 7,896 |
 | the manuals | 216 |
 | nobody | 0 |
+
+The Capstone counts include the adjustments in `tests/capstone_writes.py`.
+These cover update bases, multiple loads, condition fields, CTR and XER.
+They measure agreement with that corrected register set.
 
 The processor ignores reserved bits (PowerPC Book I, version 2.02, section 1.5.2, page 3).
 `tests/data/reserved_fields.tsv` has them for each instruction, with the manual and page.
@@ -659,7 +672,7 @@ reason in the script. Most are one slip in Ghidra, which sets a bit of `cr3` whe
 Issue #3 (clienthax, the author of Ps3GhidraScripts) showed that CellScope missed
 most syscalls, dropped exports that hold only variables, and said things about
 Ps3GhidraScripts that were not true. This release fixes that, and the bugs that
-turned up while checking the fixes. The result was run on 24 programs: a retail game,
+turned up while checking the fixes. The earlier review measured 24 programs: a retail game,
 22 PSL1GHT and Rust programs, and a PRX built with Sony's SDK. Three of them were also run
 through Ps3GhidraScripts, side by side:
 [docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md).
@@ -825,7 +838,8 @@ Corrected while this release was in review:
   - One table says which registers an instruction writes, and the parts that track
     registers use it. Before, `lmw` and `lswi` could leave a stale number in `r11`, and
     `lfsu` could leave a switch with too few cases. The table was checked on 32,502
-    instruction words: 24,390 with Capstone 6, 7,896 the same way once the reserved
+    instruction words: 24,390 with Capstone 6 and the register corrections in
+    `tests/capstone_writes.py`, 7,896 the same way once the reserved
     bits are cleared, which the PPU ignores, and 216 with the manuals. Ghidra 12.2's
     p-code was compared too, and each difference has its reason in
     `tools/verification/check_sleigh.py`. The 24 programs tested kept their syscall
@@ -837,10 +851,12 @@ Corrected while this release was in review:
   - `tools/verification/check_references.py` decodes and propagates
     independently, using CellScope's function boundaries and TOCs. Its subprocess
     also supplies switch targets and the program image, including PRX relocation.
-    In the 24 programs it agrees on 163,562 of 163,872 references and finds none that
-    is different. 253 are right on one path and something else on another. For 57 the
-    other path loads its address while the program runs. Those were traced by hand, and
-    so were 58 of the 393 switch tables, which it can't follow by itself.
+    The earlier run on 24 programs counted 163,562 of 163,872 references as
+    matching, 253 with multiple known addresses and 57 unsettled. The latter
+    include runtime loads and computed addresses. Those and 58 of 393 switch
+    tables were traced by hand. The checker now drops volatile values at a
+    syscall, separates slots from pointers and checks other ways into switches.
+    See the verification notes for the scope of the earlier counts.
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
@@ -909,11 +925,12 @@ Corrected while this release was in review:
   layout for it either. No program tested has one.
 - **A function is named after its syscall only when it makes that one call on the paths
   through it and returns its result.** Before the call it may move an argument, widen it
-  or set it to a constant. After it, it may widen the result and save `errno`. The name
+  or set it to a constant. After it, it may widen the result. A thread-local
+  access rules out naming because its purpose is unknown. The name
   does not promise that the arguments are passed through: one of the 5 below always
   sends a size of 4. The first draft of this release named 24 functions on the retail
   game, and most of those did more than the call, like a wait loop called
-  `sys_timer_usleep`. 5 are named now. No site lost its number or its comment.
+  `sys_timer_usleep`. The earlier review kept 5. No site lost its number or its comment.
 - **Syscall sites in Ghidra get a comment** at the `sc` saying which call it makes.
 - **For scripts that use the Python API.** `find_syscall_stubs` is replaced by
   `find_syscalls` (with a code analyzer) and `find_syscalls_in_space` (without one). The
@@ -940,13 +957,13 @@ Two facts about the testing that no code can change:
 
 Not posted yet. This is my draft.
 
-Thanks for taking the time to go through the code and write this up. You were right on almost the whole list, and checking them properly turned up more problems on my side. Here is what got fixed, what didn't, and why.
+Thanks for taking the time to go through the code and write this up. The measurements in this reply are from the review through `6b4c2a4`. You were right on almost the whole list, and checking them properly turned up more problems on my side. Here is what got fixed, what didn't, and why.
 
 **1. Syscall numbers.** Fixed in v0.6.1. You opened this issue on Dec 12, [your post on X](https://x.com/clienthax/status/2131854416189759669) went up a minute later, and I released the fix about 20 minutes after that, with credit to you. The entries are checked against psdevwiki for the names and RPCS3's lv2.cpp for the numbers, and what they disagree on is left out. For v0.6.2 the table goes from 57 to 112 entries under the same rule, and a test holds the 112 to RPCS3's table. 13 of them are spelled a little differently there (a leading underscore or a version number), but they are the same calls.
 
 **2. Syscall discovery.** Fixed. You were right, and it was worse than missing most of them. The strict `li r11,N; sc; blr` match found zero syscalls in the 24 binaries I tested. v0.6.2 finds 1,442 `sc` sites in the same 24 and numbers 1,440 of them, from what r11 holds there, with a check over the paths it finds where paths merge. On the retail game, run beside your scripts on the same file: 453 `sc` sites, both tools number the same 451 with the same numbers, and neither can number the other 2 (a shared entry whose callers set r11). A second check built on Capstone, which runs without CellScope, gets the same number for those 451, and for the 1,440 in the 24 binaries. It follows the same kinds of paths CellScope does, so that backs up the decoding and not the claim that no path was missed.
 
-I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so now it names 5. No site lost its number because of that: 451 are still numbered, the other 2 are still listed as unknown, and the 453 get a comment.
+I also got stricter about naming a function after its syscall. My first version named 24 functions in that game. Most of them did more than the call, like a wait loop that got named `sys_timer_usleep`, so the reviewed build named 5. The newer rule also leaves functions with thread-local loads or stores unnamed. No site lost its number because of that: 451 are still numbered, the other 2 are still listed as unknown, and the 453 get a comment.
 
 **3. Variable-only exports.** Fixed. The checks now cover the NID and address tables an entry uses, word by word, not just the function tables. None of the 24 binaries contains a variable-only entry, and neither do the 33 ELFs in RPCS3's ps3autotests, so this one is tested on a file I built by hand.
 

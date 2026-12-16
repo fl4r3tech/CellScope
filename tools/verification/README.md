@@ -27,7 +27,7 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   from `SRC` and supplies the references, switch targets and image, including PRX
   relocation. Install `capstone==6.0.0a11`. Use `--list` for non-identical results.
   A disagreement or an unverified switch gives exit code 1.
-  It gives 0 on the two programs in `tests/corpus/bin`. It gives 1 on 6 of the 24
+  The run at `6b4c2a4` gave 0 on both programs in `tests/corpus/bin` and 1 on 6 of the 24
   programs tested, because it can't read 58 of their switch tables: the retail game (48),
   the SDK-built PRX (2), and `psl1ght-graphics-blitting` and `psl1ght-sys-msgdialog`, each
   with symbols and stripped (2 in each of the 4). Each table was traced by hand, and
@@ -37,7 +37,8 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
 * `python3 check_sleigh.py GHIDRA_FOLDER` compares the registers CellScope says each
   instruction writes with the ones Ghidra's own p-code writes, on 32,502 instruction
   words. It needs pyghidra, and `JAVA_HOME` for Ghidra's Java. Each known difference has
-  its reason and source in the script. One without a reason gives exit code 1.
+  its reason and source in the script. An unexplained difference or a drop below the
+  recorded Ghidra 12.2 decode counts gives exit code 1.
 * `python3 history_audit.py CLONE OUT.tsv` lists every commit and pull request of
   Ps3GhidraScripts with what happened to it. The result is in
   `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file

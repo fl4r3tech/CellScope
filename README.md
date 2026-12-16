@@ -80,14 +80,14 @@ Engine-specific analyses plug in as [extensions](#extensions).
 - TOC (`r2`) base resolution with a **confidence score**
 - ELF symbol tables, from `.symtab` and `.dynsym` or through `PT_DYNAMIC` when
   the section headers are gone
-- Syscalls: `sc` instructions, numbered from the value `r11` holds there. Tested on
+- Syscalls: `sc` instructions, numbered from the value `r11` holds there. The review at `6b4c2a4` measured
   24 programs: 1,442 sites, 1,440 of them numbered, and a second check built on
   Capstone gets the same 1,440 numbers. The other 2 are listed as unknown. Names come
   from a table of 112 numbers that psdevwiki and RPCS3 both name the same call (99
   with the same spelling, 13 that differ by one leading underscore or a version
-  number). A small unnamed function is named after its syscall only when the paths
-  through it make that one call and return its result. It may move, widen or fix
-  arguments and save `errno`, and nothing else
+  number). CellScope names small unnamed functions that match its syscall
+  wrapper rules. It recognizes argument setup and stack saves. A load or store
+  through the thread pointer prevents naming, even if it might save `errno`
 
 **NID extraction from the binary itself**
 
@@ -219,7 +219,7 @@ hardware:
 git clone https://github.com/fl4r3tech/CellScope.git
 cd CellScope
 pip install -e .          # or just add src/ to PYTHONPATH
-pip install capstone==6.0.0a11   # only the tests need it
+pip install capstone==6.0.0a11   # for tests and verification scripts
 python run_tests.py       # no Ghidra, network or pytest needed
 ```
 
@@ -428,7 +428,7 @@ tools/                 assess_hook_sites.py, ghidra_smoke.py, release_check.py,
                        gen_cli_docs.py
 docs/                  TESTING_IN_GHIDRA.md, EXTENSIONS.md, CLI.md, SUBMITTING.md
 tests/                 synthetic PPU ELF + synthetic PRX, two small open source
-                       programs (tests/corpus), 507 tests
+                       programs (tests/corpus)
 ```
 
 `tests/synthetic.py` builds a small PPC64 big-endian executable that contains, by
@@ -451,9 +451,7 @@ the references, switch targets and image, including PRX relocation. See
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md). Next up are a one-command Ghidra import, real
-signatures on OS imports, switch-table recovery, and resolving calls through
-function pointers.
+See [ROADMAP.md](ROADMAP.md) for the v0.6 features and plans for later versions.
 
 ## Contributing
 

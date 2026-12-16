@@ -1,7 +1,6 @@
 # Roadmap
 
-The README covers what CellScope does today. This page covers what comes next, in
-order, and each item says what it fixes for you in Ghidra.
+The first section describes features in v0.6. Plans for future work follow.
 
 ## v0.6: make Ghidra's PS3 output readable
 
@@ -15,8 +14,7 @@ order, and each item says what it fixes for you in Ghidra.
   that is addressed through the TOC. Ghidra usually cannot follow it, so it cuts
   the function in half.
 - **Function-pointer calls.** Calls through 8-byte `{code, toc}` descriptors,
-  including C++ virtual calls, will resolve to their targets instead of ending
-  at a dead end.
+  can resolve when CellScope can recover the descriptor and target.
 
 ## Later
 

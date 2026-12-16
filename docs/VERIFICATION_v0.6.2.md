@@ -1,5 +1,9 @@
 # Verifying v0.6.2 end to end, beside Ps3GhidraScripts
 
+The measurements below describe the review through `6b4c2a4`. They predate
+the stricter wrapper, register and switch checks. In particular, the 24-program
+totals and exit codes below are historical results.
+
 This is what was run to check the issue #3 fixes, the numbers it gave, and every
 place CellScope and Ps3GhidraScripts disagree, with which one is right and why.
 The statements about Ps3GhidraScripts themselves are checked in
@@ -46,7 +50,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
-after that added more tests. There are 507 now. With Ghidra installed they all pass.
+after that added more tests. At `6b4c2a4` there were 507. With Ghidra installed they passed.
 Without it, as in CI, both runners pass 506 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
@@ -286,7 +290,7 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The 24 programs, at the last commit that changes code:
+The 24 programs, as recorded at `6b4c2a4`:
 
 | Programs | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
@@ -295,7 +299,7 @@ The 24 programs, at the last commit that changes code:
 | 14 PSL1GHT programs | 29,554 | 126 | 42 | 0 | 170 of 178 |
 | 8 Rust programs | 18,376 | 0 | 0 | 0 | none |
 
-Anyone can repeat these two:
+The two public inputs are:
 
 | Program | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
@@ -334,6 +338,11 @@ retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fi
 The earlier run reported 13,781 additional candidate addresses in the retail
 game. These have not been individually validated.
 
+The revised checker forgets volatile GPRs after an LV2 call and keeps
+unknown pointer values separate from the addresses of load slots. For switches
+it requires a consistent base and checks for branches past the guard on the
+supplied control-flow graph. Unrecognized entries can leave a table unverified.
+
 ## 9. What each instruction writes
 
 CellScope has one table of the registers that each PPU instruction writes. The tests check
@@ -345,6 +354,10 @@ it on 32,502 instruction words:
 | the same, once the reserved bits are cleared | 7,896 |
 | the manuals | 216 |
 | nobody | 0 |
+
+The Capstone counts include the adjustments in `tests/capstone_writes.py`.
+These cover update bases, multiple loads, condition fields, CTR and XER.
+They measure agreement with that corrected register set.
 
 The processor ignores reserved bits (PowerPC Book I, version 2.02, section 1.5.2, page 3).
 `tests/data/reserved_fields.tsv` has them for each instruction, with the manual and page.
