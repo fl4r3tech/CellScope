@@ -6,7 +6,7 @@
 
 The reference is built from the same argparse parser the `cellscope` command
 uses, so it can never describe an option that does not exist. The release check
-runs `--check`, so a changed command without regenerated docs fails the release.
+runs `--check`, so a changed command without rebuilt docs fails the release.
 """
 
 import argparse
@@ -19,7 +19,7 @@ OUT = os.path.join(ROOT, "docs", "CLI.md")
 INTRO = """# Command-line reference
 
 This page lists every `cellscope` command and every option it accepts. It is
-generated from the command-line parser itself by `tools/gen_cli_docs.py`, so it
+built from the command-line parser itself by `tools/gen_cli_docs.py`, so it
 always matches the tool. For worked examples, see the README.
 
 Run any command with `--help` to see the same text in your terminal.
@@ -29,7 +29,7 @@ Run any command with `--help` to see the same text in your terminal.
 def _help(parser) -> str:
     text = parser.format_help()
     # Older Pythons print "optional arguments:", newer ones "options:". Normalize,
-    # so the generated file is the same whichever Python 3.9+ builds it.
+    # so the written file is the same whichever Python 3.9+ builds it.
     return text.replace("optional arguments:", "options:").rstrip() + "\n"
 
 

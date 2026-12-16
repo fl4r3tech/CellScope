@@ -1,0 +1,83 @@
+{
+ "about": "Open source programs the tests read. tools/release_check.py checks each file against its checksum here.",
+ "binaries": [
+  {
+   "name": "rust-hello-world-release",
+   "file": "bin/rust-hello-world-release.elf",
+   "sha256": "a88d39e4a7070b781e626d549bd39bf0272eb6e9412de55050e1b578f2ff8f4f",
+   "program": "examples/hello-world (release build, opt-level 3)",
+   "symbols": "symbol table, no debug data",
+   "source": "https://github.com/ZephyrCodesStuff/rust-ps3",
+   "commit": "476856b950a0bc77995cf0dbde6b0a1193b039b8",
+   "toolchain": "rustc 1.102.0-nightly (2026-11-25), LLVM 23.1.6, mold 2.40.4, moldier",
+   "license": "MIT OR Apache-2.0 (licenses/LICENSE-rust-ps3-*.txt)",
+   "contains": [
+    {
+     "part": "rust-ps3 and the example",
+     "license": "MIT OR Apache-2.0",
+     "notices": [
+      "licenses/LICENSE-rust-ps3-MIT.txt",
+      "licenses/LICENSE-rust-ps3-APACHE.txt"
+     ]
+    },
+    {
+     "part": "Rust core and alloc",
+     "license": "MIT OR Apache-2.0",
+     "notices": [
+      "licenses/LICENSE-rust-MIT.txt",
+      "licenses/LICENSE-rust-APACHE.txt"
+     ]
+    },
+    {
+     "part": "compiler_builtins",
+     "license": "MIT AND Apache-2.0 WITH LLVM-exception",
+     "notices": [
+      "licenses/LICENSE-compiler-builtins.txt"
+     ]
+    },
+    {
+     "part": "talc 5.1.0",
+     "license": "MIT",
+     "notices": [
+      "licenses/LICENSE-talc.txt"
+     ]
+    },
+    {
+     "part": "lock_api 0.4.14",
+     "license": "MIT OR Apache-2.0",
+     "notices": [
+      "licenses/LICENSE-lock_api-MIT.txt",
+      "licenses/LICENSE-lock_api-APACHE.txt"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "psl1ght-sys-threadtest",
+   "file": "bin/psl1ght-sys-threadtest.elf",
+   "sha256": "c4914474837f61d68c0f21abfed1bcad4e663c88e3493428713c0d75c1f97796",
+   "program": "samples/sys/threadtest",
+   "symbols": "symbol table, no debug data",
+   "source": "https://github.com/ps3dev/PSL1GHT",
+   "commit": "dd4e8c9be744e3273d665c393fa6d97a87402e2e",
+   "toolchain": "powerpc64-ps3-elf-gcc (GCC) 13.2.0, sprxlinker",
+   "license": "MIT (licenses/LICENSE-PSL1GHT.txt)",
+   "contains": [
+    {
+     "part": "PSL1GHT and the sample",
+     "license": "MIT",
+     "notices": [
+      "licenses/LICENSE-PSL1GHT.txt"
+     ]
+    },
+    {
+     "part": "newlib 1.20.0 (C library, as built by ps3toolchain)",
+     "license": "BSD-style collection, see the file",
+     "notices": [
+      "licenses/COPYING-newlib-1.20.0.txt"
+     ]
+    }
+   ]
+  }
+ ]
+}

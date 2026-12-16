@@ -75,9 +75,13 @@ def test_syscall_stubs_found_structurally(program, truth):
     numbers = {s.number for s in program.syscalls}
     assert 801 in numbers and 3 in numbers
     by_number = {s.number: s for s in program.syscalls}
-    assert by_number[801].addr == truth["syscall_stubs"][801]
+    stub = truth["syscall_stubs"][801]
+    assert by_number[801].function == stub
+    assert by_number[801].addr == stub + 4  # the sc itself, after li r11
     assert by_number[801].name == "sys_fs_open"  # from the seed table
     assert by_number[3].name == "sys_process_exit"
+    # the li/sc/blr stub is a wrapper, so its function takes the syscall's name
+    assert program.analyzer.functions[stub].name == "sys_fs_open"
 
 
 # ---------------------------------------------------------------------------

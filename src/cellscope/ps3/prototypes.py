@@ -5,7 +5,7 @@ param_2, ...)``, with every parameter an ``undefined8``. With its prototype
 applied, Ghidra types the arguments and the return value, and the decompiler
 names them at every call site.
 
-The shipped table is generated from PSL1GHT's headers by
+The shipped table is built from PSL1GHT's headers by
 ``tools/gen_prototypes.py``. PSL1GHT uses its own function names, so the table
 is keyed by NID, which is the same as the retail one. Add your own files in the
 same format to a directory listed in ``CELLSCOPE_PROTOTYPE_PATH``; they are

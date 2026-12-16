@@ -7,6 +7,9 @@ dist/
 .pytest_cache/
 # never commit game data or signed binaries
 *.elf
+# ...except the test corpus: open source builds, listed with their
+# checksums in tests/corpus/MANIFEST.json (tools/release_check.py checks both)
+!tests/corpus/bin/*.elf
 *.self
 *.sprx
 *.prx

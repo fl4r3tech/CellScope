@@ -86,6 +86,19 @@ def _want_sweep():
     )
 
 
+def _want_cleanup():
+    try:
+        if isRunningHeadless():  # noqa: F821
+            return "--clean-conflicting-data" in list(getScriptArgs())  # noqa: F821
+        return askYesNo(  # noqa: F821
+            "cellscope: PRX repair",
+            "Delete matching undefined data at misplaced PRX symbols?\n"
+            "This can delete data you created. No keeps the data in place.",
+        )
+    except NameError:
+        return False
+
+
 def main():
     if sys.platform.startswith("java") or sys.version_info[0] < 3:
         _fail(
@@ -175,9 +188,23 @@ def main():
         print("cellscope: Ghidra placed the program %+#x from the file's addresses; "
               "shifting annotations to match." % delta)
 
+    # A PRX from Sony's linker keeps offsets in its symbol table, and Ghidra's
+    # loader takes them for addresses. Its labels and data then lie over code.
+    misplaced = pm.misplaced_in_ghidra()
+    kept = {}
+    if misplaced:
+        clean = _want_cleanup()
+        n = facade.move_symbols(misplaced, delta, clean_conflicting_data=clean, log=print, kept=kept)
+        print("cellscope: moved %d of %d symbols that Ghidra's loader had put at the "
+              "wrong address" % (n, len(misplaced)))
+
     report = apply_program_map(facade, pm, rebase_delta=delta, log=print)
     print(str(report))
     print("cellscope: done. Run Ghidra auto-analysis now if you have not already.")
+    if misplaced:
+        print("cellscope: kept %d data unit%s. Use ghidra-import for a fresh import "
+              "or pass --clean-conflicting-data on first repair."
+              % (len(kept), "" if len(kept) == 1 else "s"))
 
 
 main()

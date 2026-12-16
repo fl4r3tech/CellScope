@@ -28,7 +28,7 @@ from typing import Dict, List, Optional, Sequence
 
 from ..elf.elffile import AddressSpace
 from . import ppc
-from .xrefs import REF_BRANCH, REF_CALL, CodeAnalyzer
+from .xrefs import CONTROL_FLOW, CodeAnalyzer
 
 SAFE = "safe"
 CARE = "needs-care"
@@ -119,15 +119,18 @@ def assess_patch_site(
         out.reasons.append("cannot read the patch region")
         return out
 
-    for ins in ppc.decode_stream(data, addr):
+    for ins in ppc.decode_stream(data, addr, space.try_u32):
         pi = not ins.embeds_address
         note = ""
-        reloc = ins.mnemonic in RELOCATABLE
+        # A bl that reads its own address would read the trampoline's there.
+        reloc = ins.mnemonic in RELOCATABLE and not ins.own_address
         if ins.category == ppc.CAT_BRANCH_REG:
             note = "register-indirect: position-independent"
         elif ins.embeds_address and ins.target is not None:
             note = f"target 0x{ins.target:08X}"
-            if not reloc:
+            if ins.own_address:
+                note += " (reads its own address)"
+            elif not reloc:
                 note += " (absolute form)"
         elif ins.category in (ppc.CAT_LOAD, ppc.CAT_STORE) and ins.ra == 2:
             note = "TOC-relative: position-independent (r2 is preserved)"
@@ -139,7 +142,7 @@ def assess_patch_site(
         froms = [
             r.frm
             for r in analyzer.refs_to_address(target)
-            if r.kind in (REF_BRANCH, REF_CALL)
+            if r.kind in CONTROL_FLOW
         ]
         if froms:
             out.inbound[target] = froms
@@ -174,9 +177,13 @@ def assess_patch_site(
     # established.
     clobbered = []
     for ins in ppc.decode_stream(data, addr):
-        if ins.category == ppc.CAT_SPR and ins.mnemonic in ("mtctr",):
+        if not ppc.on_the_ppu(ins):
+            clobbered.append(f"+{ins.addr - addr}: not a PPU instruction, so it may be data")
+            continue
+        written = ppc.writes(ins)
+        if "ctr" in written.special:
             clobbered.append(f"+{ins.addr - addr}: sets ctr")
-        elif ins.rt == 12 and ins.category in (ppc.CAT_IMM, ppc.CAT_LOAD, ppc.CAT_ROTATE):
+        if 12 in written.gpr:
             clobbered.append(f"+{ins.addr - addr}: writes r12")
     if clobbered:
         if out.verdict == SAFE:

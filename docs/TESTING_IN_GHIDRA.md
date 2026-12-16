@@ -210,7 +210,7 @@ unreferenced functions?", click **Yes**.
     library functions named 6
     r2 context set         1
     references injected    39
-    syscall stubs named    2
+    syscall sites commented 2
   cellscope: done. Run Ghidra auto-analysis now if you have not already.
   ```
 - **If you see "could not import cellscope":** the script cannot find

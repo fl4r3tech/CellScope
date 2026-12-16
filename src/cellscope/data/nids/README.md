@@ -49,6 +49,5 @@ this folder. The best source is your own modules: `cellscope nids --harvest-dir`
 builds a table from them, and its exact pairs come straight from the binaries.
 Community lists work too.
 
-A large table baked into a release goes stale, which is exactly the failure this
-toolkit exists to avoid. Point CellScope at whichever table you trust, and it
-will tell you how well that table performs on your binary.
+Point CellScope at whichever table you trust, and it will tell you how well that
+table performs on your binary.

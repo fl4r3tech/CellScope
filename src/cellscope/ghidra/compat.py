@@ -109,6 +109,102 @@ class GhidraFacade:
             self.errors.append("label 0x%08X %s: %s" % (address, name, exc))
             return False
 
+    def move_symbols(self, symbols, delta: int = 0, *, clean_conflicting_data: bool = False,
+                     log=print, kept=None) -> int:
+        """Put symbols that Ghidra's loader misplaced where they belong. Returns
+        how many of them were at the wrong address.
+
+        An imported name does not establish who created the data. Report data
+        left behind. Only explicit cleanup may clear matching undefined units.
+        PS3_ImportSymbols.py has a copy of this that runs under Jython:
+        change both.
+        """
+        try:
+            from ghidra.program.model.data import Undefined  # type: ignore
+            from ghidra.program.model.symbol import SourceType  # type: ignore
+
+            table = self.program.getSymbolTable()
+            listing = self.program.getListing()
+            functions = self.program.getFunctionManager()
+            moved = 0
+            if kept is None:
+                kept = {}
+            freed = []  # (first, last) address of each piece of data removed
+            # All the wrong ones go first: a right place can be under one of them.
+            for s in symbols:
+                if s.name_belongs_there:
+                    continue
+                was = self.addr(s.was + delta)
+                fn = functions.getFunctionAt(was)
+                if (fn is not None and str(fn.getName()) == s.name
+                        and fn.getSymbol().getSource() == SourceType.IMPORTED):
+                    functions.removeFunction(was)  # leaves its name as a label
+                found = [x for x in table.getSymbols(was)
+                         if str(x.getName()) == s.name and x.getSource() == SourceType.IMPORTED]
+                if not found:
+                    continue
+                moved += 1
+                for x in found:
+                    x.delete()
+                if s.is_global and not s.global_belongs_there:
+                    table.removeExternalEntryPoint(was)
+                data = listing.getDefinedDataAt(was)
+                if data is None:
+                    continue
+                if (clean_conflicting_data and s.is_object and s.size > 0
+                        and data.getLength() == s.size
+                        and data.getDataType().isEquivalent(Undefined.getUndefinedDataType(s.size))):
+                    listing.clearCodeUnits(was, data.getMaxAddress(), False)
+                    freed.append((s.was + delta, s.was + delta + s.size - 1))
+                    kept.pop(s.was + delta, None)
+                else:
+                    kept[s.was + delta] = data.getLength()
+            for address, length in sorted(kept.items()):
+                log("cellscope: kept data at 0x%08X (%d bytes), may block disassembly"
+                    % (address, length))
+            if not moved:
+                return 0  # the corrected copy was loaded, or this ran before
+            # The first label at an address is the one Ghidra shows: a variable's own
+            # name before the compiler's (.LANCHOR0).
+            for s in sorted(symbols, key=lambda s: (not s.is_object, not s.is_global)):
+                at = self.addr(s.address + delta)
+                if not self.program.getMemory().contains(at):
+                    continue
+                if not [x for x in table.getSymbols(at) if str(x.getName()) == s.name]:
+                    table.createLabel(at, s.name, SourceType.IMPORTED)
+                if s.is_global:
+                    table.addExternalEntryPoint(at)
+                if s.is_object and s.size > 0 and listing.getDefinedDataAt(at) is None:
+                    try:
+                        listing.createData(at, Undefined.getUndefinedDataType(s.size))
+                    except Exception:
+                        pass  # something else is defined there
+            # When auto-analysis ran first, it stopped at the data that lay over
+            # the code and left a mark there. The way is free now, but only where
+            # an instruction would have run into data removed above.
+            marks = self.program.getBookmarkManager()
+            for mark in list(marks.getBookmarksIterator("Error")):
+                if (str(mark.getCategory()) != "Bad Instruction"
+                        or "conflicting data" not in str(mark.getComment())):
+                    continue
+                at = mark.getAddress()
+                if not self._runs_into(at, freed):
+                    continue
+                if listing.getInstructionAt(at) is None:
+                    self.flat.disassemble(at)
+                if listing.getInstructionAt(at) is not None:
+                    marks.removeBookmark(mark)
+            return moved
+        except Exception as exc:
+            self.errors.append("moving symbols: %s" % exc)
+            return 0
+
+    @staticmethod
+    def _runs_into(at, freed) -> bool:
+        """Whether the 4 bytes at *at* touch one of the ``(first, last)`` ranges."""
+        first = int(at.getOffset())
+        return any(first <= hi and lo <= first + 3 for lo, hi in freed)
+
     def create_function(self, address: int, name: str = "", end: Optional[int] = None) -> bool:
         """Make a function at *address*. With *end*, its body is exactly
         ``[address, end)`` as CellScope found it, and Ghidra skips tracing the
@@ -130,6 +226,8 @@ class GhidraFacade:
                 from ghidra.program.model.symbol import SourceType  # type: ignore
 
                 fn.setName(name, SourceType.USER_DEFINED)
+            if fn is None:
+                self.errors.append("function 0x%08X %s: Ghidra did not create it" % (address, name))
             return fn is not None
         except Exception as exc:
             self.errors.append("function 0x%08X %s: %s" % (address, name, exc))

@@ -35,16 +35,20 @@ Anything else that writes a tainted register clears it. That conservatism is
 deliberate: a wrong field is far more damaging than a missing one, because it
 silently corrupts the layout you build everything else on.
 
-At control-flow merge points the taint is dropped for volatile registers
-(r0 to r13) and kept for the callee-saved ones (r14 to r31). That matches how compilers
-actually allocate a pointer that stays live across a whole function, and avoids
-inventing fields from a register that was reloaded on the other path.
+The walk follows the function's own paths: each block starts with what all the
+blocks that lead into it agree on (:class:`_Flow`). Where two paths meet and a
+register holds ``base + 4`` on one and ``base`` on the other, its offset is not
+known from there on. Inside a loop, a pointer that moves along is read as it is
+in the first round, which is a real element, and is dropped where the loop ends.
+
+A call drops the volatile registers (r0 to r13) and keeps the callee-saved ones
+(r14 to r31), which is where compilers keep a pointer that stays live across it.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from ..elf.elffile import AddressSpace
 from . import ppc
@@ -265,10 +269,209 @@ class StructLayout:
 # ---------------------------------------------------------------------------
 
 
-@dataclasses.dataclass
-class _Taint:
+# What a register can hold, as far as a layout goes.
+IN_STRUCT = "struct"  # struct base + offset
+IN_PARENT = "parent"  # parent base + offset, when a pointer field is followed
+FROM_FIELD = "field"  # the value of the field at this offset
+
+
+class _Value(NamedTuple):
+    kind: str
     offset: int
-    depth: int
+    # Loops (by the address of their head) whose first round this is true for.
+    # In a later round the register can hold something else.
+    first_round_of: FrozenSet[int] = frozenset()
+
+
+_State = Dict[int, _Value]
+
+
+class _Flow:
+    """The blocks of one function, the edges between them, and its loops.
+
+    A block is named by the address it starts at. A jump through ``ctr`` leads to
+    the cases of its switch table. When the table or its length is not known it can
+    also lead to any block nothing else leads to.
+    """
+
+    def __init__(self, insns: Sequence[ppc.Insn], fn: Function) -> None:
+        self.entry = insns[0].addr
+        end = insns[-1].end
+        switches = {sw.addr: sw for sw in fn.switches}
+
+        def inside(addr: Optional[int]) -> bool:
+            return addr is not None and self.entry <= addr < end and addr % 4 == 0
+
+        leads_to: Dict[int, List[int]] = {}  # last instruction of a block -> targets
+        unknown_jumps: List[int] = []
+        starts = {self.entry}
+        for ins in insns:
+            if ins.link or ins.category not in (
+                ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND, ppc.CAT_BRANCH_REG
+            ):
+                continue
+            targets = [ins.target] if ins.target is not None else []
+            always = ins.category == ppc.CAT_BRANCH or ins.branches_always
+            if ins.category == ppc.CAT_BRANCH_REG and ins.mnemonic in ("bctr", "bcctr"):
+                switch = switches.get(ins.addr)
+                targets = list(switch.cases) if switch else []
+                if switch is None or not switch.bounded:
+                    unknown_jumps.append(ins.addr)
+            if not always:
+                targets = targets + [ins.end]
+            leads_to[ins.addr] = [t for t in dict.fromkeys(targets) if inside(t)]
+            starts.update(leads_to[ins.addr])
+            if ins.end < end:
+                starts.add(ins.end)
+
+        order = sorted(starts)
+        self.blocks: Dict[int, Sequence[ppc.Insn]] = {}
+        self.successors: Dict[int, List[int]] = {}
+        jumpers: List[int] = []
+        for start, stop in zip(order, order[1:] + [end]):
+            body = insns[(start - self.entry) // 4:(stop - self.entry) // 4]
+            self.blocks[start] = body
+            last = body[-1].addr
+            self.successors[start] = list(leads_to.get(last, [stop] if stop < end else []))
+            if last in unknown_jumps:
+                jumpers.append(start)
+
+        # Blocks nothing leads to: the targets of a jump that is not known, or
+        # code that never runs, such as the nops in front of an aligned loop.
+        # Code that never runs is walked too, on its own: it says nothing about
+        # what holds in the code that does.
+        self.roots = [self.entry]
+        self.order: List[int] = []  # every block, before the ones it leads to
+        runs: Set[int] = set()
+        self._search(self.entry, runs)
+        found = True
+        while found:
+            found = False
+            for start in order:
+                live = [j for j in jumpers if j in runs]
+                if start in runs or not live or all(
+                    i.category == ppc.CAT_NOP for i in self.blocks[start]
+                ):
+                    continue
+                for j in live:
+                    self.successors[j].append(start)
+                self._search(start, runs)
+                found = True
+        for start in order:
+            if start not in runs:
+                self.successors[start] = [t for t in self.successors[start] if t not in runs]
+        self.order = []
+        seen: Set[int] = set()
+        self._search(self.entry, seen)
+        for start in order:
+            if start not in seen:
+                self.roots.append(start)
+                self._search(start, seen)
+
+        self.predecessors: Dict[int, List[int]] = {b: [] for b in self.blocks}
+        for b, targets in self.successors.items():
+            for t in targets:
+                self.predecessors[t].append(b)
+        self.loops = self._find_loops()  # head -> blocks of the loop
+
+    def _search(self, root: int, seen: Set[int]) -> None:
+        """Add the blocks reached from *root* to the front of the order."""
+        found: List[int] = []
+        seen.add(root)
+        stack = [(root, iter(self.successors[root]))]
+        while stack:
+            block, targets = stack[-1]
+            for t in targets:
+                if t not in seen:
+                    seen.add(t)
+                    stack.append((t, iter(self.successors[t])))
+                    break
+            else:
+                found.append(block)
+                stack.pop()
+        self.order = found[::-1] + self.order
+
+    def _find_loops(self) -> Dict[int, Set[int]]:
+        at = {b: i for i, b in enumerate(self.order)}
+        back = [(b, t) for b in self.order for t in self.successors[b] if at[t] <= at[b]]
+        if not back:
+            return {}
+        # Immediate dominators (Cooper, Harvey and Kennedy), above them all one
+        # block that stands for "outside" and leads to every root.
+        idom: Dict[int, int] = {}
+        outside = -1
+        at[outside] = -1
+        roots = set(self.roots)
+
+        def meet(a: int, b: int) -> int:
+            while a != b:
+                while at[a] > at[b]:
+                    a = idom[a]
+                while at[b] > at[a]:
+                    b = idom[b]
+            return a
+
+        changed = True
+        while changed:
+            changed = False
+            for b in self.order:
+                new = outside if b in roots else None
+                for p in self.predecessors[b]:
+                    if p in idom:
+                        new = p if new is None else meet(new, p)
+                if new is not None and idom.get(b) != new:
+                    idom[b] = new
+                    changed = True
+
+        loops: Dict[int, Set[int]] = {}
+        for b, head in back:
+            a = b
+            while at[a] > at[head]:
+                a = idom[a]
+            if a != head:
+                continue  # entered at more than one place: no first round
+            body = loops.setdefault(head, {head})
+            todo = [b]
+            while todo:
+                x = todo.pop()
+                if x not in body:
+                    body.add(x)
+                    todo.extend(self.predecessors[x])
+        return loops
+
+    def enter(self, block: int, out: Dict[int, _State], first: _State) -> _State:
+        """What holds at the start of *block*, from the ends of the blocks before it.
+
+        *first* is what holds when the function is called.
+        """
+        loop = self.loops.get(block, ())
+        state: Optional[_State] = None
+        if block in self.roots:
+            state = dict(first) if block == self.entry else {}
+        rounds: List[_State] = []
+        for p in self.predecessors[block]:
+            if p not in out:
+                continue  # not walked yet, it joins in when it is
+            left = {h for h, body in self.loops.items() if p in body and block not in body}
+            here = {r: v for r, v in out[p].items() if not left & v.first_round_of}
+            if p in loop:
+                rounds.append(here)
+            elif state is None:
+                state = here
+            else:
+                state = {
+                    r: v._replace(first_round_of=v.first_round_of | here[r].first_round_of)
+                    for r, v in state.items()
+                    if r in here and here[r][:2] == v[:2]
+                }
+        state = state or {}
+        for here in rounds:
+            for r, v in state.items():
+                w = here.get(r)
+                tags = w.first_round_of if w and w[:2] == v[:2] else {block}
+                if not tags <= v.first_round_of:
+                    state[r] = v._replace(first_round_of=v.first_round_of | tags)
+        return state
 
 
 class StructRecoverer:
@@ -285,6 +488,14 @@ class StructRecoverer:
         self.analyzer = analyzer
         self.max_depth = max_depth
         self.max_functions = max_functions
+        self._last_flow: Tuple[Optional[Function], Optional[_Flow]] = (None, None)
+
+    def _flow_of(self, fn: Function) -> Optional[_Flow]:
+        if self._last_flow[0] is not fn:
+            data = self.space.try_read(fn.start, min(fn.size, 0x8000))
+            insns = ppc.decode_stream(data, fn.start) if data else []
+            self._last_flow = (fn, _Flow(insns, fn) if insns else None)
+        return self._last_flow[1]
 
     def recover(
         self,
@@ -371,17 +582,10 @@ class StructRecoverer:
     def _walk_from(
         self, fn: Function, start_addr: int, reg: int, layout: StructLayout, depth_limit: int
     ) -> None:
-        """Walk *fn* from ``start_addr + 4`` with *reg* tainted (a call result)."""
-        data = self.space.try_read(fn.start, min(fn.size, 0x8000))
-        if not data:
-            return
-        insns = [i for i in ppc.decode_stream(data, fn.start) if i.addr > start_addr]
-        if not insns:
-            return
-        # Reuse the normal walker over the tail of the function. Queue entries
-        # generated here are followed exactly like any other seed.
+        """Walk *fn* with *reg* tainted after the call at ``start_addr``."""
+        # Queue entries made here are followed exactly like any other seed.
         queue: List[Tuple[int, int, int, int]] = []
-        self._walk_insns(insns, reg, 0, 0, layout, queue, depth_limit, None, fn.start)
+        self._walk(fn, reg, 0, 0, layout, queue, depth_limit, None, after=start_addr)
         seen: Set[Tuple[int, int, int]] = set()
         while queue and len(layout.functions) < self.max_functions:
             func_addr, r, base, depth = queue.pop(0)
@@ -407,202 +611,135 @@ class StructRecoverer:
         queue: List[Tuple[int, int, int, int]],
         depth_limit: int,
         via_field: Optional[int] = None,
+        after: Optional[int] = None,
     ) -> None:
-        data = self.space.try_read(fn.start, min(fn.size, 0x8000))
-        if not data:
-            return
-        insns = ppc.decode_stream(data, fn.start)
-        self._walk_insns(
-            insns, seed_reg, base_offset, depth, layout, queue, depth_limit, via_field, fn.start
-        )
+        """Follow the seed through *fn*, from its start or from *after* a call.
 
-    def _walk_insns(
-        self,
-        insns: Sequence[ppc.Insn],
-        seed_reg: int,
-        base_offset: int,
-        depth: int,
-        layout: StructLayout,
-        queue: List[Tuple[int, int, int, int]],
-        depth_limit: int,
-        via_field: Optional[int],
-        func_start: int,
-    ) -> None:
-        """The transfer function proper, over an already-decoded run.
-
-        Split out from :meth:`_walk` so a seed can start part-way through a
-        function, which is what :meth:`recover_returns` needs, since a call
-        result only becomes live after the ``bl``.
+        First every block is walked until what holds at its start stops
+        changing. Only then are the accesses written down, once each, because
+        until then a block can still learn of another way into it.
         """
-        merge_points = {i.target for i in insns if i.target is not None}
+        flow = self._flow_of(fn)
+        if flow is None:
+            return
+        # Track the parent separately when a field is followed: the child only
+        # appears once a load from parent + via_field produces it.
+        seed = _Value(IN_STRUCT if via_field is None else IN_PARENT, base_offset)
 
-        class _Fn:  # minimal stand-in so accesses attribute to the right function
-            start = func_start
+        def step(ins: ppc.Insn, state: _State, record: bool) -> None:
+            fresh: Set[int] = set()  # registers this instruction gives a meaning
 
-        fn = _Fn()
+            def put(reg: int, value: Optional[_Value]) -> None:
+                state.pop(reg, None)
+                fresh.add(reg)
+                if value is not None:
+                    state[reg] = value
 
-        if via_field is None:
-            taint: Dict[int, _Taint] = {seed_reg: _Taint(base_offset, depth)}
-            parent: Dict[int, _Taint] = {}
-        else:
-            # Track the parent separately; the child taint only appears once a
-            # load from parent+via_field produces it.
-            taint = {}
-            parent = {seed_reg: _Taint(base_offset, depth)}
-        # Registers holding a value loaded *out of* the struct, so we can tell
-        # which fields are pointers: a loaded value later used as a base is one.
-        loaded_from: Dict[int, int] = {}
+            def moved(value: Optional[_Value], by: int) -> Optional[_Value]:
+                if value is None or not by:
+                    return value
+                if value.kind == FROM_FIELD or not 0 <= value.offset + by < MAX_SANE_OFFSET:
+                    return None
+                return value._replace(offset=value.offset + by)
 
-        for ins in insns:
-            if ins.addr in merge_points:
-                for table in (taint, parent):
-                    for r in list(table):
-                        if r not in CALLEE_SAVED:
-                            del table[r]
-                loaded_from.clear()
+            def drop_volatile() -> None:
+                for r in [r for r, v in state.items()
+                          if r not in CALLEE_SAVED or v.kind == FROM_FIELD]:
+                    del state[r]
 
             cat = ins.category
-
-            # -- following a pointer field into the child struct -----------
-            if via_field is not None and cat == ppc.CAT_LOAD and ins.ra in parent:
-                p = parent[ins.ra]
-                if p.offset + ins.imm == via_field and ins.width in (4, 8):
-                    taint[ins.rt] = _Taint(0, p.depth)
-                    continue
-                taint.pop(ins.rt, None)
-                continue
-
-            # -- loads / stores -------------------------------------------
+            base = state.get(ins.ra) if ins.ra not in (0, 1) else None  # r1: the stack
             if cat in (ppc.CAT_LOAD, ppc.CAT_STORE):
-                # `lfs f9, 0(r31)` names an FPR, not r9. Letting a float load
-                # write the GPR taint/loaded_from maps invents pointer fields out
-                # of coincidental register numbers.
-                is_fp = ins.mnemonic in ("lfs", "lfd", "stfs", "stfd")
-                t = taint.get(ins.ra)
-                if t is not None and ins.ra != 1:
-                    offset = t.offset + ins.imm
-                    if 0 <= offset < MAX_SANE_OFFSET:
+                is_fp = ins.mnemonic in ppc.FLOAT_FORMS
+                loaded = None
+                offset = base.offset + ins.imm if base is not None else -1
+                if base is None:
+                    pass
+                elif base.kind == IN_STRUCT and 0 <= offset < MAX_SANE_OFFSET:
+                    if record:
                         layout.accesses.append(
                             Access(
                                 offset=offset,
                                 size=ins.width or 4,
                                 is_write=(cat == ppc.CAT_STORE),
                                 signed=ins.mnemonic in ("lha", "lhau", "lwa"),
-                                is_float=ins.mnemonic in ("lfs", "lfd", "stfs", "stfd"),
+                                is_float=is_fp,
                                 site=ins.addr,
                                 func=fn.start,
                                 depth=depth,
                             )
                         )
-                        if cat == ppc.CAT_LOAD and not is_fp:
-                            loaded_from[ins.rt] = offset
-                elif ins.ra in loaded_from and not is_fp:
+                    loaded = base._replace(kind=FROM_FIELD, offset=offset)
+                elif base.kind == IN_PARENT and offset == via_field and ins.width in (4, 8):
+                    # following a pointer field into the child struct
+                    loaded = base._replace(kind=IN_STRUCT, offset=0)
+                elif base.kind == FROM_FIELD and not is_fp and record:
                     # The base register was itself loaded out of the struct, so the
                     # field it came from holds a pointer. Record that, but do not
                     # invent an access at the far end: we do not know that type.
-                    layout.pointer_offsets.add(loaded_from[ins.ra])
+                    layout.pointer_offsets.add(base.offset)
+                # `lfs f9, 0(r31)` names an FPR, not r9. Letting a float load
+                # write r9 here invents pointer fields out of coincidental
+                # register numbers.
                 if cat == ppc.CAT_LOAD and not is_fp:
-                    taint.pop(ins.rt, None)
-                    if ins.ra not in taint:
-                        loaded_from.pop(ins.rt, None)
-                continue
-
-            # -- pointer arithmetic ---------------------------------------
-            if cat == ppc.CAT_IMM and ins.mnemonic == "addi":
-                if via_field is not None and ins.ra in parent and ins.ra != 1:
-                    p = parent[ins.ra]
-                    new_off = p.offset + ins.imm
-                    if 0 <= new_off < MAX_SANE_OFFSET:
-                        parent[ins.rt] = _Taint(new_off, p.depth)
-                    else:
-                        parent.pop(ins.rt, None)
-                t = taint.get(ins.ra)
-                if t is not None and ins.ra != 1:
-                    new_off = t.offset + ins.imm
-                    if 0 <= new_off < MAX_SANE_OFFSET:
-                        taint[ins.rt] = _Taint(new_off, t.depth)
-                    else:
-                        taint.pop(ins.rt, None)
-                else:
-                    taint.pop(ins.rt, None)
-                    loaded_from.pop(ins.rt, None)
-                continue
-
-            if ins.mnemonic == "mulli":
+                    put(ins.rt, loaded)
+                # lwzu r9, 4(r3) and stwu r9, 4(r3) leave r3 + 4 in r3.
+                if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
+                    put(ins.ra, moved(base, ins.imm))
+            elif cat == ppc.CAT_IMM and ins.mnemonic == "addi":
+                put(ins.rt, moved(base, ins.imm))
+            elif ins.mnemonic == "mulli":
                 # `index * N` is how array element addresses are formed; N is a
                 # strong candidate for sizeof(element).
-                n = ins.imm
-                if 8 <= n <= MAX_STRUCT_SIZE:
-                    layout.size_hints[n] = layout.size_hints.get(n, 0) + 1
-                taint.pop(ins.rt, None)
-                continue
-
-            if cat == ppc.CAT_ROTATE and ins.preserved_mask >= 0xFFFFFFFF:
+                if record and 8 <= ins.imm <= MAX_STRUCT_SIZE:
+                    layout.size_hints[ins.imm] = layout.size_hints.get(ins.imm, 0) + 1
+            elif ins.mnemonic == "mr" or (
+                cat == ppc.CAT_ROTATE and ins.preserved_mask >= 0xFFFFFFFF
+            ):
                 # A zero-extending clrldi preserves a pointer; carry the taint.
-                for table in (taint, parent):
-                    src = table.get(ins.ra)
-                    if src is not None:
-                        table[ins.rt] = _Taint(src.offset, src.depth)
-                    else:
-                        table.pop(ins.rt, None)
-                if ins.ra in loaded_from:
-                    loaded_from[ins.rt] = loaded_from[ins.ra]
-                else:
-                    loaded_from.pop(ins.rt, None)
-                continue
-
-            if cat == ppc.CAT_COMPARE:
-                continue
-
-            if ins.mnemonic == "mr":
-                t = taint.get(ins.ra)
-                if t is not None:
-                    taint[ins.rt] = _Taint(t.offset, t.depth)
-                else:
-                    taint.pop(ins.rt, None)
-                p = parent.get(ins.ra)
-                if p is not None:
-                    parent[ins.rt] = _Taint(p.offset, p.depth)
-                else:
-                    parent.pop(ins.rt, None)
-                if ins.ra in loaded_from:
-                    loaded_from[ins.rt] = loaded_from[ins.ra]
-                else:
-                    loaded_from.pop(ins.rt, None)
-                continue
-
-            # -- calls: propagate into the callee --------------------------
-            if cat == ppc.CAT_BRANCH and ins.link and ins.target is not None:
-                if depth < depth_limit:
+                put(ins.rt, state.get(ins.ra))
+            elif cat == ppc.CAT_BRANCH and ins.link and ins.target is not None:
+                # -- calls: propagate into the callee
+                if record and depth < depth_limit and self.space.is_executable(ins.target):
                     for reg in ARG_REGS:
-                        t = taint.get(reg)
-                        if t is not None and self.space.is_executable(ins.target):
+                        v = state.get(reg)
+                        if v is not None and v.kind == IN_STRUCT:
                             # The callee receives the *child* pointer, so it is
                             # seeded normally rather than via the field again.
-                            queue.append((ins.target, reg, t.offset, depth + 1))
-                for table in (taint, parent):
-                    for r in list(table):
-                        if r not in CALLEE_SAVED:
-                            del table[r]
-                loaded_from.clear()
-                continue
+                            queue.append((ins.target, reg, v.offset, depth + 1))
+                drop_volatile()
+            elif ins.clobbers_arguments:
+                drop_volatile()
 
-            if cat == ppc.CAT_BRANCH_REG and ins.link:
-                for table in (taint, parent):
-                    for r in list(table):
-                        if r not in CALLEE_SAVED:
-                            del table[r]
-                loaded_from.clear()
-                continue
+            # What it wrote and was not worked out above is unknown from here on:
+            # lwzux moves its base by an amount nobody knows, lmw loads them all.
+            for reg in ppc.flow_writes(ins).gpr - fresh:
+                state.pop(reg, None)
+            if ins.addr == after:
+                state[seed_reg] = seed
 
-            if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND, ppc.CAT_SPR,
-                       ppc.CAT_NOP, ppc.CAT_TRAP, ppc.CAT_SYSCALL):
-                continue
+        def walk(block: int, record: bool) -> _State:
+            state = dict(begins[block])
+            for ins in flow.blocks[block]:
+                step(ins, state, record)
+            return state
 
-            # Anything unmodelled destroys its destination.
-            taint.pop(ins.rt, None)
-            parent.pop(ins.rt, None)
-            loaded_from.pop(ins.rt, None)
+        first = {seed_reg: seed} if after is None else {}
+        begins: Dict[int, _State] = {}
+        ends: Dict[int, _State] = {}
+        todo = set(flow.order)
+        while todo:
+            for block in flow.order:
+                if block not in todo:
+                    continue
+                todo.discard(block)
+                begins[block] = flow.enter(block, ends, first)
+                end = walk(block, False)
+                if ends.get(block) != end:
+                    ends[block] = end
+                    todo.update(flow.successors[block])
+        for block in sorted(flow.blocks):
+            walk(block, True)
 
     # -- aggregation --------------------------------------------------------
 
@@ -664,7 +801,7 @@ def recover_many(
 
 def emit_c_header(layouts: Iterable[StructLayout], guard: str = "CELLSCOPE_STRUCTS_H") -> str:
     lines = [
-        "/* Generated by cellscope from observed access patterns.",
+        "/* Written by cellscope from observed access patterns.",
         " * These are RECOVERED layouts, not ground truth: an offset appears here",
         " * because analyzed code touched it. Padding means 'nothing observed',",
         " * not 'nothing there'. Rename fields as you identify them. */",

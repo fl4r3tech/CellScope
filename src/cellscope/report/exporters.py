@@ -151,7 +151,12 @@ def program_to_dict(pm: ProgramMap, include_strings: bool = False) -> Dict:
 
     if pm.syscalls:
         doc["syscalls"] = [
-            {"addr": f"0x{s.addr:08X}", "number": s.number, "name": s.display_name}
+            {
+                "addr": f"0x{s.addr:08X}",
+                "number": s.number,
+                "name": s.display_name,
+                "function": f"0x{s.function:08X}" if s.function is not None else None,
+            }
             for s in pm.syscalls
         ]
 
@@ -209,6 +214,14 @@ def write_symbols(pm: ProgramMap, path: str) -> int:
                 for fn in sorted(pm.analyzer.functions.values(), key=lambda f: f.start):
                     if fn.toc is not None and fn.toc != pm.toc_base and fn.end > fn.start:
                         fh.write(f"# TOC_RANGE 0x{fn.start:08X} 0x{fn.end - 4:08X} 0x{fn.toc:08X}\n")
+        # What Ghidra's loader put at the wrong address (a PRX from Sony's linker).
+        # o: a variable, g: global, n / e: a symbol of that name / a global one
+        # really is at the old address.
+        for s in sorted(pm.misplaced_in_ghidra(), key=lambda s: (not s.is_object, not s.is_global)):
+            flags = "".join(c for c, on in (("o", s.is_object), ("g", s.is_global),
+                                            ("n", s.name_belongs_there),
+                                            ("e", s.global_belongs_there)) if on) or "-"
+            fh.write(f"# MISPLACED 0x{s.was:08X} 0x{s.address:08X} {s.size} {flags} {s.name}\n")
         for addr in sorted(names):
             fh.write(f"0x{addr:08X} {names[addr]}\n")
     return len(names)
