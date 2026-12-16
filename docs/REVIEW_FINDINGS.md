@@ -990,6 +990,8 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 | ID | Follows | Finding | Severity given | Status |
 |---|---|---|---|---|
 | R4-1 | R3-2, reachability | `bc 20,0,+12` is a branch that always goes, and the word behind it still counts as reached | blocking | **confirmed**, fixed |
+| R4-2 | R3-1, switch bounds | An `sc` writes nothing, so a bound on `r3` from before it outlives it | blocking | **confirmed**, open. The patch was not taken, see below |
+| R4-3 | R3-14, own address | A function right behind its caller that keeps `lr` in a register, calls something and puts `lr` back is taken for a read of the own address | blocking | **confirmed**, fixed |
 
 ### R4-1: a `bc` that always branches
 
@@ -1000,3 +1002,23 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 **Test.** `test_branch_always_skips_syscall_data` in `tests/test_review3_reachability.py`: an `sc` word that `bc 20` or `bc 21` jumps over is no site, and one behind a real condition still is. It fails at `6581e09`. Also tried by hand: BO 28 and the absolute form (`bca`) give no site, `bdnz` still goes on to the next word, and a `bc 20` out of a function gives the same functions and references as a `b`.
 
 **Runs.** All 24 files are the same in every field, function ends and tail calls included. The retail game has 71,950 `bc` words inside functions and the SDK-built PRX 5,306, and none of them branches always. Compilers write `b`.
+
+### R4-2: what a syscall leaves in the registers
+
+**Confirmed.** `cmplwi r3,1; sc; bgt` keeps the bound of the old `r3` at `6581e09`.
+
+**Which registers.** RPCS3 at `33afa21`: every result goes to `r3` (`PPUFunction.h`, `put_result`), and some calls write more. `sys_event_queue_receive` returns its event in `r4` to `r7` (`lv2/sys_event.cpp:184` and `:507`), `sys_spu_thread_group_join` writes `r4` and `r5` (`lv2/sys_spu.cpp:1734`), `sys_event_flag_wait` writes `r4` to `r6` (`lv2/sys_event_flag.cpp:135`). So `r3` alone is not enough, and the decision for the fix is to drop every volatile register, `r0` and `r3` to `r12`.
+
+**Why the patch was not taken.** As written, for `r3` alone, its own test passes and `test_both_register_walks_change_those_registers_and_no_other` fails, because that test holds an `sc` to writing nothing. With the volatile registers `test_an_update_of_r11_before_the_sc_drops_the_old_number` fails too: the code walk reads the syscall number from `r11` after it has applied the `sc`, so the number is gone by then. It went back to its author with both.
+
+### R4-3: a nearby callee that calls something
+
+**Cause.** Any later write of `lr` counted as proof that the return address was thrown away. A nested call writes `lr` as well, and the function puts its own back afterwards.
+
+**Fix.** A call behind the `mflr` ends the question with "this is a function", for `bl`, `bctrl` and the conditional ones.
+
+**Test.** `test_nearby_callee_can_keep_lr_across_a_nested_call` in `tests/test_review3_own_address.py`, with a direct call and one through `ctr`. It fails at `6581e09`.
+
+**What it costs.** `bl` over a little data to an `mflr` that really reads the own address, with a call behind it, is cut in two now (tried by hand: 44 bytes became 20 and 24). Before it stayed whole. `bl .+4` is not affected. Losing a function that is called is the worse of the two.
+
+**Runs.** All 24 files are the same in every field. The retail game and the SDK-built PRX have no `bl` that lands on an `mflr` within 0x80 bytes.

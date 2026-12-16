@@ -105,3 +105,8 @@ def test_a_patch_can_not_move_it():
     assert got.verdict == hooks.UNSAFE and "own address" in got.stolen[0].note
     call = _analyzer([S.bl(F, G), S.BLR])
     assert hooks.assess_patch_site(call.space, call, F, 1).verdict == hooks.CARE
+
+
+def test_nearby_callee_can_keep_lr_across_a_nested_call():
+    for reg, call in ((31, S.bl(F + 12, G)), (30, ppc.BCTRL)):
+        _split([S.bl(F, F + 8), S.BLR, S.mflr(reg), call, S.mtlr(reg), S.BLR])
