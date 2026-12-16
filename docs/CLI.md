@@ -217,26 +217,30 @@ Make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra).
 
 ```text
 usage: cellscope ghidra-import [-h] [--ghidra DIR] [--project DIR]
-                               [--project-name NAME] [--overwrite] [--no-analysis]
+                               [--project-name NAME] [--overwrite]
+                               [--clean-conflicting-data] [--no-analysis]
                                [--allow-errors] [--no-sweep] [--nids NIDS]
                                [--ext SPEC]
                                file
 
 positional arguments:
-  file                 the decrypted ELF, PRX, or SPRX to import
+  file                  the decrypted ELF, PRX, or SPRX to import
 
 options:
-  -h, --help           show this help message and exit
-  --ghidra DIR         your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)
-  --project DIR        folder for the Ghidra project (default: next to the file)
-  --project-name NAME  project name (default: the file name plus _cellscope)
-  --overwrite          replace the program if the project already has it
-  --no-analysis        skip Ghidra's own auto-analysis (faster, less complete)
-  --allow-errors       exit with code 0 even when parts of the import failed (they are
-                       still listed)
-  --no-sweep           skip the linear function sweep
-  --nids NIDS          extra NID database directory
-  --ext SPEC           run an extension, given as FILE.py:OBJECT or MODULE:OBJECT
+  -h, --help            show this help message and exit
+  --ghidra DIR          your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)
+  --project DIR         folder for the Ghidra project (default: next to the file)
+  --project-name NAME   project name (default: the file name plus _cellscope)
+  --overwrite           replace the program if the project already has it
+  --clean-conflicting-data
+                        delete matching undefined data at misplaced PRX symbols, even
+                        if user-created
+  --no-analysis         skip Ghidra's own auto-analysis (faster, less complete)
+  --allow-errors        exit with code 0 even when parts of the import failed (they
+                        are still listed)
+  --no-sweep            skip the linear function sweep
+  --nids NIDS           extra NID database directory
+  --ext SPEC            run an extension, given as FILE.py:OBJECT or MODULE:OBJECT
 
 exit codes:
   0  finished, and every part of the import worked

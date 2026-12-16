@@ -187,20 +187,23 @@ def _with_ghidra(work):
                 sys.modules[name] = module
 
 
-def _by_the_facade(pm, program):
+def _by_the_facade(pm, program, **options):
     facade = GhidraFacade(program, program)
-    moved = _with_ghidra(lambda: facade.move_symbols(pm.misplaced_in_ghidra()))
+    moved = _with_ghidra(lambda: facade.move_symbols(pm.misplaced_in_ghidra(), **options))
     assert facade.errors == []
     return moved
 
 
-def _by_the_script(pm, program, folder):
+def _by_the_script(pm, program, folder, clean=False, said=None):
     """PS3_ImportSymbols.py itself, with the file ``analyze --symbols`` writes."""
     path = os.path.join(str(folder), "syms.txt")
     write_symbols(pm, path)
-    said = []
+    if said is None:
+        said = []
+    args = [path] + (["--clean-conflicting-data"] if clean else [])
     scope = {
         "currentProgram": program,
+        "getScriptArgs": lambda: args,
         "askFile": lambda *_: types.SimpleNamespace(getAbsolutePath=lambda: path),
         "getFunctionAt": lambda at: types.SimpleNamespace(setName=lambda *_: None),
         "disassemble": program.disassemble,
@@ -236,21 +239,21 @@ def test_the_analyze_script_puts_them_in_place():
     pm = analyze(P.build()[0], Options())
     program = _Program().load(pm)
     assert (0x40, "g_counters") in program.names() and 0x40 in program.data
-    assert _by_the_facade(pm, program) == 5
+    assert _by_the_facade(pm, program, clean_conflicting_data=True) == 5
     _check_in_place(program, pm)
 
 
 def test_the_import_symbols_script_puts_them_in_place(tmp_path):
     pm = analyze(P.build()[0], Options())
     program = _Program().load(pm)
-    assert _by_the_script(pm, program, tmp_path) == 5
+    assert _by_the_script(pm, program, tmp_path, clean=True) == 5
     _check_in_place(program, pm)
 
 
 def test_doing_it_twice_or_on_the_corrected_copy_changes_nothing():
     pm = analyze(P.build()[0], Options())
     program = _Program().load(pm)
-    _by_the_facade(pm, program)
+    _by_the_facade(pm, program, clean_conflicting_data=True)
     assert _by_the_facade(pm, program) == 0
     _check_in_place(program, pm)
     corrected = analyze(pm.image_to_load(), Options())
@@ -259,7 +262,8 @@ def test_doing_it_twice_or_on_the_corrected_copy_changes_nothing():
 
 def test_what_the_user_set_stays(tmp_path):
     pm = analyze(P.build()[0], Options())
-    for move in (_by_the_facade, lambda pm, program: _by_the_script(pm, program, tmp_path)):
+    for move in (lambda pm, p: _by_the_facade(pm, p, clean_conflicting_data=True),
+                 lambda pm, p: _by_the_script(pm, p, tmp_path, clean=True)):
         program = _Program().load(pm)
         program.createLabel(0x40, "my_label", USER)
         program.createLabel(0x40, "g_counters", USER)  # the same name, set by hand
@@ -272,7 +276,8 @@ def test_what_the_user_set_stays(tmp_path):
 def test_code_that_auto_analysis_gave_up_on_is_disassembled(tmp_path):
     # Auto-analysis ran first: it stopped where g_counters lay over the switch.
     pm = analyze(P.build()[0], Options())
-    for move in (_by_the_facade, lambda pm, program: _by_the_script(pm, program, tmp_path)):
+    for move in (lambda pm, p: _by_the_facade(pm, p, clean_conflicting_data=True),
+                 lambda pm, p: _by_the_script(pm, p, tmp_path, clean=True)):
         program = _Program().load(pm)
         program.marks = [_Mark(0x44, "Failed to disassemble at 00000044 due to conflicting data"),
                          _Mark(0x300, "Unable to disassemble: something else")]
@@ -289,3 +294,41 @@ def test_a_file_whose_symbols_are_addresses_has_nothing_to_move(elf_bytes, tmp_p
         write_symbols(pm, path)
         with open(path, encoding="utf-8") as fh:
             assert "MISPLACED" not in fh.read()
+
+
+def test_matching_user_data_needs_explicit_cleanup(tmp_path):
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from unittest.mock import patch
+
+    from cellscope.cli import build_parser
+
+    with patch.dict(P.SYMBOLS, {"g_count": (P.DATA + 0xC0, 3, 4, 0x11)}):
+        pm = analyze(P.build()[0], Options())
+        for clean in (False, True):
+            for script in ("facade", "import"):
+                program = _Program().load(pm)
+                yours = {0x40: _Data(0x40, 128, "undefined1[128]"),
+                         0xC0: _Data(0xC0, 4, "undefined4")}
+                program.data.update(yours)
+                program.marks = [_Mark(a, "conflicting data") for a in yours]
+                if script == "facade":
+                    output = StringIO()
+                    with redirect_stdout(output):
+                        options = {"clean_conflicting_data": True} if clean else {}
+                        assert _by_the_facade(pm, program, **options) == 6
+                    summary = output.getvalue()
+                else:
+                    lines = []
+                    assert _by_the_script(pm, program, tmp_path, clean, lines) == 6
+                    summary = "\n".join(lines)
+                assert (P.COUNTERS, "g_counters") in program.names()
+                for at, unit in yours.items():
+                    if clean:
+                        assert at not in program.data and at in program.code
+                    else:
+                        assert program.data.get(at) is unit and at not in program.code
+                        assert "kept data at 0x%08X" % at in summary
+                assert [m.at for m in program.marks] == ([] if clean else list(yours))
+            args = ["ghidra-import", "a.prx"] + (["--clean-conflicting-data"] if clean else [])
+            assert build_parser().parse_args(args).clean_conflicting_data is clean

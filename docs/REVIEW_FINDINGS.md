@@ -992,6 +992,7 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 | R4-1 | R3-2, reachability | `bc 20,0,+12` is a branch that always goes, and the word behind it still counts as reached | blocking | **confirmed**, fixed |
 | R4-2 | R3-1, switch bounds | An `sc` writes nothing, so a bound on `r3` from before it outlives it | blocking | **confirmed**, open. The patch was not taken, see below |
 | R4-3 | R3-14, own address | A function right behind its caller that keeps `lr` in a register, calls something and puts `lr` back is taken for a read of the own address | blocking | **confirmed**, fixed |
+| R4-4 | R3-4, PRX repair | Undefined data a user made goes when it looks exactly like what the loader would have made | blocking | **confirmed**, fixed by keeping it. Clearing is an option now, and loading a PRX by hand pays for it, see below |
 
 ### R4-1: a `bc` that always branches
 
@@ -1022,3 +1023,26 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 **What it costs.** `bl` over a little data to an `mflr` that really reads the own address, with a call behind it, is cut in two now (tried by hand: 44 bytes became 20 and 24). Before it stayed whole. `bl .+4` is not affected. Losing a function that is called is the worse of the two.
 
 **Runs.** All 24 files are the same in every field. The retail game and the SDK-built PRX have no `bl` that lands on an `mflr` within 0x80 bytes.
+
+### R4-4: the PRX repair keeps data
+
+**Confirmed.** Class C of the third review named this case as the one that can't be told apart. Data of the loader's size and type, at an address a variable was moved from, went at `6581e09`, whoever had made it.
+
+**The maintainer's decision.** Keep such data, and clear it only when asked.
+
+**Fix, in both scripts and in `ghidra-import`.** Labels and functions are moved as before. The data under them stays, and each piece is printed with its address and length. `--clean-conflicting-data` clears what matches the loader's type and length exactly, as before. Disassembly goes on, and an error mark goes, only where something was cleared. `ghidra-import` no longer takes shortened options, so `--clean` can't be read as the long one by accident.
+
+**Test.** `test_matching_user_data_needs_explicit_cleanup` in `tests/test_misplaced_symbols.py`, on both scripts, with and without the option. At `6581e09` the data is gone. Four older tests now ask for the cleanup, and so does the smoke test: 71 of 71 on Ghidra 12.2. The smoke test does not run the scripts without the option.
+
+**Runs on Ghidra 12.2, the SDK-built PRX.**
+
+| How | Instructions | Functions | Error marks | Data kept |
+|---|---|---|---|---|
+| `ghidra-import`, before and after | 65,260 | 841 | 0 | none, nothing is misplaced there. The dump is the same in every line |
+| Loaded by hand, `PS3_Analyze.py --clean-conflicting-data` | 65,260 | 841 | 0 | none. The dump is the same in every line as at `6581e09` |
+| Loaded by hand, `PS3_Analyze.py` | 27,005 | 825 | 158 | 1,199 pieces |
+| The same after auto-analysis | 27,008 | 829 | 159 | 1,199 pieces |
+| Loaded by hand, `PS3_ImportSymbols.py` with the option | 64,982 | 844 | 0 | none |
+| Loaded by hand, `PS3_ImportSymbols.py` | 26,874 | 827 | 154 | 1,199 pieces |
+
+**What it costs.** Without the option, a PRX loaded by hand is about where it was before L3 was fixed: `PS3_Analyze.py` prints 24 errors and sets up 1 of 4 switch tables. The option is a script argument. The Script Manager in the Ghidra window has no field for one, so there the way to a clean program is `ghidra-import`. The option also has to be there on the first run, because afterwards nothing says where the data was misplaced.

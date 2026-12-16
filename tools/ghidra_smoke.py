@@ -412,8 +412,8 @@ def test_prx_loaded_by_hand(work):
     (work / "hand").mkdir()
     syms = work / "by_hand.txt"
     write_symbols(analyze(data, Options()), str(syms))
-    analyze_it = ("PS3_Analyze.py", ())
-    import_it = ("PS3_ImportSymbols.py", (str(syms),))
+    analyze_it = ("PS3_Analyze.py", ("--clean-conflicting-data",))
+    import_it = ("PS3_ImportSymbols.py", (str(syms), "--clean-conflicting-data"))
     want = sorted(truth["functions"].values())
     for i, (label, first, (script, script_args)) in enumerate((
         ("PS3_Analyze", False, analyze_it),

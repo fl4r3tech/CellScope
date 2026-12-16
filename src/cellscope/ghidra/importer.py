@@ -82,6 +82,7 @@ def ghidra_import(
     auto_analyze: bool = True,
     overwrite: bool = False,
     log: Callable[[str], None] = print,
+    clean_conflicting_data: bool = False,
 ) -> ImportResult:
     if not os.path.isfile(path):
         raise FileNotFoundError(2, "No such file", path)
@@ -153,6 +154,11 @@ def ghidra_import(
             log("cellscope: the program is where the file says (shift 0)." if not delta else
                 "cellscope: shift proven from the bytes: %+#x." % delta)
             with pyghidra.transaction(program, "cellscope: apply analysis"):
+                # A corrected image normally has no matching misplaced labels.
+                misplaced = pm.misplaced_in_ghidra()
+                if misplaced:
+                    facade.move_symbols(misplaced, delta, clean_conflicting_data=clean_conflicting_data,
+                                        log=log)
                 report = apply_program_map(facade, pm, rebase_delta=delta, log=log)
             log(str(report))
 

@@ -451,6 +451,7 @@ def _cmd_ghidra_import(args) -> int:
             options=opts,
             auto_analyze=not args.no_analysis,
             overwrite=args.overwrite,
+            clean_conflicting_data=args.clean_conflicting_data,
         )
     except CellScopeError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -575,7 +576,7 @@ def build_parser() -> argparse.ArgumentParser:
     stc.set_defaults(func=_cmd_struct)
 
     gi = sub.add_parser(
-        "ghidra-import",
+        "ghidra-import", allow_abbrev=False,
         help="make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra)",
         epilog=_IMPORT_EXIT_CODES,
         formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -588,6 +589,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="project name (default: the file name plus _cellscope)")
     gi.add_argument("--overwrite", action="store_true",
                     help="replace the program if the project already has it")
+    gi.add_argument("--clean-conflicting-data", action="store_true",
+                    help="delete matching undefined data at misplaced PRX symbols, even if user-created")
     gi.add_argument("--no-analysis", action="store_true",
                     help="skip Ghidra's own auto-analysis (faster, less complete)")
     gi.add_argument("--allow-errors", action="store_true",

@@ -129,12 +129,13 @@ Programs that were analyzed or imported wrong:
 - **An SDK-built PRX that you load into Ghidra by hand is put right by the scripts.**
   Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
   `PS3_ImportSymbols.py` now move them first, also when auto-analysis ran before. They
-  delete the loader's own labels, functions and undefined data at the addresses they
-  moved symbols from, and nothing at other addresses. Tested on one such PRX. With
+  move imported labels and functions. The following results were measured with
+  matching undefined data cleared, which now requires explicit cleanup. With
   `PS3_Analyze.py` and then auto-analysis, the PRX tested ends up as `ghidra-import`
   makes it: no errors, 4 of 4 switch tables and 65,260 instructions, where it had 20
-  errors, 1 and 27,008. For `PS3_ImportSymbols.py`, write the symbol file again with
-  this version.
+  errors, 1 and 27,008. Without the cleanup the same PRX stays at 24 errors, 1 switch
+  table and 27,005 instructions. `ghidra-import` needs no cleanup. For
+  `PS3_ImportSymbols.py`, write the symbol file again with this version.
 
 Corrected while this release was in review:
 
@@ -203,6 +204,12 @@ Corrected while this release was in review:
 
 ### Changed
 
+- **PRX repair preserves conflicting data by default** and lists each retained
+  address and length. For destructive cleanup on the first repair, pass
+  `--clean-conflicting-data` to `ghidra-import`, `PS3_Analyze.py`, or
+  `PS3_ImportSymbols.py` (after the symbol file). Matching undefined data can
+  be user-created. A corrected import normally has nothing to clean.
+- **`ghidra-import` takes its options only in full**, so `--clean` or `--over` is an error.
 - **`ghidra-import` now exits with code 1 when a part of the import fails.** The last
   lines list each part that failed, and the project is still saved. Before, it exited
   with 0. Use `--allow-errors` to get 0 as before.

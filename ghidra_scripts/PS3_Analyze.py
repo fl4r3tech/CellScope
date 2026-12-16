@@ -179,7 +179,11 @@ def main():
     # loader takes them for addresses. Its labels and data then lie over code.
     misplaced = pm.misplaced_in_ghidra()
     if misplaced:
-        n = facade.move_symbols(misplaced, delta)
+        try:
+            clean = "--clean-conflicting-data" in list(getScriptArgs())  # noqa: F821
+        except NameError:
+            clean = False
+        n = facade.move_symbols(misplaced, delta, clean_conflicting_data=clean, log=print)
         print("cellscope: moved %d of %d symbols that Ghidra's loader had put at the "
               "wrong address" % (n, len(misplaced)))
 

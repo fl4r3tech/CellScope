@@ -18,8 +18,8 @@ CONFLICT = "Failed to disassemble at %08X due to conflicting data"
 def _both(tmp_path):
     """``(script, what it does, a program as the loader leaves it)``, for each script."""
     pm = analyze(P.build()[0], Options())
-    yield "PS3_Analyze", lambda p: _by_the_facade(pm, p), _Program().load(pm), pm
-    yield "PS3_ImportSymbols", lambda p: _by_the_script(pm, p, tmp_path), _Program().load(pm), pm
+    yield "PS3_Analyze", lambda p: _by_the_facade(pm, p, clean_conflicting_data=True), _Program().load(pm), pm
+    yield "PS3_ImportSymbols", lambda p: _by_the_script(pm, p, tmp_path, clean=True), _Program().load(pm), pm
 
 
 def test_a_type_of_yours_stays_whatever_its_name_and_size(tmp_path):

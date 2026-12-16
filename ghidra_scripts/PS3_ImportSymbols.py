@@ -42,7 +42,7 @@ MISPLACED = re.compile(
 )
 
 
-def move_symbols(space, symbols):
+def move_symbols(space, symbols, clean_conflicting_data=False):
     """GhidraFacade.move_symbols in src/cellscope/ghidra/compat.py, without cellscope
     and in Python 2 syntax. Change both. Returns how many were at the wrong address."""
     from ghidra.program.model.data import Undefined
@@ -52,6 +52,7 @@ def move_symbols(space, symbols):
     listing = currentProgram.getListing()  # noqa: F821
     functions = currentProgram.getFunctionManager()  # noqa: F821
     moved = 0
+    kept = {}
     freed = []
     for old, new, size, flags, name in symbols:
         if "n" in flags:
@@ -70,11 +71,20 @@ def move_symbols(space, symbols):
             x.delete()
         if "g" in flags and "e" not in flags:
             table.removeExternalEntryPoint(was)
-        data = listing.getDefinedDataAt(was) if "o" in flags and size > 0 else None
-        if (data is not None and data.getLength() == size
+        data = listing.getDefinedDataAt(was)
+        if data is None:
+            continue
+        if (clean_conflicting_data and "o" in flags and size > 0
+                and data.getLength() == size
                 and data.getDataType().isEquivalent(Undefined.getUndefinedDataType(size))):
             listing.clearCodeUnits(was, data.getMaxAddress(), False)
             freed.append((old, old + size - 1))
+            kept.pop(old, None)
+        else:
+            kept[old] = data.getLength()
+    for address, length in sorted(kept.items()):
+        print("cellscope: kept data at 0x%08X (%d bytes), may block disassembly"
+              % (address, length))
     if not moved:
         return 0
     for old, new, size, flags, name in symbols:
@@ -146,8 +156,12 @@ def main():
 
     if misplaced:
         try:
+            clean = "--clean-conflicting-data" in list(getScriptArgs())  # noqa: F821
+        except NameError:
+            clean = False
+        try:
             print("cellscope: moved %d of %d symbols that Ghidra's loader had put at the "
-                  "wrong address" % (move_symbols(space, misplaced), len(misplaced)))
+                  "wrong address" % (move_symbols(space, misplaced, clean), len(misplaced)))
         except Exception as exc:
             print("cellscope: could not move the misplaced symbols: %s" % exc)
 
