@@ -341,8 +341,9 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 490 now, and both runners pass 490 of 490 with
-0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
+after that added more tests. There are 505 now. With Ghidra installed they all pass.
+Without it, as in CI, both runners pass 504 and skip 1, the one that asks Ghidra
+([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
 the syscall table, 9 for the library tables and 1 for the harvest. They were also
@@ -580,23 +581,32 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The earlier checker labeled 310 of 163,872 references across 24 programs
-"one path". Separate register merges could invent addresses, and unknowns
-could inflate that count. These historical figures do not establish how many
-references have distinct concrete alternatives. Rerun the commands above for
-the current public results. Loop back edges are cut.
+The 24 programs, at the last commit that changes code:
 
-With R4-5 through R4-8 applied to `b97641e` and Capstone 6.0.0a11:
+| Programs | Same | One path | Not settled | Different | Switches verified |
+|---|---:|---:|---:|---:|---:|
+| retail game | 107,121 | 118 | 10 | 0 | 163 of 211 |
+| SDK-built PRX | 8,511 | 9 | 5 | 0 | 2 of 4 |
+| 14 PSL1GHT programs | 29,554 | 126 | 42 | 0 | 170 of 178 |
+| 8 Rust programs | 18,376 | 0 | 0 | 0 | none |
+
+Anyone can repeat these two:
 
 | Program | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
 | `psl1ght-sys-threadtest` | 1,661 | 9 | 3 | 0 | 12 of 12 |
 | `rust-hello-world-release` | 161 | 0 | 0 | 0 | none |
 
+The 57 that are not settled and the 58 tables it can't follow were traced by hand, and
+CellScope is right in each. The table per program and the reasoning are in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), "Each open case, traced by hand". Loop back
+edges are cut.
+
 "One path" requires two distinct concrete addresses in the model. Unknown
 alternatives alone leave a match unsettled. More than 16 incoming states
 are reduced to their common facts. The switch check recognizes local unsigned
-guards and straight-line unguarded tables. Unsupported forms are unverified.
+guards and straight-line unguarded tables. Unsupported forms are unverified, and give
+exit code 1.
 
 The first run of the script was at `f0efea4`, and it found 84 wrong references: 19 in the
 retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
@@ -604,6 +614,30 @@ retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fi
 
 The earlier run reported 13,781 additional candidate addresses in the retail
 game. These have not been individually validated.
+
+#### 9. What each instruction writes
+
+CellScope has one table of the registers that each PPU instruction writes. The tests check
+it on 32,502 instruction words:
+
+| How | Words |
+|---|---:|
+| Capstone 6 reads the word and has the same registers | 24,390 |
+| the same, once the reserved bits are cleared | 7,896 |
+| the manuals | 216 |
+| nobody | 0 |
+
+The processor ignores reserved bits (PowerPC Book I, version 2.02, section 1.5.2, page 3).
+`tests/data/reserved_fields.tsv` has them for each instruction, with the manual and page.
+
+```
+python3 tools/verification/check_sleigh.py /path/to/ghidra_12.2_PUBLIC
+```
+
+compares the table with the p-code of Ghidra 12.2 on the same words. Ghidra decodes 32,304
+of them. 26,050 are the same. The other 6,254 are 12 kinds of difference, each with its
+reason in the script. Most are one slip in Ghidra, which sets a bit of `cr3` where it means
+`cr1` behind a float instruction with the record bit.
 
 ## 5. The v0.6.2 changelog section
 
@@ -777,10 +811,11 @@ Corrected while this release was in review:
   can run into are listed above. The rest:
   - One table says which registers an instruction writes, and the parts that track
     registers use it. Before, `lmw` and `lswi` could leave a stale number in `r11`, and
-    `lfsu` could leave a switch with too few cases. The table was compared with
-    Capstone 6 on 101,588 distinct words. Of the 32,546 recognized by the table,
-    24,404 have a Capstone comparison and 12 have manual checks. The remaining
-    8,130 are tracked as unverified. The 24 programs tested kept their syscall
+    `lfsu` could leave a switch with too few cases. The table was checked on 32,502
+    instruction words: 24,390 with Capstone 6, 7,896 the same way once the reserved
+    bits are cleared, which the PPU ignores, and 216 with the manuals. Ghidra 12.2's
+    p-code was compared too, and each difference has its reason in
+    `tools/verification/check_sleigh.py`. The 24 programs tested kept their syscall
     numbers and switch tables.
   - Indexed stores (`stfsx`, `stwx`) give a reference when the address is known: 6 more
     on the retail game and 3 in each of the 14 PSL1GHT programs.
@@ -789,13 +824,16 @@ Corrected while this release was in review:
   - `tools/verification/check_references.py` decodes and propagates
     independently, using CellScope's function boundaries and TOCs. Its subprocess
     also supplies switch targets and the program image, including PRX relocation.
-    The earlier checker reported 310 of 163,872 references as "one path".
-    Its merged values and unknowns did not establish distinct paths.
+    In the 24 programs it agrees on 163,562 of 163,872 references and finds none that
+    is different. 253 are right on one path and something else on another. For 57 the
+    other path loads its address while the program runs. Those were traced by hand, and
+    so were 58 of the 393 switch tables, which it can't follow by itself.
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
-- **A fourth review** gave 15 more, 4 of them blocking. Those 4 are fixed. The other 11 are
-  open, most of them about what `check_references.py` proves.
+- **A fourth review** gave 15 more, 4 of them blocking. 12 are fixed. One is the text of
+  the pull request, one is the limit on what others can check, below, and one names no
+  fault.
   - After an `sc`, CellScope still held what the registers had before, so a switch on the
     result of a syscall could get the bound of an older value. It now forgets `r0` and `r3`
     to `r12` there. Sites, numbers and switch tables of the 24 programs are the same. 107
@@ -807,6 +845,15 @@ Corrected while this release was in review:
     not found, or code that reads its own address was cut in two. What goes back into `lr`
     after the call now decides. No program tested has either.
   - The PRX repair deleted data that you could have made yourself. See "Changed".
+  - `struct` and the call arguments kept `r3` and others over a call that depends on a
+    condition (`bnel`). 2 calls in the 24 programs show fewer float arguments.
+  - A load or store with base 0 (`lwz r3, 8(r0)`) used the value in `r0` and not the
+    number 0. No program tested has one where that matters.
+  - `check_references.py` mixed values of different paths, took an unknown value for a
+    second address, and passed a switch table that was cut short.
+  - The test of the write table excused words it had never compared. Checking those
+    showed two faults: `sc`, `stwcx.` and `stdcx.` without their fixed 1 bit counted as
+    instructions, and `lwzu r5, 4(r0)` left an old value in `r0`.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
@@ -902,7 +949,8 @@ Running this on the 24 programs turned up more bugs in CellScope that you didn't
 - In Rust programs built with rust-ps3, CellScope missed the `_start` function, because its descriptor is in the 32 bit form while the rest are 64 bit.
 - On the one PRX built with Sony's SDK that I tested, `ghidra-import` printed 29 errors and left out 3 of the 4 switch tables. Now it prints 0 and 4 of 4 are there.
 - `ghidra-import` also printed errors on PSL1GHT and Rust programs that still have their symbols. The 11 that I tested now import with 0 errors.
-- CellScope lost track of a register when a float or vector instruction used the same number. `lfs f9` wiped what it knew about `r9`. On the retail game that hid 14,281 references to data.
+- CellScope lost track of a register when a float or vector instruction used the same number. `lfs f9` wiped what it knew about `r9`. On the retail game that hid references to data
+  and 7 of its 211 switch tables.
 - In the body of a loop CellScope could use what a register held before the loop's test changed it. 19 references of the retail game pointed at the wrong address because of that.
 - The `struct` command gave wrong field offsets after loads like `lwzu`, which also move their base register, and where two paths of a function meet.
 - On PSL1GHT programs the entry point was given as the address of its descriptor and not of the code.
@@ -959,10 +1007,9 @@ them. R3-15 is the text of the pull request, which the maintainer posts. R3-17 i
 limit as R2-18. Since R3-5, data references have a second check that anyone can run.
 
 A fourth review, of the branch at `6581e09`, gave 15 more, 4 of them blocking: R4-1 to
-R4-15 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). The 4 blocking ones, R4-1 to R4-4, are
-fixed. R4-12 is the text of the pull request, which the maintainer posts. The others are
-open: R4-5 to R4-8 and R4-13 are about what `check_references.py` proves, R4-9 to R4-11
-about the analysis and one test, and R4-14 and R4-15 about what a reviewer can't run.
+R4-15 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). 12 are fixed, the 4 blocking ones among
+them. R4-12 is the text of the pull request, which the maintainer posts. R4-14 is the same
+limit as R2-18, and R4-15 says what the reviewer could not run and names no fault.
 
 | ID | Area | Finding | Severity given | Result |
 |---|---|---|---|---|
@@ -1034,7 +1081,9 @@ What anyone can rerun:
 * The v0.6.1 baseline: `tools/verification/baseline_tests.py fe6f829`.
 * The second check of data references and switch tables on those two programs:
   `tools/verification/check_references.py`. VERIFICATION, section 8, describes
-  the required inputs and the limits of the historical counts.
+  the required inputs and what the answers mean.
+* The table of what each instruction writes: the tests do it with Capstone and the manuals,
+  and `tools/verification/check_sleigh.py` with your own Ghidra 12.2.
 * The Ghidra smoke test: `tools/ghidra_smoke.py`, also on made-up binaries.
 * The syscall table against RPCS3's `lv2.cpp`: `tools/check_syscalls.py`.
 * The history of Ps3GhidraScripts: `tools/verification/history_audit.py` on a clone.

@@ -46,8 +46,9 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 490 now, and both runners pass 490 of 490 with
-0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
+after that added more tests. There are 505 now. With Ghidra installed they all pass.
+Without it, as in CI, both runners pass 504 and skip 1, the one that asks Ghidra
+([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
 the syscall table, 9 for the library tables and 1 for the harvest. They were also
@@ -285,23 +286,32 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The earlier checker labeled 310 of 163,872 references across 24 programs
-"one path". Separate register merges could invent addresses, and unknowns
-could inflate that count. These historical figures do not establish how many
-references have distinct concrete alternatives. Rerun the commands above for
-the current public results. Loop back edges are cut.
+The 24 programs, at the last commit that changes code:
 
-With R4-5 through R4-8 applied to `b97641e` and Capstone 6.0.0a11:
+| Programs | Same | One path | Not settled | Different | Switches verified |
+|---|---:|---:|---:|---:|---:|
+| retail game | 107,121 | 118 | 10 | 0 | 163 of 211 |
+| SDK-built PRX | 8,511 | 9 | 5 | 0 | 2 of 4 |
+| 14 PSL1GHT programs | 29,554 | 126 | 42 | 0 | 170 of 178 |
+| 8 Rust programs | 18,376 | 0 | 0 | 0 | none |
+
+Anyone can repeat these two:
 
 | Program | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
 | `psl1ght-sys-threadtest` | 1,661 | 9 | 3 | 0 | 12 of 12 |
 | `rust-hello-world-release` | 161 | 0 | 0 | 0 | none |
 
+The 57 that are not settled and the 58 tables it can't follow were traced by hand, and
+CellScope is right in each. The table per program and the reasoning are in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), "Each open case, traced by hand". Loop back
+edges are cut.
+
 "One path" requires two distinct concrete addresses in the model. Unknown
 alternatives alone leave a match unsettled. More than 16 incoming states
 are reduced to their common facts. The switch check recognizes local unsigned
-guards and straight-line unguarded tables. Unsupported forms are unverified.
+guards and straight-line unguarded tables. Unsupported forms are unverified, and give
+exit code 1.
 
 The first run of the script was at `f0efea4`, and it found 84 wrong references: 19 in the
 retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
@@ -309,3 +319,27 @@ retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fi
 
 The earlier run reported 13,781 additional candidate addresses in the retail
 game. These have not been individually validated.
+
+## 9. What each instruction writes
+
+CellScope has one table of the registers that each PPU instruction writes. The tests check
+it on 32,502 instruction words:
+
+| How | Words |
+|---|---:|
+| Capstone 6 reads the word and has the same registers | 24,390 |
+| the same, once the reserved bits are cleared | 7,896 |
+| the manuals | 216 |
+| nobody | 0 |
+
+The processor ignores reserved bits (PowerPC Book I, version 2.02, section 1.5.2, page 3).
+`tests/data/reserved_fields.tsv` has them for each instruction, with the manual and page.
+
+```
+python3 tools/verification/check_sleigh.py /path/to/ghidra_12.2_PUBLIC
+```
+
+compares the table with the p-code of Ghidra 12.2 on the same words. Ghidra decodes 32,304
+of them. 26,050 are the same. The other 6,254 are 12 kinds of difference, each with its
+reason in the script. Most are one slip in Ghidra, which sets a bit of `cr3` where it means
+`cr1` behind a float instruction with the record bit.

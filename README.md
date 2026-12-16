@@ -428,7 +428,7 @@ tools/                 assess_hook_sites.py, ghidra_smoke.py, release_check.py,
                        gen_cli_docs.py
 docs/                  TESTING_IN_GHIDRA.md, EXTENSIONS.md, CLI.md, SUBMITTING.md
 tests/                 synthetic PPU ELF + synthetic PRX, two small open source
-                       programs (tests/corpus), 490 tests
+                       programs (tests/corpus), 505 tests
 ```
 
 `tests/synthetic.py` builds a small PPC64 big-endian executable that contains, by

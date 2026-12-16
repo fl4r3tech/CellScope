@@ -985,7 +985,7 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 
 ## Fourth review: findings on `6581e09`
 
-15 rows, 4 of them blocking (R4-1 to R4-4). The reviewer wrote a patch with a test for each of the four. Every patch was checked the same way: its new test has to fail at `6581e09` and pass with the patch, every other test has to pass, and the 24 files are run again. That took two rounds: one patch was sent back, and two more followed up on what the first round found. R4-5 to R4-11 and R4-13 are open. Nobody has reproduced them here yet, so the table gives them in the reviewer's words and not as confirmed.
+15 rows, 4 of them blocking (R4-1 to R4-4). The reviewer wrote a patch with a test for each of the four. Every patch was checked the same way: its new test has to fail at `6581e09` and pass with the patch, every other test has to pass, and the 24 files are run again. That took two rounds: one patch was sent back, and two more followed up on what the first round found. A third round did the same for R4-5 to R4-11 and R4-13, with a follow-up to R4-3. The first version of the R4-5 patch was sent back because its test could not pass. The other eight and the new R4-5 went in as they came. What turned up while the open cases were traced was fixed in the same round.
 
 | ID | Follows | Finding | Severity given | Status |
 |---|---|---|---|---|
@@ -993,15 +993,15 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 | R4-2 | R3-1, switch bounds | An `sc` writes nothing, so a bound on `r3` from before it outlives it | blocking | **confirmed**, fixed with the second version of the patch |
 | R4-3 | R3-14, own address | A function right behind its caller that keeps `lr` in a register, calls something and puts `lr` back is taken for a read of the own address | blocking | **confirmed**, fixed |
 | R4-4 | R3-4, PRX repair | Undefined data a user made goes when it looks exactly like what the loader would have made | blocking | **confirmed**, fixed by keeping it. Clearing is an option now, and loading a PRX by hand pays for it, see below |
-| R4-5 | R3-5, data references | `check_references.py` joins the values of each register by itself where paths meet, so it can accept an address that no path gives | should fix | open, not checked |
-| R4-6 | R3-5, data references | A reference counts as "one path" also when the other value is unknown, which does not show a different address | should fix | open, not checked |
-| R4-7 | R3-5, data references | The switch check reads as many targets as CellScope gives, so a table cut short passes | should fix | open, not checked |
-| R4-8 | R3-5, data references | The check takes function bounds, `r2`, switch targets and the relocated image from CellScope, so "runs without CellScope" is too much | should fix | open, not checked |
-| R4-9 | R3-8, `struct` | A conditional call does not clear the volatile registers, in `struct` and in the call arguments | should fix | open, not checked |
-| R4-10 | R3-6, references | A load or store with RA 0 uses the value held in `r0`, where the PPU takes zero | should fix | open, not checked |
-| R4-11 | R3-7, write table | The test's coverage groups encodings, so one that Capstone can't read is excused when another of its group was compared | should fix | open, not checked |
+| R4-5 | R3-5, data references | `check_references.py` joins the values of each register by itself where paths meet, so it can accept an address that no path gives | should fix | **confirmed**, fixed with the second version of the patch |
+| R4-6 | R3-5, data references | A reference counts as "one path" also when the other value is unknown, which does not show a different address | should fix | **confirmed**, fixed |
+| R4-7 | R3-5, data references | The switch check reads as many targets as CellScope gives, so a table cut short passes | should fix | **confirmed**, fixed, and made to read two more forms (see below) |
+| R4-8 | R3-5, data references | The check takes function bounds, `r2`, switch targets and the relocated image from CellScope, so "runs without CellScope" is too much | should fix | **confirmed**, the text is fixed |
+| R4-9 | R3-8, `struct` | A conditional call does not clear the volatile registers, in `struct` and in the call arguments | should fix | **confirmed**, fixed |
+| R4-10 | R3-6, references | A load or store with RA 0 uses the value held in `r0`, where the PPU takes zero | should fix | **confirmed**, fixed |
+| R4-11 | R3-7, write table | The test's coverage groups encodings, so one that Capstone can't read is excused when another of its group was compared | should fix | **confirmed**, fixed. No word is left unverified |
 | R4-12 | R3-15, pull request text | The text on GitHub is out of date | should fix | new text ready, the maintainer posts it |
-| R4-13 | R3-16, release text | The test looks for two words and three numbers, and can't tell when a count is read for more than it shows | should fix | open, not checked |
+| R4-13 | R3-16, release text | The test looks for two words and three numbers, and can't tell when a count is read for more than it shows | should fix | **confirmed**, fixed |
 | R4-14 | R3-17, reproducing | The retail game, the SDK-built PRX and 20 corpus programs are not available to others | minor | a limit, as R2-18 and R3-17 |
 | R4-15 | the reviewer's runs | The reviewer could not run the code or the tests | should fix | no fault named. The four CI jobs run the tests in public |
 
@@ -1041,7 +1041,7 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 
 **Second patch.** The look ahead passes over nested calls now and goes on to what is put into `lr` behind them. `mtlr` from the register of the `mflr` means a function, another write of `lr` means a read of the own address. `test_lr_restore_after_a_helper_distinguishes_a_call_from_inline_data` has both cases. It fails at `d273343`, where the 44 bytes are cut into 20 and 24, and passes with the patch: one function of 44 bytes again, and the helper beside it. With two nested calls it is the same (tried by hand).
 
-**What is still open.** A callee that puts its return address back through a second register (`mflr r30; bl helper; mr r0,r30; mtlr r0; blr`) is taken for a read of the own address. `d273343` had that one right. The rule compares register numbers and does not follow the value. None of the 24 files has it.
+**Third patch.** A callee that puts its return address back through a second register (`mflr r30; bl helper; mr r0,r30; mtlr r0; blr`) was taken for a read of the own address, and `d273343` had that one right. The look ahead follows the saved value through `mr` now, and drops a copy that something else is written over. The test has five cases: direct, another value, one copy, two copies with the first register cleared, and a copy that is written over. It fails at `b97641e`. None of the 24 files has the form.
 
 **Runs.** All 24 files are the same in every field, with the first patch and with the second. The retail game and the SDK-built PRX have no `bl` that lands on an `mflr` within 0x80 bytes.
 
@@ -1116,15 +1116,144 @@ The second patches for R4-2, R4-3 and R4-4, on the same tools, at the commit of 
 
 The call arguments are the only thing in the analysis that changed, and R4-2 is the cause: a value set before an `sc` is not shown at a call behind it any more.
 
-### R4-11 — Coverage by complete instruction word
+### R4-5 to R4-8: what `check_references.py` proves
 
-With Capstone 6.0.0a11, the generator yields 101,588 distinct 32-bit words.
-The CellScope write table recognizes 32,546. Capstone decodes 24,404 of those.
-The 12 manual examples above apply only to their specific sampled words with
-register fields 9, 10 and 12. The other 8,130 are unverified, including
-reserved-bit variants. Recognition by the table does not imply a valid encoding.
+**R4-5, confirmed.** With `(base, index)` of (100, 4) on one path and (200, 8) on the other, the checker took 108 and 204 for possible addresses. Whole register states are followed now, and only the finished addresses are put together. More than 16 states at one place are cut down to what they share. `test_merged_registers_stay_on_their_own_path` fails at `b97641e`.
 
-`tests/data/unverified_write_words.txt` lists those words in hexadecimal. The
-test compares sets in both directions. Investigate additions and removals before
-updating the inventory. A matching opcode never supplies evidence for a different
-word. The remaining generated words do not contribute to checked write sets.
+**R4-6, confirmed.** A reference counted as "one path" when the other value was unknown. "One path" needs a second known address now, and the rest is "not settled". Two tests fail without the fix.
+
+**R4-7, confirmed.** A table cut short by one row passed. The checker finds the compare in front of the jump and works out the number of rows itself, or reads an unguarded table up to its first bad row. Two tests fail without the fix.
+
+**R4-8, confirmed.** The script imports nothing of CellScope, but it starts it and takes over the function bounds, the switch targets, `r2` and the relocated image. The script, the changelog, the README and the verification say so.
+
+**Follow-up to R4-7: the checker was too narrow.** With the patch it verified none of the 211 tables of the retail game and none of the 4 of the SDK-built PRX. Sony's compilers write `lwzx r0, index, table`, then `extsw r0, r0`, then the `add`. The checker wanted the table first and nothing in between. The sum is the same either way round, and sign extension does not change the low 32 bits, which are all a PPU address has. It reads both forms now. `test_a_guarded_switch_with_the_index_first_and_a_sign_extended_row` fails without that, and tables that are too short, too long or wrong are still refused.
+
+**The 24 files, at the last commit that changes code:**
+
+| Program | Same | One path | Not settled | Different | Switch tables verified | Unverified |
+|---|---:|---:|---:|---:|---:|---:|
+| retail game | 107,121 | 118 | 10 | 0 | 163 | 48 |
+| SDK-built PRX | 8,511 | 9 | 5 | 0 | 2 | 2 |
+| `psl1ght-audio-audiosync`, and stripped, each | 1,584 | 9 | 3 | 0 | 12 | 0 |
+| `psl1ght-graphics-blitting`, and stripped, each | 3,027 | 9 | 3 | 0 | 13 | 2 |
+| `psl1ght-network-httptest`, and stripped, each | 2,344 | 9 | 3 | 0 | 12 | 0 |
+| `psl1ght-spu-spurs`, and stripped, each | 2,049 | 9 | 3 | 0 | 12 | 0 |
+| `psl1ght-spu-sputhread`, and stripped, each | 1,473 | 9 | 3 | 0 | 12 | 0 |
+| `psl1ght-sys-msgdialog`, and stripped, each | 2,639 | 9 | 3 | 0 | 12 | 2 |
+| `psl1ght-sys-threadtest`, and stripped, each | 1,661 | 9 | 3 | 0 | 12 | 0 |
+| `rust-hello-world-release`, and stripped, each | 161 | 0 | 0 | 0 | none | 0 |
+| `rust-hello-world`, and stripped, each | 4,267 | 0 | 0 | 0 | none | 0 |
+| `rust-http-server-release`, and stripped, each | 301 | 0 | 0 | 0 | none | 0 |
+| `rust-http-server`, and stripped, each | 4,459 | 0 | 0 | 0 | none | 0 |
+| all 24 | 163,562 | 253 | 57 | 0 | 335 | 58 |
+
+The script gives exit code 1 when a table is unverified, so it does for the retail game, the PRX, `psl1ght-graphics-blitting` and `psl1ght-sys-msgdialog`.
+
+### Each open case, traced by hand
+
+The addresses of the retail game and the PRX are in a private file, because neither can be shared. Their cases are given here without them.
+
+**The 57 references that are "not settled".** For each one, every instruction that can have set the base register was found, over all branches of the function. Verdict for all 57: CellScope's address is right on one way there, and on the other ways the register is loaded or worked out while the program runs, so no second address can be given. No fault of CellScope.
+
+| Where | Cases | Reasoning |
+|---|---:|---|
+| PSL1GHT programs, `_malloc_r` of newlib | 42, 3 in each of 14 | At `0x13dc0` and `0x13dc4` in `psl1ght-sys-threadtest` (`0x13ea0` in `audio-audiosync`, `0x25fc8` in `graphics-blitting`, `0x16b58` in `network-httptest`, `0x140c8` in `spu-spurs`, `0x13cc0` in `spu-sputhread`, `0x24360` in `sys-msgdialog`, and 4 further on in each). `r9` is `r28` plus an offset, and `r28` comes from the TOC. For a small request the offset is `li r9, 0x50` (`0x13db0`), which gives 0x100107E0, 0x100107F8 and the pointer stored there. For others it is worked out from the size (`0x14338` to `0x14348`) |
+| Retail game | 7 | One way loads the base from a TOC slot of the file, the others load a pointer from memory, take the result of a call or a buffer on the stack, or add an index from memory |
+| Retail game | 2 | The base is the one of the case before it, with the same two ways |
+| Retail game | 1 | `ctr` is used as a spare register. One `mtctr` puts the constant there, another a value from memory |
+| SDK-built PRX | 5, at 4 instructions | The base is a TOC slot plus 0x10 on one way and the result of a call on the other. In 3 of them more than 16 states meet, so the checker keeps only what they share and loses the constant. The word one of them reads was looked up in the file too |
+
+**The switch tables.** With the patch alone 223 were unverified: 211, 4 and 8. Each was traced: the index was followed back from the table load over all edges of the function, and the limit that a compare puts on it on every way to the jump was worked out. A table is right when its rows are that limit plus 1. Verdict for all 223: CellScope is right. The checker reads 165 of them since the follow-up, so it verifies 335 of the 393 tables in the 24 files. Why it can't read the other 58:
+
+| Cases | Why the checker stops | What decides |
+|---:|---|---|
+| 45 | The compare jumps to the block with the table load, and other code stands in between, or the compared value was copied or loaded again. The checker only reads straight back | The limit on every way in is the number of rows minus 1 |
+| 3, retail game | Above the limit a function is called that ends the program and never returns | The compare in front of that call, with 0xC, and 13 rows |
+| 1, retail game | The compare is on one copy of a byte and the index is another | 9, and 10 rows |
+| 1, retail game | One way in has the compare, three set the index to 1, 3 or 6 | 9, and 10 rows |
+| 8, PSL1GHT | `rsxSetFragmentProgramParameter` (`0x1e448` in `graphics-blitting`, `0x1d008` in `sys-msgdialog`) and its `Unsafe` form (`0x14314`, `0x12ed4`), with symbols and stripped. The index byte is compared with 13 (`0x1e3fc`) and loaded a second time (`0x1e434`), after the function wrote only to its own stack frame | 13, and 14 rows. CellScope has the 14 and calls the table not bounded, which is only careful |
+
+### R4-9: a conditional call
+
+**Confirmed.** `bnel`, `bclrl` and `bcctrl` left `r3` and the others as they were in `struct` and in the call arguments. One property of an instruction says now whether it is a call in that sense. The `bcl 20,31` that only reads its own address is none. `test_conditional_calls_drop_volatile_pointers_and_arguments` fails without the fix.
+
+**Runs.** Two calls of the 24 files changed, one in the retail game and one in the PRX. Each has a `bctrl` between the place where a float register was set and the call, and the list of float arguments is shorter by what was set before the `bctrl`. That is right, because a call may change those registers.
+
+### R4-10: base 0 is the number 0
+
+**Confirmed.** `lwz r3, 8(r0)` reads address 8. The walks took the value of `r0`, and gave the wrong address when they knew it. Two tests fail without the fix. Nothing changed in the 24 files.
+
+### R4-11: the write table, word by word
+
+**Confirmed.** A word that Capstone can't read passed when another word with the same opcode had been compared. With the patch each word counts for itself, and that left 8,130 of the 32,546 words of the table with nobody to vouch for them.
+
+**They are settled.** Two sources do it:
+
+* **Reserved bits.** In most of them some reserved bit is set. Capstone and Ghidra refuse such a word, but the PPU does not: Book I, version 2.02, section 1.5.2, page 3, says that the processor ignores reserved fields in instructions. The vector manual draws the same fields as shaded zeros (table iii, page 22). So the word does what the one without those bits does. `tests/data/reserved_fields.tsv` has the reserved bits of 174 instructions with the manual and page of each. The pages from Book I, Book II and the vector manual were read in the PDFs. For 39 instructions the page is from the index that Ghidra ships, and the bits are the ones Ghidra's own patterns ask to be 0.
+* **The manuals.** The 12 instructions above with any registers, and `tlbiel` with its L bit, `dssall` with a stream number, `mtfsb0.` and `mtfsb1.`
+
+| Words of the table | |
+|---|---:|
+| all | 32,502 |
+| read by Capstone | 24,390 |
+| read by Capstone without the reserved bits | 7,896 |
+| from the manuals | 216 |
+| unverified | 0 |
+
+**Two faults of the table came out, fixed.**
+
+* 44 words are not PPU instructions and were in the table. `sc` has a fixed 1 in bit 30 (Book I, page 26), and `stwcx.` and `stdcx.` have one in bit 31 (Book II, page 25). 14 of the 44 had counted as checked, because Capstone reads them as `scv`, which came years after the PPU. A word that is no instruction makes CellScope forget what its fields could name, so the fix is on the careful side.
+* An update form with RA 0 (`lwzu r5, 4(r0)`) kept what was known of `r0`. The form is invalid, but the formula in Book I (page 37) writes RA, and so does Ghidra's p-code. `r0` is unknown behind it now, in the checker too.
+
+Tests: `test_a_fixed_one_bit_is_part_of_the_instruction` and `test_an_update_form_with_ra_0_leaves_r0_unknown`, both fail without the fixes. Nothing changed in the 24 files.
+
+**Ghidra as a third opinion.** `tools/verification/check_sleigh.py` asks Ghidra 12.2's SLEIGH description (`PowerPC:BE:64:A2ALT-32addr`) what the p-code of each of the 32,502 words writes, without the reserved bits where it refuses them.
+
+| | Words | Decoded | Same | Different, with a reason | Different, without |
+|---|---:|---:|---:|---:|---:|
+| read by Capstone | 24,390 | 24,296 | 21,451 | 2,845 | 0 |
+| not read by Capstone | 8,112 | 8,008 | 4,599 | 3,409 | 0 |
+
+Ghidra decodes 116 of the 8,112 as they are, and 7,892 without the reserved bits. The other 104 are `lvlx`, `lvrx`, `stvlx`, `stvrx`, `stvlxl` and `stvrxl`, which only the Cell has, and `mftb` with reserved bits. Those have the manual, and `mftb` has Capstone too.
+
+Where the two differ, Ghidra is the one that is off, or the form is invalid:
+
+| Words | Difference | Evidence |
+|---:|---|---|
+| 5,998 | Float record forms write `cr3` beside `cr1` | `cr1flags` in Ghidra's `ppc_common.sinc`, line 1665, says `cr3` where it means `cr1`. Book I, pages 111 and on: CR1 |
+| 104 | A vector compare with the record bit does not write `cr6` | `altivec.sinc` says "TODO change CR6". Vector manual, table 4-12, page 74. Capstone has `cr6` |
+| 32 | `lvlxl` and `lvrxl` are taken for `stvepxl` and `stvepx` | Vector manual, pages 124 and 126 |
+| 32 | `slbmfee` and `slbmfev` do not write `rt` | Programming Environments Manual 2.3, pages 544 and 545. Capstone has it |
+| 22 | `mtcrf` writes all 8 fields | The others get their own value back. Book I, page 83 |
+| 16 | `lswx` writes one register | Book I, page 48: as many as XER counts |
+| 16 | `sradi.` does not write `cr0` | Programming Environments Manual, page 550. Capstone has it |
+| 12 | `bcctr` that counts down: CellScope counts `ctr`, and `lr` with the link bit | An invalid form, Book I, page 25. Counting more is the careful side |
+| 10 | `mtfsb1.` and one form of `mtfsf.` do not write `cr1` | Book I, pages 121 and 122 |
+| 8 | `divw.` writes XER with the overflow bit clear | Programming Environments Manual, page 395. Capstone has no XER there |
+| 2 | `nop` writes `r0` | It gets its own value back |
+| 2 | `addc r0,r0,rB` is taken for `msgclru` | Programming Environments Manual, page 355 |
+
+`tests/test_review4_sleigh.py` runs it where `GHIDRA_INSTALL_DIR` names a Ghidra folder. Elsewhere it is skipped, so CI has 1 skipped test.
+
+### R4-13: numbers in the release text
+
+**Confirmed.** An invented count in the changelog passed the test. Now each number of the v0.6.2 section has to be in this file, and six figures without a record are out of the changelog. A number that is here can still be read for more than it shows, and no test can tell that.
+
+### The last runs of the third round
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11, at the commit of the follow-up to R4-7, the last one that changes code. The commit after it changes text only.
+
+| Check | Recorded at `b97641e` | Now |
+|---|---|---|
+| Tests, both runners | 490, 0 skipped | 505: 504 and 1 skipped without Ghidra, 505 with it. 11 came with the patches, 4 with the follow-ups |
+| 22 corpus programs, sites | 982, 982 numbered | the same |
+| `allpaths.py` | 982 of 982, retail game 451 of 451 with the other 2 not settled, SDK-built PRX 7 of 7 | the same |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 270,159 references, 211 switch tables | the same |
+| SDK-built PRX | 7 sites, 841 functions, 20,026 references, 4 of 4 switch tables | the same |
+| Calls, the 24 files | | 2 changed, with fewer float arguments (R4-9) |
+| `check_references.py`, the 24 files | 0 different, 310 "one path" | 0 different, 253 "one path", 57 "not settled" and traced |
+| Write table | 8,130 words unverified | 0 unverified |
+| `ghidra-import`, the 24 files | exit code 0, 0 errors | the same |
+| Ghidra smoke test | 77 of 77 | the same |
+
+Those two calls are the only difference between the dumps of the 24 files at `b97641e` and now: each address, number, function, reference, name and string is the same, and so are `struct`, the signatures and the hook site check.

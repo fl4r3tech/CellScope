@@ -170,10 +170,11 @@ Corrected while this release was in review:
   can run into are listed above. The rest:
   - One table says which registers an instruction writes, and the parts that track
     registers use it. Before, `lmw` and `lswi` could leave a stale number in `r11`, and
-    `lfsu` could leave a switch with too few cases. The table was compared with
-    Capstone 6 on 101,588 distinct words. Of the 32,546 recognized by the table,
-    24,404 have a Capstone comparison and 12 have manual checks. The remaining
-    8,130 are tracked as unverified. The 24 programs tested kept their syscall
+    `lfsu` could leave a switch with too few cases. The table was checked on 32,502
+    instruction words: 24,390 with Capstone 6, 7,896 the same way once the reserved
+    bits are cleared, which the PPU ignores, and 216 with the manuals. Ghidra 12.2's
+    p-code was compared too, and each difference has its reason in
+    `tools/verification/check_sleigh.py`. The 24 programs tested kept their syscall
     numbers and switch tables.
   - Indexed stores (`stfsx`, `stwx`) give a reference when the address is known: 6 more
     on the retail game and 3 in each of the 14 PSL1GHT programs.
@@ -182,13 +183,16 @@ Corrected while this release was in review:
   - `tools/verification/check_references.py` decodes and propagates
     independently, using CellScope's function boundaries and TOCs. Its subprocess
     also supplies switch targets and the program image, including PRX relocation.
-    The earlier checker reported 310 of 163,872 references as "one path".
-    Its merged values and unknowns did not establish distinct paths.
+    In the 24 programs it agrees on 163,562 of 163,872 references and finds none that
+    is different. 253 are right on one path and something else on another. For 57 the
+    other path loads its address while the program runs. Those were traced by hand, and
+    so were 58 of the 393 switch tables, which it can't follow by itself.
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
-- **A fourth review** gave 15 more, 4 of them blocking. Those 4 are fixed. The other 11 are
-  open, most of them about what `check_references.py` proves.
+- **A fourth review** gave 15 more, 4 of them blocking. 12 are fixed. One is the text of
+  the pull request, one is the limit on what others can check, below, and one names no
+  fault.
   - After an `sc`, CellScope still held what the registers had before, so a switch on the
     result of a syscall could get the bound of an older value. It now forgets `r0` and `r3`
     to `r12` there. Sites, numbers and switch tables of the 24 programs are the same. 107
@@ -200,6 +204,15 @@ Corrected while this release was in review:
     not found, or code that reads its own address was cut in two. What goes back into `lr`
     after the call now decides. No program tested has either.
   - The PRX repair deleted data that you could have made yourself. See "Changed".
+  - `struct` and the call arguments kept `r3` and others over a call that depends on a
+    condition (`bnel`). 2 calls in the 24 programs show fewer float arguments.
+  - A load or store with base 0 (`lwz r3, 8(r0)`) used the value in `r0` and not the
+    number 0. No program tested has one where that matters.
+  - `check_references.py` mixed values of different paths, took an unknown value for a
+    second address, and passed a switch table that was cut short.
+  - The test of the write table excused words it had never compared. Checking those
+    showed two faults: `sc`, `stwcx.` and `stdcx.` without their fixed 1 bit counted as
+    instructions, and `lwzu r5, 4(r0)` left an old value in `r0`.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
