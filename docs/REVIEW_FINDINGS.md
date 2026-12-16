@@ -1028,7 +1028,11 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 
 **What it costs.** `bl` over a little data to an `mflr` that really reads the own address, with a call behind it, is cut in two now (tried by hand: 44 bytes became 20 and 24). Before it stayed whole. `bl .+4` is not affected. Losing a function that is called is the worse of the two.
 
-**Runs.** All 24 files are the same in every field. The retail game and the SDK-built PRX have no `bl` that lands on an `mflr` within 0x80 bytes.
+**Second patch.** The look ahead passes over nested calls now and goes on to what is put into `lr` behind them. `mtlr` from the register of the `mflr` means a function, another write of `lr` means a read of the own address. `test_lr_restore_after_a_helper_distinguishes_a_call_from_inline_data` has both cases. It fails at `d273343`, where the 44 bytes are cut into 20 and 24, and passes with the patch: one function of 44 bytes again, and the helper beside it. With two nested calls it is the same (tried by hand).
+
+**What is still open.** A callee that puts its return address back through a second register (`mflr r30; bl helper; mr r0,r30; mtlr r0; blr`) is taken for a read of the own address. `d273343` had that one right. The rule compares register numbers and does not follow the value. None of the 24 files has it.
+
+**Runs.** All 24 files are the same in every field, with the first patch and with the second. The retail game and the SDK-built PRX have no `bl` that lands on an `mflr` within 0x80 bytes.
 
 ### R4-4: the PRX repair keeps data
 

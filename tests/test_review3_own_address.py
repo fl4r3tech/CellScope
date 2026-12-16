@@ -110,3 +110,18 @@ def test_a_patch_can_not_move_it():
 def test_nearby_callee_can_keep_lr_across_a_nested_call():
     for reg, call in ((31, S.bl(F + 12, G)), (30, ppc.BCTRL)):
         _split([S.bl(F, F + 8), S.BLR, S.mflr(reg), call, S.mtlr(reg), S.BLR])
+
+
+def test_lr_restore_after_a_helper_distinguishes_a_call_from_inline_data():
+    for restore in (30, 0):
+        words = [S.mflr(0), S.stdu(1, 1, -0x70), S.std(0, 1, 0x80),
+                 S.bl(F + 12, F + 20), 0x1234, S.mflr(30), S.lwz(3, 30, 0),
+                 S.bl(F + 28, G), S.NOP, S.mtlr(restore), S.BLR]
+        if restore == 30:
+            words[4] = S.BLR  # the caller returns here instead of skipping data
+            _split(words)
+        else:
+            an = _analyzer(words)
+            assert an.functions[F].end == F + 44
+            assert F + 20 not in an.functions
+            assert an.functions[F].calls == {G}

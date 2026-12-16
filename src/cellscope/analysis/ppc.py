@@ -794,7 +794,7 @@ def loads_own_address(ins: Insn, read: Reader) -> bool:
         if nxt.mnemonic == "mtlr" and nxt.rt == reg:
             return False  # kept in a register, and put back to return
         if nxt.link:
-            return False  # a nested call can return to a later restore of lr
+            continue  # a nested call only borrows lr until it returns
         if "lr" in writes(nxt).special:
             return True  # lr is taken for something else, so it was no way back
         if nxt.category in (CAT_BRANCH, CAT_BRANCH_REG):
