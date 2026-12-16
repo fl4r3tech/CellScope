@@ -107,13 +107,25 @@ class OpdTable:
 TOC_BIAS = 0x8000
 
 
+def plausible_r2(space: AddressSpace, value: Optional[int]) -> bool:
+    """Whether *value* can be an r2: a TOC is data, never code.
+
+    When something is mapped at the address itself, that has to be data. When
+    nothing is, the start of the TOC, ``TOC_BIAS`` before it, has to be.
+    Everything that believes an r2 found in the file asks this first.
+    """
+    if not value:
+        return False
+    at = value if space.is_mapped(value) else value - TOC_BIAS
+    return at > 0 and space.is_mapped(at) and not space.is_executable(at)
+
+
 def _plausible_descriptor_pair(space: AddressSpace, code: int, toc: int) -> bool:
     return (
         code != 0
         and space.is_executable(code)
         and code % 4 == 0
-        and toc != 0
-        and (space.is_mapped(toc) or (toc > TOC_BIAS and space.is_mapped(toc - TOC_BIAS)))
+        and plausible_r2(space, toc)
     )
 
 
@@ -359,7 +371,7 @@ def resolve_toc_base(
     space = elf.address_space
     votes: List[Tuple[int, str, float]] = []
 
-    if module_info_toc:
+    if module_info_toc and plausible_r2(space, module_info_toc):
         votes.append((module_info_toc, "sceModuleInfo.toc / gp_value", 0.9))
 
     if opd is not None and opd.toc_base:
@@ -376,15 +388,15 @@ def resolve_toc_base(
         toc = space.try_u32(entry + 4)
         # A PSL1GHT program's entry descriptor holds the code address twice and
         # _start loads r2 itself. An address in code is never r2.
-        if toc and space.is_mapped(toc) and not space.is_executable(toc):
+        if plausible_r2(space, toc):
             votes.append((toc, "entry point descriptor +4", 0.85))
 
     # A .toc / .got section start is a weak but useful tiebreak.
     sec = elf.section(*C.SECTION_TOC)
-    if sec is not None and sec.sh_addr:
+    if sec is not None and sec.sh_addr and plausible_r2(space, sec.sh_addr + TOC_BIAS):
         # r2 conventionally points 0x8000 into the TOC so signed 16-bit offsets
         # can reach both directions.
-        votes.append((sec.sh_addr + 0x8000, f"section {sec.name} + 0x8000", 0.5))
+        votes.append((sec.sh_addr + TOC_BIAS, f"section {sec.name} + 0x8000", 0.5))
 
     if not votes:
         return None, "no evidence", 0.0

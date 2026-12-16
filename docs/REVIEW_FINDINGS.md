@@ -745,7 +745,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | R3-6 | L5, references | `stfsx` and `stfsux` give no reference when both address registers are known, and `stfsux` drops a base that can be worked out | should fix | **confirmed**, fixed | Reproduced at `e130b01`. It was not only float stores: no indexed store gave a reference, `stwx` and `stdx` included. Fix: indexed stores are read as the indexed loads are, and a base that moves by a known amount keeps its value. Counts below |
 | R3-7 | L5, test | The Capstone test only asks whether one register is among the ones written. It can't see a missing second register or one too many | should fix | **confirmed**, fixed | Right, and the sentence about it under L5 said more than the test did. Replaced: the table is now compared with the complete set, both ways. See class A below. A second test sends the same words through both register walks and checks all 32 registers after each. It finds 52 wrong instruction and walk pairs at `e130b01` |
 | R3-8 | L6, `struct` | A register set from another one on one path only keeps the last offset after the paths meet | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: `mr r31,r3`, a branch over `addi r31,r3,4`, then `lwz r5,16(r31)` gave +20 only. Cause: the walk read a function from top to bottom as one path, with a rule for each case someone had thought of. Fix: it follows the function's own paths. See R3-8 below |
-| R3-9 | 7b, `r2` | A descriptor whose `r2` less 0x8000 is in code is accepted | should fix | pending, chunk 9 |  |
+| R3-9 | 7b, `r2` | A descriptor whose `r2` less 0x8000 is in code is accepted | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: descriptors that all give `TEXT + 0x8000` made `r2` 0x18000 with 100% agreement, though 0x8000 before it is code. Cause: the check asked whether anything is mapped there, not what. Fix: one question, `plausible_r2`, for every `r2` read from the file. See R3-9 below |
 | R3-10 | L4, entry point | A valid entry descriptor outside `.opd` is rejected when its second word is the real TOC | should fix | pending, chunk 9 |  |
 | R3-11 | 7a, `_start` | Without sections, the 32-bit entry descriptor is found at the end of the table only | should fix | pending, chunk 9 |  |
 | R3-12 | L3, PRX symbols | Both scripts remove "Bad Instruction" marks in the whole program, also where nothing was moved | should fix | **confirmed**, fixed | Reproduced at `e130b01` in both scripts: a mark at 0x300 went, though nothing near it was moved. Fix: class C below |
@@ -859,3 +859,15 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 The stripped copies give the same as their twins. The new ones were lost before at a branch target or after a return in the middle of a function. A script on Capstone, with no CellScope code, worked out each access that came or went again, from the sets of values each register can have: each new one has the only offset possible there. Of those gone, 29 in the retail game had an offset no path gives and 33 were right on one path only, like the 13 in each PSL1GHT program. The last 5 there and the 5 in the PRX are right in the first round of a loop and come after it, or in a loop entered at two places. Pointer fields: 593 more in the retail game, none gone.
 
 Nothing else uses this walk, so the sites, references and `allpaths.py` are as before.
+
+### R3-9: an `r2` is the address of data
+
+**Cause.** A descriptor's `r2` had to be mapped, or the address 0x8000 before it had to be. Neither check asked if that memory is code. The other sources of `r2` each had their own check or none: the module information and a `.toc` section were believed as they were, and the entry point's descriptor was refused when its `r2` was past the end of the data.
+
+**Fix.** `plausible_r2` in `ps3/opd.py`: what is mapped at the address has to be data, and when nothing is mapped there, what is 0x8000 before it has to be. The descriptor tables, the entry point's descriptor, the module information and the `.toc` section all ask it.
+
+The first run showed a second fault behind it. GNU ld marks `.opd` executable (`AWX`) though it lies in a data segment, and CellScope took the section's word, so the start of the sample program's TOC counted as code. The loader goes by the segment. A section can now say that a part of a code segment is data, and no longer that a part of a data segment is code.
+
+**Test.** `tests/test_review3_r2_is_data.py`, 5 plain tests, all failing at `f0efea4`.
+
+**Runs.** 20 of the 24 files are the same in every field. In the 4 Rust debug programs one line differs: the entry point's descriptor now backs up the `r2` the table gave, which is the same as before. Sites, references and `allpaths.py` results do not change.

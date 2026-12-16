@@ -545,7 +545,10 @@ class ElfFile:
                 flags = C.PF_R
                 if s.sh_flags & C.SHF_WRITE:
                     flags |= C.PF_W
-                if s.executable:
+                # GNU ld marks .opd executable though it sits in a data segment.
+                # The loader goes by the segment, so a section can only say that
+                # part of a code segment is data, not the other way round.
+                if s.executable and r.executable:
                     flags |= C.PF_X
                 piece = sub(
                     start, end,
