@@ -142,7 +142,7 @@ def test_a_leaf_that_stores_through_an_argument_is_not_a_wrapper():
     assert an.functions[f].name == ""
 
 
-def test_sony_and_errno_shaped_wrappers_still_take_the_name():
+def test_only_the_wrapper_without_an_unidentified_tls_store_takes_the_name():
     sony = BASE + 0x600  # li, sc, sign extend, return
     errno = BASE + 0x700  # frame, li, sc, compare, store errno through r13
     words_s = [S.li(11, 141), S.SC, 0x7C6307B4, S.BLR]
@@ -150,8 +150,10 @@ def test_sony_and_errno_shaped_wrappers_still_take_the_name():
     words_e.append(S.bne(errno + 4 * len(words_e), errno + 4 * (len(words_e) + 2)))
     words_e += [S.stw(3, 13, -0x7000), S.addi(1, 1, 0x70), S.BLR]
     an, sites = _sites({sony: words_s, errno: words_e}, [sony, errno])
-    assert annotate_functions(sites, an) == 2
-    assert an.functions[sony].name == an.functions[errno].name == "sys_timer_usleep"
+    assert annotate_functions(sites, an) == 1
+    assert an.functions[sony].name == "sys_timer_usleep"
+    assert not an.functions[errno].name
+    assert len(sites) == 2
 
 
 # Finding A7, chunk 4b: three names the rule still gave on the retail game. The

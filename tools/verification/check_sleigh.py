@@ -15,7 +15,7 @@ reason there fails the run.
 
 Usage: python3 check_sleigh.py GHIDRA_FOLDER [--list]
 Needs pyghidra and the Java that Ghidra needs (JAVA_HOME). The exit code is 1 when a
-difference has no reason.
+difference has no reason or coverage falls below the Ghidra 12.2 run.
 """
 import collections
 import os
@@ -183,7 +183,17 @@ def check(ghidra, show=False, out=print):
     if show:
         out("not decoded by Ghidra either way: "
             + ", ".join(f"{k} ({n})" for k, n in sorted(nothing.items())))
-    return not unexplained
+    # REVIEW_FINDINGS.md, R4-11. An undecoded word is not an agreement.
+    enough = True
+    for label, words, minimum in (("read by Capstone", 24390, 24296),
+                                  ("not read by Capstone", 8112, 8008)):
+        counts = groups[label]
+        decoded = counts["same"] + counts["different"]
+        if counts["words"] != words or decoded < minimum:
+            out(f"{label}: expected {words} words and at least {minimum} decodes, "
+                f"got {counts['words']} and {decoded}")
+            enough = False
+    return enough and not unexplained
 
 
 def main(argv):

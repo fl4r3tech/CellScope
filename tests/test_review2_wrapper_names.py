@@ -31,6 +31,8 @@ def _ori(ra, rs, imm):
 
 
 REFUSED = {
+    "writes thread data": [S.li(11, 141), S.SC, S.cmpwi(3, 0), BGELR,
+                            S.stw(3, 13, -0x7000), S.BLR],
     "drops the result": [S.li(11, 141), S.SC, S.li(3, 0), S.BLR],
     "returns another register": [S.li(11, 141), S.SC, S.mr(3, 30), S.BLR],
     "changes the result": [S.li(11, 141), S.SC, S.addi(3, 3, 1), S.BLR],
@@ -55,7 +57,7 @@ KEPT = {
     "saves the link register": [S.li(11, 141), MFLR_R0, 0xF8010010, S.SC, 0xE8010010,
                                 MTLR_R0, S.BLR],
     "checks and returns on both paths": [S.li(11, 141), S.SC, S.cmpwi(3, 0), BGELR,
-                                         S.stw(3, 13, -0x7000), S.BLR],
+                                         S.NOP, S.BLR],
 }
 
 

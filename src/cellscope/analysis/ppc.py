@@ -240,7 +240,9 @@ class Insn:
     @property
     def clobbers_arguments(self) -> bool:
         """Preserve the unconditional bcl used for PC acquisition."""
-        return self.link and (self.category != CAT_BRANCH_COND or not self.branches_always)
+        reads_pc = (self.category == CAT_BRANCH_COND and self.branches_always
+                    and not self.absolute and self.target == (self.end & 0xFFFFFFFF))
+        return self.link and not reads_pc
 
     @property
     def is_return(self) -> bool:
@@ -804,7 +806,11 @@ def loads_own_address(ins: Insn, read: Reader) -> bool:
             return False  # the saved return address, possibly copied through mr
         if nxt.link:
             continue  # a nested call only borrows lr until it returns
-        copied = nxt.mnemonic == "mr" and nxt.ra in saved
+        # These immediate forms copy the entire register when the immediate is zero.
+        # addi/addis with RA zero decode as li/lis and do not copy r0.
+        move = nxt.mnemonic == "mr" or (nxt.imm == 0 and nxt.mnemonic in (
+            "addi", "addis", "ori", "oris", "xori", "xoris"))
+        copied = move and nxt.ra in saved
         written = flow_writes(nxt)
         saved.difference_update(written.gpr)
         if copied:

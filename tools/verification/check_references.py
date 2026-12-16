@@ -209,8 +209,14 @@ class Function:
         self.words = struct.unpack(f">{len(code) // 4}I", code[:len(code) & ~3])
         self.cases = {jump: targets for _, jump, _, targets, _, _ in switches}
         self.found = {}  # address -> [(values, what they are)]
-        self.tables = {}  # address of an indexed load -> values of its registers
+        self.tables = {}  # (load address, base register) -> values on incoming paths
+        self.incoming = collections.defaultdict(set)
+        self.roots = set()
         for roots, next_ in self._edges():
+            self.roots.update(self.start + 4 * k for k in roots)
+            for k, successors in next_.items():
+                for t in successors:
+                    self.incoming[self.start + 4 * t].add(self.start + 4 * k)
             self._run(roots, next_)
 
     def word(self, addr):
@@ -332,7 +338,8 @@ class Function:
             if i.update:
                 new[base] = where
             if index and name in ("lwzx", "lwax", "ldx"):
-                self.tables.setdefault(addr, set()).update(get(base) | get(index))
+                for reg in (base, index):
+                    self.tables.setdefault((addr, reg), set()).update(get(reg))
         elif name in ("addi", "addis"):
             k = ops[2] << (16 if name == "addis" else 0)
             new[ops[0]] = _pairs(get(ops[1]), {k}, lambda x, y: x + y)
@@ -363,7 +370,11 @@ class Function:
         for reg in i.writes:
             if reg in state and reg not in new:
                 del state[reg]
-        if i.flow(addr)[2]:
+        if i.word == 0x44000002:  # LV2 syscall return
+            for reg in VOLATILE:
+                if reg != "ctr":
+                    state.pop(reg, None)
+        elif i.flow(addr)[2]:
             for reg in VOLATILE:
                 state.pop(reg, None)
         for reg, values in new.items():
@@ -380,8 +391,10 @@ def judge(image, function, frm, to, kind):
     unknown = several = False
     for values, what in function.found.get(frm, ()):
         low = {None if v is None else v & LOW32 for v in values}
+        if not fits(image, function.word(frm), to, kind, what):
+            continue
         unknown |= UNKNOWN in low
-        if to in low and fits(image, function.word(frm), to, kind, what):
+        if to in low:
             if low == {to}:
                 return "same"
             several |= bool(low - {to, UNKNOWN})
@@ -394,7 +407,8 @@ def fits(image, word, to, kind, what):
         return what == kind  # the address the instruction reads or writes
     # An address in a register: the text there, when there is one, has a word of its own.
     if kind == "string":
-        return image.text(to)
+        expected = "pointer" if insn(word).mem is not None else "data"
+        return what == expected and image.text(to)
     return not image.text(to) and what == {"data": "data", "indirect": "pointer"}.get(kind)
 
 
@@ -422,6 +436,48 @@ def r2_in_file(image, functions):
         else:
             wrong.append((start, r2))
     return own, elsewhere, wrong
+
+
+def _same_low_bits(fn, at, checked, src, bits):
+    """On each incoming path the compare reads the low bits of the index."""
+    todo, seen = [at], set()
+    while todo:
+        here = todo.pop()
+        if here in seen:
+            continue
+        seen.add(here)
+        if here in fn.roots or not fn.incoming[here]:
+            return False
+        for prev in fn.incoming[here]:
+            i = insn(fn.word(prev))
+            if i.name == "rlwinm" and i.ops == [checked, src, 0, 32 - bits, 31]:
+                continue
+            if (not i.name or checked in i.writes or src in i.writes
+                    or i.flow(prev)[2] or i.op == 17):
+                return False
+            todo.append(prev)
+    return True
+
+
+def _guarded(fn, cmp, branch, scale, jump, direct):
+    """Reject entries below the guard unless they prove the same bound."""
+    original = fn.word(branch)
+    for at in range(cmp + 4, jump + 1, 4):
+        if at in fn.roots:
+            return False
+        for prev in fn.incoming[at] - {at - 4}:
+            # A second cmplwi / ble can enter the same dispatch. Require
+            # the identical compare and the complementary branch condition.
+            if not direct or at != branch + 4 or at > scale or prev <= fn.start:
+                return False
+            other = fn.word(prev)
+            # Compare opcode, BO (ignoring hints), BI and LK. BO must invert its test.
+            if (prev in fn.roots or fn.incoming[prev] != {prev - 4}
+                    or fn.word(prev - 4) != fn.word(cmp)
+                    or (other ^ original) & 0xFF9F0001 != 0x01000000
+                    or insn(other).flow(prev)[0] != at):
+                return False
+    return True
 
 
 def _dispatch(function, jump, table, relative):
@@ -467,7 +523,8 @@ def _dispatch(function, jump, table, relative):
             base, index = index, base  # rA + rB is the same sum either way round
         if relative and (base not in sources or writer(base, end) != writer(base, load)):
             continue
-        if table not in {v & LOW32 for v in function.tables.get(load, ()) if v is not None}:
+        bases = function.tables.get((load, base), set())
+        if not bases or any(v is None or (v & LOW32) != table for v in bases):
             continue
         width = 8 if code[load].name == "ldx" else 4
         if relative and width != 4:
@@ -507,16 +564,15 @@ def _dispatch(function, jump, table, relative):
             count = (code[cmp].word & 0xFFFF) + (bi & 1)
             if count < 2 or bits < (count - 1).bit_length():
                 return None
-            if checked != src:
-                # A low-byte copy may be compared before the original is scaled.
-                copy = writer(checked, cmp)
-                if (copy is None or code[copy].name != "rlwinm"
-                        or code[copy].ops[1:] != [src, 0, 32 - bits, 31]):
-                    return None
-                cmp = copy
+            if checked != src and not _same_low_bits(function, cmp, checked, src, bits):
+                return None
             if writer(src, scale) != writer(src, cmp):
                 return None
             if any(i.flow(at)[2] or i.op == 17 for at, i in code.items() if cmp < at < a):
+                return None
+            # A jump into the compare is fine. A jump past it can skip
+            # the check, or change which instruction supplied the scaled index.
+            if not _guarded(function, cmp, a, scale, jump, checked == src):
                 return None
             return width, count
         if start == function.start:

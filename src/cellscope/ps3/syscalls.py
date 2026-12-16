@@ -594,8 +594,8 @@ def find_syscall_stubs(space, table: Optional[SyscallTable] = None) -> List[Sysc
 # After the call, on every path:
 #   * return, with ``r3`` still holding what the kernel returned. Widening it
 #     from 32 to 64 bits is allowed, any other write of it is not
-#   * compare, branch forward, and store through the stack (r1) or the thread
-#     pointer (r13, where errno lives)
+#   * compare, branch forward, and store through the stack (r1). A thread-local
+#     store cannot be identified as errno from its base register alone
 #   * put back the link register and the stack frame
 #
 # Adding to, scaling, shifting or masking a value is refused on both sides: a
@@ -611,14 +611,14 @@ def _wrapper_step(ins, called: bool) -> bool:
     if cat in (ppc.CAT_NOP, ppc.CAT_COMPARE) or m == "mtlr":
         return True
     if cat == ppc.CAT_STORE:
-        return ins.ra == 1 or (called and ins.ra == 13)
+        return ins.ra == 1
     if m == "addi" and ins.rt == ins.ra == 1:
         return True  # opens or closes the stack frame
     zero_extends = m == "rldicl" and ins.sh == 0 and ins.mb == 32
     if called and ins.rt == 3:
         return ins.ra == 3 and (m == "extsw" or zero_extends)
     if cat == ppc.CAT_LOAD:
-        return ins.ra == 1 or (called and ins.ra == 13)
+        return ins.ra == 1
     return m in ("li", "lis", "mr", "mflr") or m in _WIDENS_ARGUMENT or zero_extends
 
 
