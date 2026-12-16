@@ -114,6 +114,8 @@ class CallSiteScanner:
             return
         insns = ppc.decode_stream(data, fn.start)
         targets = {i.target for i in insns if i.target is not None}
+        for sw in fn.switches:
+            targets.update(sw.targets)
 
         # The function's own r2 (its descriptor's, or its callers'), so a
         # function in a second TOC group reads its own TOC slots.
@@ -122,10 +124,14 @@ class CallSiteScanner:
         regs = RegisterFile({2: toc} if toc else None)
         float_written: Set[int] = set()
 
+        falls_in = True  # whether the instruction in front runs into this one
         for ins in insns:
-            if ins.addr in targets:
+            if ins.addr in targets or not falls_in:
                 regs.clear_except(_STICKY_REGS)
                 float_written.clear()
+            falls_in = ins.link or not (
+                ins.category == ppc.CAT_BRANCH
+                or (ins.category == ppc.CAT_BRANCH_REG and ins.branches_always))
 
             if ins.category == ppc.CAT_BRANCH and ins.link and ins.target is not None:
                 site = CallSite(caller=fn.start, addr=ins.addr, callee=ins.target)

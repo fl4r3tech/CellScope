@@ -1,0 +1,80 @@
+"""tools/verification/check_references.py, the second check of data references (R3-5).
+
+Needs Capstone 6. Without it these tests fail, they do not skip.
+"""
+
+import ast
+import os
+import sys
+
+from test_symbols_on_descriptors import _corpus_path
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOL = os.path.join(ROOT, "tools", "verification", "check_references.py")
+SRC = os.path.join(ROOT, "src")
+
+
+def _tool():
+    sys.path.insert(0, os.path.dirname(TOOL))
+    try:
+        import check_references
+    finally:
+        sys.path.pop(0)
+    return check_references
+
+
+def test_it_imports_nothing_of_cellscope():
+    with open(TOOL, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            names.add(node.module)
+    assert not [n for n in names if n.startswith("cellscope")]
+    assert "capstone" in names
+
+
+def test_the_two_open_programs_agree():
+    for name, total, one_path in (("rust-hello-world-release", 161, 0),
+                                  ("psl1ght-sys-threadtest", 1673, 12)):
+        lines = []
+        assert _tool().check(SRC, _corpus_path(name), out=lines.append), lines
+        assert lines[0].endswith(f": {total} data references")
+        (counts,) = [line.split() for line in lines if line.startswith("  all")]
+        assert counts == ["all", str(total - one_path), "same", str(one_path), "one", "path",
+                          "0", "not", "settled", "0", "DIFFERENT"]
+
+
+def test_a_wrong_reference_is_seen():
+    tool = _tool()
+    told, image = tool.ask_cellscope(SRC, _corpus_path("rust-hello-world-release"))
+    functions = {f[0]: tool.Function(image, f[0], f[1], f[2], []) for f in told["functions"]}
+    refs = [r for r in told["refs"] if r[2] in tool.DATA_KINDS]
+    assert len(refs) == 161
+    seen = 0
+    for frm, to, kind, func in refs:
+        assert tool.judge(image, functions[func], frm, to, kind) == "same"
+        moved = tool.judge(image, functions[func], frm, to + 0x10000, kind)
+        assert moved in ("DIFFERENT", "not settled")
+        seen += moved == "DIFFERENT"
+        wrong = {"toc": "data", "data": "toc", "indirect": "string", "string": "indirect"}[kind]
+        assert tool.judge(image, functions[func], frm, to, wrong) != "same"
+    assert seen >= 150
+    # An r2 that is in no descriptor.
+    start, end, r2, source = told["functions"][0]
+    assert tool.r2_in_file(image, [[start, end, r2 + 8, source]])[2] == [(start, r2 + 8)]
+
+
+def test_a_wrong_switch_table_is_seen():
+    tool = _tool()
+    told, image = tool.ask_cellscope(SRC, _corpus_path("psl1ght-sys-threadtest"))
+    ends = {f[0]: (f[1], f[2]) for f in told["functions"]}
+    assert len(told["switches"]) == 12
+    for s in told["switches"]:
+        function = tool.Function(image, s[0], *ends[s[0]], [s])
+        assert tool.switch_fits(image, function, s)
+        moved = s[:2] + [s[2] + 4] + s[3:]
+        assert not tool.switch_fits(image, function, moved)
+        assert not tool.switch_fits(image, function, s[:3] + [s[3][::-1] + [s[0]]] + s[4:])

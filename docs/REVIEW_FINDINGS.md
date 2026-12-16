@@ -741,7 +741,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | R3-2 | R2-3, syscall discovery | A data reference from another function makes a data word between instructions count as reached, so `0x44000002` there becomes a site. A regression of chunk 7e | blocking | **confirmed**, fixed | Reproduced at `e130b01`: `b` over the word, and an `lfsu` in another function that reads it, gave a site. Chunk 7e did not cause the rule, it made the reference: any data reference from another function counted as a way in. Fix: class B below |
 | R3-3 | R2-2, register tracking | `lmw` and `lswi` load several registers, and only the first one was dropped. `li r11,801; lmw r10,0(r3); sc` is numbered 801 | blocking | **confirmed**, fixed | Reproduced at `e130b01` with `lmw r10,0(r3)` and `lswi r10,r3,8`, both for the syscall number and for what `r11` pointed at, and `lswx` does the same. `struct` and the hook check missed them too. So did `tools/verification/allpaths.py`, our second check, because Capstone names only the first register of these. Fix: class A below, and the two instructions are spelled out in `allpaths.py` |
 | R3-4 | L3, PRX symbols | Both scripts clear data whose type name starts with `undefined`, so a type of the user's named `undefined_custom` is deleted | blocking | **confirmed**, fixed | Reproduced at `e130b01` in both scripts, on the stand-in for a Ghidra program. Fix: class C below |
-| R3-5 | L5, references | The new references and switch tables of chunk 7e are checked by a script and dumps the reviewer does not have | should fix | pending, chunk 9 |  |
+| R3-5 | L5, references | The new references and switch tables of chunk 7e are checked by a script and dumps the reviewer does not have | should fix | **confirmed**, fixed | Right, so there is a script for it now that anyone can run: `tools/verification/check_references.py` works out each data reference of a program again without CellScope's code. It found 84 wrong ones in the 24 programs at `f0efea4`. They are fixed. See R3-5 below |
 | R3-6 | L5, references | `stfsx` and `stfsux` give no reference when both address registers are known, and `stfsux` drops a base that can be worked out | should fix | **confirmed**, fixed | Reproduced at `e130b01`. It was not only float stores: no indexed store gave a reference, `stwx` and `stdx` included. Fix: indexed stores are read as the indexed loads are, and a base that moves by a known amount keeps its value. Counts below |
 | R3-7 | L5, test | The Capstone test only asks whether one register is among the ones written. It can't see a missing second register or one too many | should fix | **confirmed**, fixed | Right, and the sentence about it under L5 said more than the test did. Replaced: the table is now compared with the complete set, both ways. See class A below. A second test sends the same words through both register walks and checks all 32 registers after each. It finds 52 wrong instruction and walk pairs at `e130b01` |
 | R3-8 | L6, `struct` | A register set from another one on one path only keeps the last offset after the paths meet | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: `mr r31,r3`, a branch over `addi r31,r3,4`, then `lwz r5,16(r31)` gave +20 only. Cause: the walk read a function from top to bottom as one path, with a rule for each case someone had thought of. Fix: it follows the function's own paths. See R3-8 below |
@@ -903,3 +903,38 @@ Both are in the code that finds the descriptor table (`ps3/opd.py`), so they are
 **Test.** `tests/test_review3_own_address.py`, 7 plain tests, 4 fail at `f0efea4`. The other three hold calls that must stay calls: of the very next function, saved in four ways, of a small function that returns its caller's address, and of a target known as a function. The Rust test of chunk 7c3 passes as before.
 
 **Runs.** All 24 files are the same in every field, and `struct` gives the same accesses as after R3-8. A search of their code for a `bl` with an `mflr` at most 1 KB ahead found only real calls, so none of them has this form. Sites and `allpaths.py` results are unchanged.
+
+### R3-5: a second check of every data reference
+
+**The script.** `python3 tools/verification/check_references.py src PROGRAM`. CellScope runs in another process and hands over its functions, references and switch tables. The script imports nothing of it. It reads the ELF itself, decodes with Capstone 6, and pushes the constants each register can hold through the function along its branches, joined where paths meet. CellScope reads from top to bottom and forgets at branch targets, so the two get to an address by different ways. For each reference it says "same", "one path" (right on one way there, and another way gives something else), "not settled" or "DIFFERENT". It also looks up each function's `r2` in the file and reads each switch table again. It takes over from CellScope where a function starts and ends, and the relocated copy of a PRX.
+
+**What it found.** References that were wrong at `f0efea4`:
+
+| | References | same | one path | not settled | DIFFERENT |
+|---|---|---|---|---|---|
+| Retail game | 107,306 | 107,143 | 130 | 14 | **19** |
+| SDK-built PRX | 8,536 | 8,519 | 14 | 0 | **3** |
+| 14 PSL1GHT programs | 29,722 | 29,492 | 168 | 0 | **62** |
+| 8 Rust programs | 18,376 | 18,376 | 0 | 0 | 0 |
+
+Every one was CellScope's fault. There were two causes:
+
+* **22 in the retail game and the PRX.** Behind a `b` or a return the walk went on with what the registers held there. Compilers put the body of a loop in front of its test and jump over it, so only code further down leads to the body, and the walk had not seen that yet. Where the test changes the register, the reference pointed at the wrong place. Now the walk looks at the rest of the function there. A register keeps its value when each jump over the place that can end up there had it, and one way there leaves it alone. Facts for switch bounds are dropped. The list of call arguments had the same fault behind a `bctr`.
+* **62 in the PSL1GHT programs.** Text at the very end of a segment has no 0 behind it in memory. CellScope read on in the file, found a 0 in what comes next there, and called it a string. The address was right and the kind was not.
+
+**After the fix:**
+
+| | References | same | one path | not settled | DIFFERENT | Switch tables |
+|---|---|---|---|---|---|---|
+| Retail game | 107,249 | 107,121 | 128 | 0 | 0 | 211 of 211 |
+| SDK-built PRX | 8,525 | 8,511 | 14 | 0 | 0 | 4 of 4 |
+| 14 PSL1GHT programs | 29,722 | 29,554 | 168 | 0 | 0 | 178 of 178 |
+| 8 Rust programs | 18,376 | 18,376 | 0 | 0 | 0 | none |
+
+Each `r2` is in the file: in the retail game 17,311 functions have it in their own descriptor, and the other 1,038 use one that stands in another function's.
+
+The script works out more than CellScope does: 13,781 addresses in the retail game that CellScope does not give, most of them behind a place where paths meet. That is a limit of CellScope's walk and no error.
+
+**Counts that changed.** Retail game, all kinds of references: 270,216 to 270,159. Of the 57 that went, 19 were wrong, 14 could not be settled by the script either, 2 were right on one path, and 22 were right but rest on a register that the rest of the function writes on some way there. 109 of its 64,795 calls changed: 61 known arguments are gone, of which 3 were wrong, 4 right, 2 right on one path and 52 could not be settled, and 63 lists of float registers are shorter. SDK-built PRX: 20,037 to 20,026, 3 of the 11 wrong and 8 right. PSL1GHT programs: the same number, 4 or 7 in each with another kind. Rust programs: no difference. Sites, `allpaths.py` results, functions, names and switch tables are the same in all 24 files.
+
+**Tests.** `tests/test_review3_stale_registers.py`, 8 plain tests, 6 fail at `f0efea4`. `tests/test_review3_check_references.py`, 4 tests of the script: it imports nothing of CellScope, the two open source programs in the repository agree, and it sees a moved address, a wrong kind, a wrong `r2` and a wrong switch table.

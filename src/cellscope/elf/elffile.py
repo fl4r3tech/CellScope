@@ -250,7 +250,17 @@ class AddressSpace:
         off = self.to_offset(addr)
         if off is None:
             return None
-        end = self._data.find(b"\x00", off, min(off + max_len, len(self._data)))
+        # The 0 has to be behind the text in memory too. The file goes on after a
+        # segment with something that is somewhere else, or nowhere. Two regions
+        # of one segment do follow each other.
+        region = self.region_for(addr)
+        stop = region.offset + region.filesz
+        while stop < off + max_len and region.filesz == region.memsz:
+            region = self.region_for(region.end)
+            if region is None or region.offset != stop or not region.filesz:
+                break
+            stop = region.offset + region.filesz
+        end = self._data.find(b"\x00", off, min(off + max_len, stop, len(self._data)))
         if end < 0:
             return None
         return self._data[off:end].decode("utf-8", errors="replace")

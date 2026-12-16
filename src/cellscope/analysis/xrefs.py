@@ -457,6 +457,9 @@ class RegisterFile:
             if k not in keep:
                 del self._v[k]
 
+    def known(self) -> Set[int]:
+        return {r for r in self._v if r < 32}
+
     def copy(self) -> "RegisterFile":
         r = RegisterFile()
         r._v = dict(self._v)
@@ -470,6 +473,12 @@ class RegisterFile:
 # Instructions after which a register's value is no longer trustworthy because
 # control flow could have merged. We keep r2 (module-constant) and r1 (stack).
 _STICKY_REGS = (1, 2, 13)
+
+# What a call leaves behind is the callee's: the volatile registers of the ABI.
+_CALL_WRITES = frozenset((0, *range(3, 13)))
+
+# address -> (general registers written, branch target, whether it goes on)
+_Rows = Dict[int, Tuple[FrozenSet[int], Optional[int], bool]]
 
 
 class CodeAnalyzer:
@@ -744,6 +753,8 @@ class CodeAnalyzer:
         # it (padding, an inline table) until the next branch target.
         falls_in = True  # the entry itself is a way into the first instruction
         reachable = True
+        ended = False  # the previous instruction never runs into this one
+        rest: _Rows = {}  # see _rest_of_body
         addr = start
         limit = start + self.max_function_size
         max_internal = start
@@ -792,6 +803,20 @@ class CodeAnalyzer:
                         state.forget()
                         state.dead.clear()
                     reachable = True
+                elif ended and ins.category != ppc.CAT_NOP:
+                    # Nothing seen so far leads here, and the instruction in
+                    # front does not run into it. Code further down may jump
+                    # back, so this is not its end, but what the registers held
+                    # there says nothing about here.
+                    if ins.addr not in rest:
+                        rest = self._rest_of_body(ins.addr, start, limit, max_internal)
+                    over = [(src, to) for to, ways in ways_in.items() if to > ins.addr
+                            for src, _ in ways]
+                    held = self._held_at(
+                        ins.addr, rest, over, regs.known(), state.wrote, start)
+                    regs.clear_except(held | set(_STICKY_REGS))
+                    state.forget()
+                    state.dead.clear()
 
                 if ins.raw == ppc.BCTR:
                     # Before _apply: the switch needs the bound and table the
@@ -821,6 +846,7 @@ class CodeAnalyzer:
                     or (ins.category == ppc.CAT_BRANCH_REG and not ins.link
                         and ins.branches_always)
                 )
+                ended = ends_run or (ended and ins.category == ppc.CAT_NOP)
                 if ends_run:
                     reachable = False
                 falls_in = reachable
@@ -882,6 +908,87 @@ class CodeAnalyzer:
         fn.end = min(addr, limit)
         self._finish(fn)
         return fn
+
+    def _rest_of_body(self, addr: int, start: int, limit: int, last_target: int) -> _Rows:
+        """``{address: (registers written, where it jumps, does it go on)}`` from
+        *addr* to the end of the function, as the walk will find it."""
+        rows: _Rows = {}
+        while addr < limit:
+            insns = self._decode_range(addr, min(addr + 0x200, limit))
+            if not insns:
+                break
+            for ins in insns:
+                if rows and self._is_other_entry(ins.addr, start):
+                    return rows
+                target = None
+                if (ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and not ins.link
+                        and ins.target is not None and start <= ins.target < limit):
+                    target = ins.target
+                    last_target = max(last_target, target)
+                ends = not ins.link and (ins.category == ppc.CAT_BRANCH or (
+                    ins.category == ppc.CAT_BRANCH_REG and ins.branches_always))
+                rows[ins.addr] = (
+                    _CALL_WRITES if ins.link else ppc.writes(ins).gpr, target, not ends)
+                if ends and ins.addr >= last_target:
+                    return rows
+            addr = insns[-1].end
+        return rows
+
+    @staticmethod
+    def _held_at(at: int, rest: _Rows, over: List[Tuple[int, int]], known: Set[int],
+                 wrote: Dict[int, int], start: int) -> Set[int]:
+        """Those of the *known* registers that still have their value at *at*, a
+        place right behind an instruction that never runs into it.
+
+        Compilers put the body of a loop in front of its test::
+
+                b    test
+            body:   ...            <- here
+            test:   ...
+                bne  body
+
+        Only code further down leads to *at*, and the jumps *over* it, given as
+        ``(from, to)``, are the ways to get there. A register has the value the
+        walk knows when it had it at each jump that can end up at *at*, and when
+        there is a way from one of them that does not write it. In a loop that is
+        the first round.
+        """
+        before: Dict[int, List[int]] = {}
+        for addr, (_, target, goes_on) in rest.items():
+            if goes_on:
+                before.setdefault(addr + 4, []).append(addr)
+            if target is not None:
+                before.setdefault(target, []).append(addr)
+        leads_here = {at}
+        back = [at]
+        while back:
+            for addr in before.get(back.pop(), ()):
+                if addr not in leads_here:
+                    leads_here.add(addr)
+                    back.append(addr)
+        over = [(src, to) for src, to in over if to in leads_here]
+        if not over:
+            return set()
+        first = min(src for src, _ in over)
+        known = {r for r in known if wrote.get(r, start) <= first}
+        kept: Dict[int, Set[int]] = {}
+        todo = [(to, known) for _, to in over]
+        while todo:
+            addr, regs = todo.pop()
+            there = kept.setdefault(addr, set())
+            if addr not in rest or regs <= there:
+                continue
+            there |= regs
+            if addr == at:
+                continue
+            written, target, goes_on = rest[addr]
+            left = there - written
+            if left:
+                if goes_on:
+                    todo.append((addr + 4, left))
+                if target is not None:
+                    todo.append((target, left))
+        return kept.get(at, set())
 
     def _finish(self, fn: Function) -> None:
         head = self._decode_range(fn.start, min(fn.start + 32, fn.end or fn.start + 32))

@@ -269,3 +269,36 @@ with code 0 all the same. The causes and the runs before and after are in
   ask for the same language family (32 bit addresses) and the same cspec change.
 * **The runs in Ghidra and on real programs were made on Linux only.** The tests also run
   on Windows, in CI. Nothing here was run on macOS.
+
+## 8. Data references, worked out again
+
+`tools/verification/check_references.py` works out each data reference of a program a
+second time. It imports nothing of CellScope: CellScope runs in another process and
+hands over its list. The script reads the ELF itself, decodes with Capstone 6.0.0a11
+and follows the paths of each function, where CellScope reads it from top to bottom.
+
+```
+python3 -m pip install capstone==6.0.0a11
+python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-threadtest.elf
+python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
+```
+
+| | References | same | right on one path | not settled | different | Switch tables |
+|---|---|---|---|---|---|---|
+| `psl1ght-sys-threadtest`, in the repository | 1,673 | 1,661 | 12 | 0 | 0 | 12 of 12 |
+| `rust-hello-world-release`, in the repository | 161 | 161 | 0 | 0 | 0 | none |
+| 22 corpus programs, the two above included | 48,098 | 47,930 | 168 | 0 | 0 | 178 of 178 |
+| retail game | 107,249 | 107,121 | 128 | 0 | 0 | 211 of 211 |
+| SDK-built PRX | 8,525 | 8,511 | 14 | 0 | 0 | 4 of 4 |
+
+"Right on one path" means that paths with different values meet in front of the
+instruction, and CellScope gives one of them. In a loop both give the first round. The
+`r2` of each function was found in the file too.
+
+The first run of the script was at `f0efea4`, and it found 84 wrong references: 19 in the
+retail game, 3 in the PRX and 62 in the 14 PSL1GHT programs. Their causes and fixes are in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), R3-5.
+
+What agreement does not show: where a function starts and ends is taken from CellScope,
+and so is the relocated copy of the PRX. The script also finds addresses CellScope does
+not give, 13,781 in the retail game, so the list of references is not complete.

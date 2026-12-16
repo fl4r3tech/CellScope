@@ -22,6 +22,13 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   does not show that no path was missed. A way in it cannot read fails the path, a
   computed jump in the function is named in the verdict, and an address that holds
   no `sc` gets no verdict and exit code 1.
+* `python3 check_references.py SRC BINARY` works out every data reference again and
+  compares it with CellScope's, with `SRC` the CellScope `src` folder. CellScope runs
+  in another process and the script imports nothing of it: it reads the ELF itself and
+  needs `capstone==6.0.0a11`. It also looks up each `r2` in the file and reads each
+  switch table again. It exits with 1 when something is different. `--list` prints each
+  reference that is not simply the same. It works on the two open source programs in
+  `tests/corpus/bin`, so anyone can run it.
 * `python3 history_audit.py CLONE OUT.tsv` lists every commit and pull request of
   Ps3GhidraScripts with what happened to it. The result is in
   `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file
