@@ -443,6 +443,34 @@ def test_prx_loaded_by_hand(work):
               found == want and not left, "%d functions" % len(found) if found == want and not left
               else "%s want %s, %s" % ([hex(a) for a in found], [hex(a) for a in want], left[:1]))
 
+    # What you set yourself stays, even under a name like the loader's own types.
+    for i, (label, (script, script_args)) in enumerate((("PS3_Analyze", analyze_it),
+                                                        ("PS3_ImportSymbols", import_it))):
+        path = work / ("by_hand_yours_%d.prx" % i)
+        path.write_bytes(data)
+        with pyghidra.open_project(str(work / "hand"), "hand", create=True) as project:
+            where = load(pyghidra, project, path)
+            with pyghidra.program_context(project, where) as program:
+                from ghidra.program.model.data import TypedefDataType, Undefined
+
+                at = program.getAddressFactory().getDefaultAddressSpace().getAddress
+                listing, marks = program.getListing(), program.getBookmarkManager()
+                tx = program.startTransaction("yours")
+                listing.clearCodeUnits(at(0x40), at(0xBF), False)
+                listing.createData(at(0x40), TypedefDataType(
+                    "undefined_custom", Undefined.getUndefinedDataType(0x80)))
+                marks.setBookmark(at(0x300), "Error", "Bad Instruction", "conflicting data, yours")
+                program.endTransaction(tx, True)
+                out, err = run_script(pyghidra, SCRIPTS / script, project, program, args=script_args)
+                kept = listing.getDefinedDataAt(at(0x40))
+                name = "nothing" if kept is None else str(kept.getDataType().getName())
+                mark = [str(m.getComment()) for m in marks.getBookmarks(at(0x300))]
+        ok = name == "undefined_custom" and "cellscope: moved 5 of 5 symbols" in out
+        check("HAND %s: a type of yours stays where a symbol was moved" % label, ok,
+              "" if ok else name + out[-200:] + err[-200:])
+        check("HAND %s: a mark nowhere near a moved symbol stays" % label,
+              mark == ["conflicting data, yours"], str(mark))
+
 
 def test_ghidra_import(work, data):
     """The one-command import, into its own project, in this same Ghidra."""

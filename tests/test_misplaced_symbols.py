@@ -37,12 +37,37 @@ class _Symbol:
         self.home.labels.remove(self)
 
 
+class _Address(int):
+    """A plain number that also answers like a Ghidra address."""
+
+    def getOffset(self):
+        return int(self)
+
+
+class _Type:
+    def __init__(self, name, size):
+        self.name, self.size = name, size
+
+    def getName(self):
+        return self.name
+
+    def isEquivalent(self, other):
+        return (self.name, self.size) == (other.name, other.size)
+
+
+def _undefined(size):
+    return _Type("undefined1[%d]" % size if size > 8 else "undefined%d" % size, size)
+
+
 class _Data:
     def __init__(self, at, size, type_name):
         self.at, self.size, self.type_name = at, size, type_name
 
+    def getLength(self):
+        return self.size
+
     def getDataType(self):
-        return types.SimpleNamespace(getName=lambda: self.type_name)
+        return _Type(self.type_name, self.size)
 
     def getMaxAddress(self):
         return self.at + self.size - 1
@@ -50,7 +75,7 @@ class _Data:
 
 class _Mark:
     def __init__(self, at, text):
-        self.at, self.text = at, text
+        self.at, self.text = _Address(at), text
 
     def getAddress(self):
         return self.at
@@ -121,7 +146,7 @@ class _Program:
         self.data = {a: d for a, d in self.data.items() if not start <= a <= end}
 
     def createData(self, at, kind):
-        self.data[at] = _Data(at, kind[1], "undefined1[%d]" % kind[1])
+        self.data[at] = _Data(at, kind.size, kind.name)
 
     def getInstructionAt(self, at):
         return at if at in self.code else None
@@ -143,8 +168,8 @@ class _Program:
 def _with_ghidra(work):
     """Run *work* with just enough of Ghidra's packages to import from."""
     kinds = types.ModuleType("ghidra.program.model.data")
-    kinds.ArrayDataType = lambda of, count, size: ("array", count * size)
-    kinds.Undefined = types.SimpleNamespace(getUndefinedDataType=lambda size: ("undefined", size))
+    kinds.ArrayDataType = lambda of, count, size: _undefined(count * size)
+    kinds.Undefined = types.SimpleNamespace(getUndefinedDataType=_undefined)
     kinds.Undefined1DataType = types.SimpleNamespace(dataType="undefined1")
     symbol = types.ModuleType("ghidra.program.model.symbol")
     symbol.SourceType = types.SimpleNamespace(IMPORTED=IMPORTED, USER_DEFINED=USER)

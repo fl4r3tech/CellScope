@@ -45,13 +45,14 @@ MISPLACED = re.compile(
 def move_symbols(space, symbols):
     """GhidraFacade.move_symbols in src/cellscope/ghidra/compat.py, without cellscope
     and in Python 2 syntax. Change both. Returns how many were at the wrong address."""
-    from ghidra.program.model.data import ArrayDataType, Undefined, Undefined1DataType
+    from ghidra.program.model.data import Undefined
     from ghidra.program.model.symbol import SourceType
 
     table = currentProgram.getSymbolTable()  # noqa: F821
     listing = currentProgram.getListing()  # noqa: F821
     functions = currentProgram.getFunctionManager()  # noqa: F821
     moved = 0
+    freed = []
     for old, new, size, flags, name in symbols:
         if "n" in flags:
             continue
@@ -69,9 +70,11 @@ def move_symbols(space, symbols):
             x.delete()
         if "g" in flags and "e" not in flags:
             table.removeExternalEntryPoint(was)
-        data = listing.getDefinedDataAt(was)
-        if data is not None and str(data.getDataType().getName()).startswith("undefined"):
+        data = listing.getDefinedDataAt(was) if "o" in flags and size > 0 else None
+        if (data is not None and data.getLength() == size
+                and data.getDataType().isEquivalent(Undefined.getUndefinedDataType(size))):
             listing.clearCodeUnits(was, data.getMaxAddress(), False)
+            freed.append((old, old + size - 1))
     if not moved:
         return 0
     for old, new, size, flags, name in symbols:
@@ -83,12 +86,8 @@ def move_symbols(space, symbols):
         if "g" in flags:
             table.addExternalEntryPoint(at)
         if "o" in flags and size > 0 and listing.getDefinedDataAt(at) is None:
-            if size <= 8:
-                kind = Undefined.getUndefinedDataType(size)
-            else:
-                kind = ArrayDataType(Undefined1DataType.dataType, size, 1)
             try:
-                listing.createData(at, kind)
+                listing.createData(at, Undefined.getUndefinedDataType(size))
             except Exception:
                 pass
     marks = currentProgram.getBookmarkManager()  # noqa: F821
@@ -97,6 +96,9 @@ def move_symbols(space, symbols):
                 or "conflicting data" not in str(mark.getComment())):
             continue
         at = mark.getAddress()
+        first = int(at.getOffset())
+        if not [1 for lo, hi in freed if first <= hi and lo <= first + 3]:
+            continue
         if listing.getInstructionAt(at) is None:
             disassemble(at)  # noqa: F821
         if listing.getInstructionAt(at) is not None:
