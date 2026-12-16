@@ -1,0 +1,42 @@
+# Instructions Capstone decodes that the PS3's PPU does not have: PowerISA 2.03 and
+# later, VSX, decimal float, and those of embedded and of other processors.
+addex addg6s addpcis bcdadd bcdcpsgn bcdctsq bcds bcdsr bcdsub bcdtrunc bcdus bcdutrunc bpermd
+brd brh brw cbcdtd cdtbcd cfuged clrbhrb cmpb cmpeqb cmprb cntlzdm cnttzd cnttzdm cnttzw copy
+cpabort dadd daddq darn dcba dcbfep dcbi dcbstep dcbtep dcbtstep dcbzep dcbzlep dccci dcffix
+dcffixq dcffixqq dcmpo dcmpoq dcmpu dcmpuq dctdp dctfix dctfixq dctqpq ddedpd ddedpdq ddiv ddivq
+denbcd denbcdq diex diexq divde divdeo divdeu divdeuo divwe divweo divweu divweuo dmul dmulq
+dqua dquai dquaiq dquaq drdpq drintn drintnq drintx drintxq drrnd drrndq drsp dscli dscliq dscri
+dscriq dsub dsubq dtstdc dtstdcq dtstdg dtstdgq dtstex dtstexq dtstsf dtstsfi dtstsfiq dtstsfq
+dxex dxexq extswsli fcfids fcfidu fcfidus fcpsgn fctidu fctiduz fctiwu fctiwuz frim frin frip
+friz ftdiv ftsqrt hashchk hashchkp hashst hashstp icbiep icblc icblq icbt icbtls iccci isel
+iseleq iselgt isellt lbarx lbepx lbzcix ldat ldcix lfdepx lfiwax lfiwzx lharx lhepx lhzcix lnia
+lq lqarx lwat lwepx lwzcix lxsd lxsdx lxsibzx lxsihzx lxsiwax lxsiwzx lxssp lxsspx lxv lxvb16x
+lxvd2x lxvdsx lxvh8x lxvl lxvll lxvp lxvprl lxvprll lxvpx lxvrbx lxvrdx lxvrhx lxvrl lxvrll
+lxvrwx lxvw4x lxvwsx lxvx maddhd maddhdu maddld mcrxrx mfbhrbe mfdcr mffprd mffprwz mfpmr mfvsrd
+mfvsrld mfvsrwz modsd modsw modud moduw msgsync mtdcr mtfprd mtfprwa mtfprwz mtpmr mtvsrbmi
+mtvsrd mtvsrdd mtvsrwa mtvsrws mtvsrwz nap paste pdepd pextd popcntd popcntw rfdi rfebb rfmci
+setb setbc setbcr setnbc setnbcr slbfee slbieg slbsync stbcix stbcx stbepx stdat stdcix stfdepx
+sthcix sthcx sthepx stop stq stqcx stwat stwcix stwepx stxsd stxsdx stxsibx stxsihx stxsiwx
+stxssp stxsspx stxvb16x stxvd2x stxvh8x stxvl stxvll stxvp stxvprl stxvprll stxvpx stxvrbx
+stxvrdx stxvrhx stxvrl stxvrll stxvrwx stxvw4x stxvx subfus tabort tabortdc tabortdci tabortwc
+tabortwci tbegin tcheck tend tlbld tlbli tlbrehi tlbrelo tlbsx tlbwehi tlbwelo trechkpt treclaim
+tresume tsuspend vabsdub vabsduh vabsduw vaddcuq vaddecuq vaddeuqm vaddudm vadduqm vbpermd
+vbpermq vcfuged vcipher vcipherlast vclrlb vclrrb vclzb vclzd vclzdm vclzh vclzlsbb vclzw
+vcmpequd vcmpequq vcmpgtsd vcmpgtsq vcmpgtud vcmpgtuq vcmpneb vcmpneh vcmpnew vcmpnezb vcmpnezh
+vcmpnezw vcmpsq vcmpuq vctzdm vdivesd vdivesq vdivesw vdiveud vdiveuq vdiveuw vdivsd vdivsq
+vdivsw vdivud vdivuq vdivuw veqv vexpandbm vexpanddm vextddvlx vextddvrx vextdubvlx vextdubvrx
+vextduhvlx vextduhvrx vextduwvlx vextduwvrx vextractd vextractqm vextractub vextractuh
+vextractuw vextractwm vextublx vextubrx vextuhlx vextuhrx vextuwlx vextuwrx vgbbd vgnb vinsblx
+vinsbrx vinsbvlx vinsbvrx vinsd vinsdlx vinsdrx vinsertb vinsertd vinserth vinsertw vinshlx
+vinshrx vinshvlx vinshvrx vinsw vinswlx vinswrx vinswvlx vinswvrx vmaxsd vmaxud vminsd vminud
+vmodsd vmodsq vmodsw vmodud vmoduq vmoduw vmrgew vmrgow vmsumcud vmsumudm vmul10cuq vmul10ecuq
+vmul10euq vmul10uq vmulesd vmulesw vmuleud vmuleuw vmulhsd vmulhsw vmulhud vmulhuw vmulld
+vmulosd vmulosw vmuloud vmulouw vmuluwm vnand vncipher vncipherlast vorc vpdepd vpermr vpermxor
+vpextd vpksdss vpksdus vpkudum vpkudus vpmsumb vpmsumd vpmsumh vpmsumw vpopcntb vpopcntd
+vpopcnth vpopcntw vprtybq vrld vrldmi vrldnm vrlq vrlqmi vrlqnm vrlwmi vrlwnm vsbox vshasigmad
+vshasigmaw vsld vsldbi vslq vslv vsrad vsraq vsrd vsrdbi vsrq vsrv vstribl vstrihr vsubcuq
+vsubecuq vsubeuqm vsubudm vsubuqm vupkhsw vupklsw wait waitrsv xsabsqp xsaddqp xsaddqpo xsaddsp
+xscmpeqqp xscmpexpqp xscmpgeqp xscmpgtqp xscmpoqp xscmpuqp xscpsgnqp xscvqpuqz xscvsdqp xscvuqqp
+xsdivqp xsdivqpo xsiexpqp xsmaddqp xsmaddqpo xsmaxcqp xsmincqp xsmsubqp xsmsubqpo xsmulqp
+xsmulqpo xsnmaddqp xsnmaddqpo xsnmsubqp xsnmsubqpo xsrqpi xsrqpix xsrqpxp xssubqp xssubqpo
+xststdcqp

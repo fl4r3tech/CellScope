@@ -23,7 +23,8 @@ what makes all of this tractable compared with x86.
 from __future__ import annotations
 
 import dataclasses
-from typing import Dict, List, Optional, Tuple
+import functools
+from typing import Dict, FrozenSet, List, NamedTuple, Optional, Tuple
 
 # ---------------------------------------------------------------------------
 # Field helpers
@@ -100,6 +101,7 @@ BCTRL = 0x4E800421
 BLRL = 0x4E800021
 SC = 0x44000002
 NOP = 0x60000000
+XNOP = 0x68000000  # xori r0, r0, 0
 MFLR_R0 = 0x7C0802A6
 MTLR_R0 = 0x7C0803A6
 
@@ -175,23 +177,6 @@ FLOAT_FORMS = frozenset(
     ("lfs", "lfsu", "lfsx", "lfsux", "lfd", "lfdu", "lfdx", "lfdux",
      "stfs", "stfsu", "stfsx", "stfsux", "stfd", "stfdu", "stfdx", "stfdux", "stfiwx")
 )
-
-# Primary opcodes that never write a general register: traps (2 and 3), vector
-# math (4), branches and CR logic (19), stmw (47), float loads and stores (48 to 55), float math
-# (59 and 63).
-_NO_GPR_OPCODES = frozenset((2, 3, 4, 19, 47, *range(48, 56), 59, 63))
-
-# The same under primary opcode 31, by extended opcode. The register field names
-# a vector register, the register a store reads, or nothing at all.
-_NO_GPR_X = frozenset((
-    6, 38, 7, 39, 71, 103, 359, 519, 551, 775, 807,  # lvsl, lvsr, lvebx ... lvrxl
-    135, 167, 199, 231, 487, 647, 679, 903, 935,  # stvebx ... stvrxl
-    150, 214,  # stwcx., stdcx.
-    660, 661, 662, 725, 918,  # stdbrx, stswx, stwbrx, stswi, sthbrx
-    54, 86, 246, 278, 982, 1014,  # dcbst, dcbf, dcbtst, dcbt, icbi, dcbz
-    342, 374, 822,  # dst, dstst, dss
-    598, 854,  # sync and lwsync, eieio
-))
 
 # Load and store forms that also write the effective address back into rA.
 UPDATE_FORMS = frozenset(
@@ -293,7 +278,7 @@ def decode(word: int, addr: int = 0) -> Insn:
     ins = Insn(addr=addr, raw=w, rt=rt(w), ra=ra(w), rb=rb(w))
     op = opcd(w)
 
-    if w == NOP:
+    if w in (NOP, XNOP):
         ins.mnemonic, ins.category = "nop", CAT_NOP
         return ins
 
@@ -513,27 +498,223 @@ def decode(word: int, addr: int = 0) -> Insn:
     return ins
 
 
-_MAY_WRITE_RT = frozenset(
-    (CAT_IMM, CAT_LOAD, CAT_LOAD_INDEXED, CAT_ROTATE, CAT_OTHER)
-)
+# ---------------------------------------------------------------------------
+# What each instruction writes
+# ---------------------------------------------------------------------------
 
 
-def writes_rt(ins: Insn) -> bool:
-    """Whether the general register numbered ``ins.rt`` may be changed.
+class Writes(NamedTuple):
+    """Every register an instruction writes: general, float and vector registers
+    by number, condition fields by number, and ``lr``, ``ctr``, ``xer`` by name.
 
-    ``lfs f9, 0(r3)`` has 9 in that field and leaves ``r9`` alone. So do float
-    and vector math, stores, and cache hints. An instruction the decoder does
-    not know counts as a write, because a value kept by mistake is worse than
-    one that was lost. The base register of an update form is a separate write:
-    see :data:`UPDATE_FORMS`.
+    FPSCR, VSCR, MSR and the other special registers are not listed. Nothing
+    here tracks them.
     """
-    if ins.category == CAT_SPR:
-        return ins.mnemonic.startswith("mf")
-    if ins.category not in _MAY_WRITE_RT:
-        return False
-    op = opcd(ins.raw)
-    return op not in _NO_GPR_OPCODES and not (
-        op == 31 and (xo10(ins.raw) in _NO_GPR_X or ins.mnemonic in FLOAT_FORMS))
+
+    gpr: FrozenSet[int] = frozenset()
+    fpr: FrozenSet[int] = frozenset()
+    vr: FrozenSet[int] = frozenset()
+    cr: FrozenSet[int] = frozenset()
+    special: FrozenSet[str] = frozenset()
+
+
+# The table below gives every instruction of the PS3's PPU a word that says what
+# it writes, one letter per destination. An empty word means no register at all.
+#
+#   D  the general register in bits 6 to 10    A  the one in bits 11 to 15
+#   U  the base register, in bits 11 to 15, of an update form (none when it is 0)
+#   M  every general register from bits 6 to 10 up to r31 (lmw)
+#   I  as many registers as the byte count in the instruction fills (lswi)
+#   X  a byte count from XER, known only when it runs: any of them (lswx)
+#   F  the float register in bits 6 to 10      V  the vector register there
+#   C  the condition field in bits 6 to 8      B  the field of the bit in 6 to 10
+#   K  the condition fields in the mask of mtcrf
+#   0  cr0                                     x  xer
+#   .  cr0, when the record bit is set         :  cr1, when the record bit is set
+#   6  cr6, when the record bit of a vector compare is set
+#   o  xer, when the overflow bit is set       P  the special register it names
+#   L  lr, when the link bit is set            T  ctr, when it is counted down
+
+
+def _table(text: str) -> Dict[int, str]:
+    """Lines of ``what is written = the opcodes that do``, as a dict."""
+    out: Dict[int, str] = {}
+    for line in text.strip().splitlines():
+        what, _, codes = line.strip().rpartition(" = ")
+        for code in codes.split():
+            assert int(code) not in out, code
+            out[int(code)] = "" if what == "-" else what
+    return out
+
+
+# By primary opcode, where that alone names the instruction.
+_WRITES_OP = _table("""
+    - = 2 3 17 36 38 44 47 52 54
+    D = 7 14 15 32 34 40 42
+    Dx = 8 12
+    Dx0 = 13
+    C = 10 11
+    LT = 16
+    L = 18
+    A. = 20 21 23
+    A = 24 25 26 27
+    A0 = 28 29
+    DU = 33 35 41 43
+    U = 37 39 45 53 55
+    M = 46
+    F = 48 50
+    FU = 49 51
+""")
+
+# Primary opcodes 58 and 62, by their last two bits.
+_WRITES_DS = {58: _table("D = 0 2\nDU = 1"), 62: _table("- = 0\nU = 1")}
+
+# Primary opcode 31, by extended opcode.
+_WRITES_X31 = _table("""
+    - = 4 68 54 86 246 278 342 374 822 982 1014 598 854
+    - = 146 178 210 242 274 306 370 402 434 498 566
+    D.o = 40 104 233 235 266 457 459 489 491
+    Dx. = 8 10 136 138 200 202 232 234
+    D. = 9 11 73 75
+    A. = 24 26 27 28 58 60 124 284 316 412 444 476 536 539 922 954 986
+    Ax. = 792 794 824 826 827
+    A = 122
+    D = 19 20 21 23 83 84 87 279 310 339 341 343 371 532 534 595 659 790 851 915
+    DU = 53 55 119 311 373 375
+    I = 597
+    X = 533
+    F = 535 599
+    FU = 567 631
+    V = 6 7 38 39 71 103 359 519 551 775 807
+    - = 135 149 151 167 199 215 231 407 438 487 647 660 661 662 663 679 725 727 903 918 935 983
+    U = 181 183 247 439 695 759
+    0 = 150 214
+    C = 0 32
+    Cx = 512
+    K = 144
+    P = 467
+""")
+# The overflow bit is the top bit of the extended opcode: addo is 266 + 512.
+_WRITES_X31.update({x + 512: w for x, w in list(_WRITES_X31.items())
+                    if x in (40, 104, 233, 235, 266, 457, 459, 489, 491,
+                             8, 10, 136, 138, 200, 202, 232, 234)})
+
+# Primary opcode 19, by extended opcode.
+_WRITES_X19 = _table("""
+    - = 18 150 274
+    C = 0
+    B = 33 129 193 225 257 289 417 449
+    LT = 16 528
+""")
+
+# Primary opcode 30, by bits 27 to 30.
+_WRITES_X30 = _table("A. = 0 1 2 3 4 5 6 7 8 9")
+
+# Float math: primary opcodes 59 and 63, by bits 26 to 30, then by extended opcode.
+_WRITES_A59 = _table("F: = 18 20 21 22 24 25 26 28 29 30 31")
+_WRITES_A63 = _table("F: = 18 20 21 22 23 24 25 26 28 29 30 31")
+_WRITES_X63 = _table("""
+    F: = 12 14 15 40 72 136 264 583 814 815 846
+    : = 38 70 134 711
+    C = 0 32 64
+""")
+
+# Vector math, primary opcode 4: by bits 26 to 31, then bits 22 to 31 for the
+# compares, then bits 21 to 31.
+_WRITES_VA = _table("V = 32 33 34 36 37 38 39 40 41 42 43 44 46 47")
+_WRITES_VC = _table("V6 = 6 70 134 198 454 518 582 646 710 774 838 902 966")
+_WRITES_VX = _table("""
+    V = 0 64 128 384 512 576 640 768 832 896 1024 1088 1152 1408 1536 1600 1664 1792 1856 1920
+    V = 2 66 130 258 322 386 514 578 642 770 834 898 1026 1090 1154 1282 1346 1410
+    V = 4 68 132 260 324 388 452 516 580 644 708 772 836 900 1028 1092 1156 1220 1284 1540
+    V = 8 72 264 328 520 584 776 840 1544 1608 1672 1800 1928
+    V = 10 74 266 330 394 458 522 586 650 714 778 842 906 970 1034 1098
+    V = 12 76 140 268 332 396 524 588 652 780 844 908 1036 1100
+    V = 14 78 142 206 270 334 398 462 526 590 654 718 782 846 974
+    - = 1604
+""")
+
+
+def _what_it_writes(w: int) -> Optional[str]:
+    """The table's word for *w*, or None for an instruction the PPU does not have."""
+    op = opcd(w)
+    if op == 31:
+        return _WRITES_X31.get(xo10(w))
+    if op in (58, 62):
+        return _WRITES_DS[op].get(w & 3)
+    if op == 19:
+        return _WRITES_X19.get(xo10(w))
+    if op == 30:
+        return _WRITES_X30.get((w >> 1) & 0xF)
+    if op == 59:
+        return _WRITES_A59.get((w >> 1) & 0x1F)
+    if op == 63:
+        return _WRITES_A63.get((w >> 1) & 0x1F, _WRITES_X63.get(xo10(w)))
+    if op == 4:
+        if w & 0x20:
+            return _WRITES_VA.get(w & 0x3F)
+        return _WRITES_VC.get(w & 0x3FF, _WRITES_VX.get(w & 0x7FF))
+    return _WRITES_OP.get(op)
+
+
+@functools.lru_cache(maxsize=1 << 18)
+def _writes(w: int) -> Writes:
+    what = _what_it_writes(w)
+    if what is None:
+        # A value kept by mistake is worse than one that was lost, so anything
+        # its fields could name counts as written.
+        return Writes(gpr=frozenset((rt(w), ra(w))), cr=frozenset(range(8)),
+                      special=frozenset(("ctr", "lr", "xer")))
+    if w in (NOP, XNOP) or not what:
+        return Writes()
+    gpr, fpr, vr, cr, special = set(), set(), set(), set(), set()
+    for letter in what:
+        if letter == "D":
+            gpr.add(rt(w))
+        elif letter == "A":
+            gpr.add(ra(w))
+        elif letter == "U":
+            gpr.update((ra(w),) if ra(w) else ())
+        elif letter == "M":
+            gpr.update(range(rt(w), 32))
+        elif letter == "I":  # 0 stands for 32 bytes, and r0 comes after r31
+            gpr.update((rt(w) + i) % 32 for i in range(((rb(w) or 32) + 3) // 4))
+        elif letter == "X":
+            gpr.update(range(32))
+        elif letter == "F":
+            fpr.add(rt(w))
+        elif letter == "V":
+            vr.add(rt(w))
+        elif letter in "CB":
+            cr.add(rt(w) >> 2)
+        elif letter == "K":
+            cr.update(i for i in range(8) if w >> (19 - i) & 1)
+        elif letter == "0" or letter == "." and w & 1:
+            cr.add(0)
+        elif letter == ":" and w & 1:
+            cr.add(1)
+        elif letter == "6" and w & 0x400:
+            cr.add(6)
+        elif letter == "x" or letter == "o" and w & 0x400:
+            special.add("xer")
+        elif letter == "P":
+            special.update({SPR_LR: ("lr",), SPR_CTR: ("ctr",), SPR_XER: ("xer",)}.get(
+                spr_field(w), ()))
+        elif letter == "L" and w & 1:
+            special.add("lr")
+        elif letter == "T" and not rt(w) & 4:
+            special.add("ctr")
+    return Writes(*map(frozenset, (gpr, fpr, vr, cr, special)))
+
+
+def writes(ins: Insn) -> Writes:
+    """Every register *ins* writes. The one place that says so: each part that
+    tracks registers drops what it knew about all of them.
+
+    It speaks for the instruction alone. What a call leaves behind is up to the
+    function it calls, so each part handles that where it handles calls.
+    """
+    return _writes(ins.raw)
 
 
 def decode_stream(data: bytes, base_addr: int = 0) -> List[Insn]:

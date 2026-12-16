@@ -146,12 +146,18 @@ class CallSiteScanner:
                 float_written.clear()
                 continue
 
-            if ins.mnemonic in ("lfs", "lfd"):
-                float_written.add(ins.rt)
+            float_written |= ppc.writes(ins).fpr
 
             self._step(ins, regs)
 
     def _step(self, ins: ppc.Insn, regs: RegisterFile) -> None:
+        """Bring *regs* past one instruction. What it writes and :meth:`_values`
+        does not work out is unknown from here on."""
+        regs.fresh.clear()
+        self._values(ins, regs)
+        regs.drop_rest(ppc.writes(ins))
+
+    def _values(self, ins: ppc.Insn, regs: RegisterFile) -> None:
         """A trimmed copy of the analyzer's transfer function.
 
         Kept separate on purpose: the xref pass wants to *emit* references as a
@@ -179,8 +185,8 @@ class CallSiteScanner:
             # `ld r2, N(r1)` restores the TOC pointer after a cross-module call;
             # see the longer note in xrefs._apply. Without this, argument recovery
             # stops working after the first external call in every function.
-            writes_rt = ppc.writes_rt(ins)  # not for lfs, lfd: those fill a float register
-            if writes_rt and ins.rt == 2 and ins.ra == 1 and getattr(self, "_cur_toc", None) is not None:
+            fills_gpr = ins.mnemonic not in ppc.FLOAT_FORMS
+            if fills_gpr and ins.rt == 2 and ins.ra == 1 and getattr(self, "_cur_toc", None) is not None:
                 regs.set(2, self._cur_toc)
                 return
 
@@ -191,7 +197,7 @@ class CallSiteScanner:
                 pointed = self.space.try_u32(ea if ins.width == 4 else ea + 4)
                 if pointed and self.space.is_mapped(pointed):
                     value = pointed
-            if writes_rt:
+            if fills_gpr:
                 regs.set(ins.rt, value)
             if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
                 # lwzu also moves rA onto the address it read (see xrefs).
@@ -202,13 +208,6 @@ class CallSiteScanner:
                 base = regs.get(ins.ra)
                 regs.set(ins.ra, None if base is None else base + ins.imm)
             return
-        if cat in (ppc.CAT_LOAD_INDEXED, ppc.CAT_STORE_INDEXED):
-            if ppc.writes_rt(ins):
-                regs.set(ins.rt, None)
-            if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
-                regs.set(ins.ra, None)
-            return
-
         if cat == ppc.CAT_ROTATE:
             # `clrldi rA, rS, 32` (rldicl with sh=0) is how PPC64 zero-extends
             # a 32-bit value into a 64-bit register. It is everywhere on PS3, where
@@ -222,22 +221,12 @@ class CallSiteScanner:
                 regs.set(ins.rt, None)
             return
 
-        if cat == ppc.CAT_COMPARE:
-            return  # writes a CR field, never a GPR
-
         if ins.mnemonic == "mr":
             regs.set(ins.rt, regs.get(ins.ra))
-            return
-        if cat in (ppc.CAT_NOP, ppc.CAT_TRAP, ppc.CAT_SYSCALL):
             return
         if cat == ppc.CAT_BRANCH_REG and ins.link:
             for r in range(3, 13):
                 regs.set(r, None)
-            return
-        if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND):
-            return
-        if ppc.writes_rt(ins):
-            regs.set(ins.rt, None)
 
     def scan(self, functions: Optional[Iterable[Function]] = None) -> CallSiteIndex:
         index = CallSiteIndex()

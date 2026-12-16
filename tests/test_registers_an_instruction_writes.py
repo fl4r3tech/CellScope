@@ -3,7 +3,8 @@
 ``lfs f9, 0(r3)`` has 9 in its register field and leaves ``r9`` alone. The code
 walk took it for a write of ``r9``, so it lost what ``r9`` held, or put the bits
 of the float there when they looked like an address. Float math, vector math,
-stores and cache hints did the same.
+stores and cache hints did the same. test_review3_register_writes.py holds the
+whole table to Capstone.
 """
 
 import struct
@@ -143,25 +144,3 @@ def test_a_hook_on_a_float_load_does_not_claim_r12():
     assert not [r for r in assess_patch_site(space, an, CODE, 4).reasons if "r12" in r]
     space, an = _walk(S.li(12, 1), S.NOP, S.NOP, S.NOP, S.li(3, 0))
     assert [r for r in assess_patch_site(space, an, CODE, 4).reasons if "r12" in r]
-
-
-def test_capstone_agrees_on_every_opcode():
-    """Every write Capstone sees is one here. Only instructions from ISA 3.0 and
-    3.1, years newer than the PS3's processor, may differ."""
-    import capstone
-
-    md = capstone.Cs(capstone.CS_ARCH_PPC, capstone.CS_MODE_64 | capstone.CS_MODE_BIG_ENDIAN)
-    md.detail = True
-    words = [(op << 26) | (9 << 21) | (10 << 16) | (12 << 11) | low
-             for op in (4, 19, 31, 59, 63) for low in range(2048)]
-    words += [(op << 26) | (9 << 21) | (10 << 16) | 0xC10 | low
-              for op in range(64) for low in range(4)]
-    missed = set()
-    for w in words:
-        ins = ppc.decode(w, CODE)
-        for i in md.disasm(w.to_bytes(4, "big"), CODE):
-            written = {i.reg_name(o.reg) for o in i.operands if o.type == 1 and o.access & 2}
-            if f"r{ins.rt}" in written and not ppc.writes_rt(ins):
-                missed.add(i.mnemonic)
-    newer = {m for m in missed if m == "addpcis" or m.startswith(("madd", "vext", "vcntmb"))}
-    assert missed - newer == set()

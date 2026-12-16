@@ -31,7 +31,7 @@ How it decides
 from __future__ import annotations
 
 import dataclasses
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 from ..elf.elffile import AddressSpace, Region
 from ..errors import SignatureError
@@ -130,38 +130,22 @@ def classify_instructions(
     """
     keep: List[bool] = []
     # Registers currently holding a partially-built address.
-    building: Dict[int, bool] = {}
+    building: FrozenSet[int] = frozenset()
     for ins in insns:
         wildcard = False
+        half_built = building
+        # Whatever it writes holds no half-built address any more, unless this
+        # instruction builds one there.
+        building = building - ppc.writes(ins).gpr
         if ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and ins.target is not None:
             wildcard = True
-        elif ins.mnemonic == "lis":
+        elif (ins.mnemonic == "lis"
+                or ins.mnemonic in ("addis", "addi") and ins.ra == toc_reg
+                or ins.mnemonic in ("addi", "ori", "oris") and ins.ra in half_built):
             wildcard = True
-            building[ins.rt] = True
-        elif ins.mnemonic == "addis":
-            if ins.ra == toc_reg:
-                wildcard = True
-                building[ins.rt] = True
-            else:
-                building.pop(ins.rt, None)
-        elif ins.mnemonic in ("addi", "ori", "oris"):
-            if building.get(ins.ra):
-                wildcard = True
-                building[ins.rt] = True
-            elif ins.ra == toc_reg and ins.mnemonic == "addi":
-                wildcard = True
-                building[ins.rt] = True
-            else:
-                building.pop(ins.rt, None)
-        elif ins.category in (ppc.CAT_LOAD, ppc.CAT_STORE):
-            if ins.ra == toc_reg:
-                wildcard = True
-            # A load into a register invalidates any address it was building.
-            if ppc.writes_rt(ins):
-                building.pop(ins.rt, None)
-        else:
-            if ppc.writes_rt(ins):
-                building.pop(ins.rt, None)
+            building = building | {ins.rt}
+        elif ins.category in (ppc.CAT_LOAD, ppc.CAT_STORE) and ins.ra == toc_reg:
+            wildcard = True
         keep.append(not wildcard)
     return keep
 

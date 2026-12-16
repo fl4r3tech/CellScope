@@ -637,9 +637,9 @@ Fixed in the order L5, L6, L4, L3, L2: wrong analysis first.
 
 ### L5: which register an instruction writes
 
-**Fix.** `ppc.writes_rt` answers it in one place, from the opcode, and all six parts that track registers ask it: the code walk, call arguments, syscall numbers, signatures, hook sites and (L6) `struct`. Nothing from v1.1 was needed. An instruction the decoder does not know still counts as a write. `lfsu`, `stfdu`, `lfsx` and the others are now read as the loads and stores they are, so their address is a reference too. The other way around, `mflr r3` was not taken as a write by the argument walk, and is now.
+**Fix.** `ppc.writes_rt` (`ppc.writes` since chunk 8) answers it in one place, from the opcode, and all six parts that track registers ask it: the code walk, call arguments, syscall numbers, signatures, hook sites and (L6) `struct`. Nothing from v1.1 was needed. An instruction the decoder does not know still counts as a write. `lfsu`, `stfdu`, `lfsx` and the others are now read as the loads and stores they are, so their address is a reference too. The other way around, `mflr r3` was not taken as a write by the argument walk, and is now.
 
-**Test.** `tests/test_registers_an_instruction_writes.py`, 9 plain tests, all failing at `fd9877b`. One goes through every opcode and holds the rule to Capstone. The only writes it does not know are in ISA 3.0 and 3.1, newer than the PS3's processor. A test of chunk 6a said that `lfsu r11` before an `sc` makes `r11` unknown. The displacement is a constant, so it is known, and the test says so now.
+**Test.** `tests/test_registers_an_instruction_writes.py`, 9 plain tests, all failing at `fd9877b`. One asked Capstone, for each opcode, whether the one register the rule named is written. That could not show a second register that was missed (R3-7), and chunk 8 replaced it. A test of chunk 6a said that `lfsu r11` before an `sc` makes `r11` unknown. The displacement is a constant, so it is known, and the test says so now.
 
 **Runs, `fd9877b` and after.** Every new and every removed data reference was worked out again by a script that decodes with Capstone and shares no code with CellScope.
 
@@ -730,3 +730,55 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 | Ghidra smoke test | 59 of 59 | 67 of 67 |
 
 In Ghidra, 6 of the 8 Rust programs are the same in every line. The differences in the others come from L5: more references, the cases of the new switch tables (17 instructions in each PSL1GHT program, 3,777 in the retail game), strings that now have a reference, and the `r2` of 17 retail functions. `compare_imports.py` was not run again, because nothing it compares has changed.
+
+## Third review: findings on `e130b01`
+
+A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them blocking, numbered R3-1 to R3-17 in the reviewer's order. Two are regressions of chunk 7e. The faults kept coming back because each fix had covered the case that was reported. So chunk 8 takes them by class, and fixes what each class has in common: which registers an instruction writes (A), what makes code reachable (B), and what the PRX repair may delete (C). The rows marked pending are for chunk 9.
+
+| ID | Area | Finding | Severity given | Status | Evidence and fix |
+|---|---|---|---|---|---|
+| R3-1 | A3, switch tables | A float load or store that also moves its base (`lfsu`) between the compare and the branch leaves the old bound on the index, so a switch keeps too few cases. A regression of chunk 7e | blocking | **confirmed**, fixed | Reproduced at `e130b01`: `cmplwi cr7,r3,1; lfsu f1,4(r3); bgt cr7` gave a switch with 2 cases, exact, where the count is not known. Cause: the part that drops a range check looked at one register per instruction, and for `lfsu` that one is a float register. The same held for `lwzu`, `stwu`, `lmw` and `lswi`, and for a second write of the condition field (`fcmpu cr7`, `mcrf`, `crxor`, `mtcrf`), which the review did not name. Fix: class A below |
+| R3-2 | R2-3, syscall discovery | A data reference from another function makes a data word between instructions count as reached, so `0x44000002` there becomes a site. A regression of chunk 7e | blocking | pending, chunk 8 |  |
+| R3-3 | R2-2, register tracking | `lmw` and `lswi` load several registers, and only the first one was dropped. `li r11,801; lmw r10,0(r3); sc` is numbered 801 | blocking | **confirmed**, fixed | Reproduced at `e130b01` with `lmw r10,0(r3)` and `lswi r10,r3,8`, both for the syscall number and for what `r11` pointed at, and `lswx` does the same. `struct` and the hook check missed them too. So did `tools/verification/allpaths.py`, our second check, because Capstone names only the first register of these. Fix: class A below, and the two instructions are spelled out in `allpaths.py` |
+| R3-4 | L3, PRX symbols | Both scripts clear data whose type name starts with `undefined`, so a type of the user's named `undefined_custom` is deleted | blocking | pending, chunk 8 |  |
+| R3-5 | L5, references | The new references and switch tables of chunk 7e are checked by a script and dumps the reviewer does not have | should fix | pending, chunk 9 |  |
+| R3-6 | L5, references | `stfsx` and `stfsux` give no reference when both address registers are known, and `stfsux` drops a base that can be worked out | should fix | **confirmed**, fixed | Reproduced at `e130b01`. It was not only float stores: no indexed store gave a reference, `stwx` and `stdx` included. Fix: indexed stores are read as the indexed loads are, and a base that moves by a known amount keeps its value. Counts below |
+| R3-7 | L5, test | The Capstone test only asks whether one register is among the ones written. It can't see a missing second register or one too many | should fix | **confirmed**, fixed | Right, and the sentence about it under L5 said more than the test did. Replaced: the table is now compared with the complete set, both ways. See class A below. A second test sends the same words through both register walks and checks all 32 registers after each. It finds 52 wrong instruction and walk pairs at `e130b01` |
+| R3-8 | L6, `struct` | A register set from another one on one path only keeps the last offset after the paths meet | should fix | pending, chunk 9 |  |
+| R3-9 | 7b, `r2` | A descriptor whose `r2` less 0x8000 is in code is accepted | should fix | pending, chunk 9 |  |
+| R3-10 | L4, entry point | A valid entry descriptor outside `.opd` is rejected when its second word is the real TOC | should fix | pending, chunk 9 |  |
+| R3-11 | 7a, `_start` | Without sections, the 32-bit entry descriptor is found at the end of the table only | should fix | pending, chunk 9 |  |
+| R3-12 | L3, PRX symbols | Both scripts remove "Bad Instruction" marks in the whole program, also where nothing was moved | should fix | pending, chunk 8 |  |
+| R3-13 | 7c, exit codes | An `OSError` that names a file leaves `ghidra-import` as a traceback | should fix | pending, chunk 9 |  |
+| R3-14 | 7c3, `split_overruns` | `bl .+4` followed by `mflr` is taken for a call, so the function is cut in two | should fix | pending, chunk 9 |  |
+| R3-15 | R2-17, PR text | The text of pull request 4 is out of date | should fix | pending, chunk 9 | The maintainer posts it |
+| R3-16 | Public claims | README, CHANGELOG and the reply say more than was measured | should fix | pending, chunk 8 |  |
+| R3-17 | R2-18, evidence | The PRX, the 20 corpus programs that are not in the repository and the Ghidra runs can't be repeated by a reviewer | minor | pending, chunk 9 |  |
+
+### Class A: which registers an instruction writes
+
+**Cause.** `writes_rt` answered for one register per instruction. Update forms had a rule of their own, multiple loads and condition fields had none, and each part that tracks registers put the pieces together in its own way.
+
+**Fix.** One table in `analysis/ppc.py` has an entry for each instruction of the PPU: general, float and vector registers, condition fields, `lr`, `ctr` and `xer`. `ppc.writes` reads it. The parts that track registers (the code walk with its switch bounds, call arguments, syscall numbers, `struct`, signatures, hook sites) no longer decide what is written. Each works out the values it can, and everything else in the table's answer is dropped for it, so an instruction it has no rule for can't leave an old value behind. A word that is no PPU instruction counts as a write of whatever its fields could name. FPSCR, VSCR and MSR are not in the table, because nothing here tracks them.
+
+**Test.** `tests/test_review3_register_writes.py`, 11 plain tests. All fail at `e130b01`: 9 on a wrong result, and 2 because there was no `ppc.writes` to ask. One compares the table with Capstone 6.0.0a11 over every primary and extended opcode, 14 sets of register fields for the plain opcodes and 8 for the others, 101,588 words: the sets are equal for each word both know, none missing and none extra. `tests/capstone_writes.py` lists the six places where Capstone's own answer is completed from the manual. Capstone can't decode 12 of the table's instructions (`lvlx`, `lvrx`, `stvlx`, `stvrx` and their `l` forms, `lswx`, `stswx`, `eciwx`, `ecowx`). Their registers are in the test by hand. The 491 names Capstone knows and the table does not are in `tests/data/not_on_the_ppu.txt`, and the test fails when one is added or lost.
+
+**Runs, `e130b01` and after**, every field of the analysis of all 24 files.
+
+| | Before | After |
+|---|---|---|
+| Corpus, sites, `allpaths.py` | 982 of 982 | the same |
+| Retail game, sites | 453, 451 numbered, `allpaths.py` 451 of 451 | the same |
+| Retail game, references | 270,210 | 270,216. The 6 new ones are indexed stores: 4 `stfiwx`, 1 `sthx`, 1 `stbx` |
+| Retail game, switch tables | 211 | the same 211, with the same bounds |
+| SDK-built PRX, references | 20,037 | the same |
+| The 14 PSL1GHT programs, references | | 3 more each, the `stbx` that fill a table in newlib's `__hexdig_init` |
+| The 8 Rust programs | | no difference in any field |
+| Calls whose list of float registers written before them grew | | 4,553 in the retail game, 204 in the PRX, 12 to 32 in each PSL1GHT program |
+| `struct` behind `r3`, `r4`, `r5` of every function, and the words a signature hides | | the same in all 24 files |
+
+Every new reference was worked out again with Capstone by a script that shares no code with CellScope, and is right. The float lists grew because only `lfs` and `lfd` used to count, and `fmr`, `lfsx` and float math write a register too. Nothing else about those calls changed, and no other part reads the list.
+
+None of the faults in R3-1 and R3-3 changed a result in these 24 files. They were real, but no program at hand has the pattern.
+
+**Seen, not changed.** `lwz r4, 8(0)` reads from address 8, and the walk takes the base from `r0`. After an `sc` the walk still holds what `r3` had, though the kernel puts its result there. Both are about what is read or what a call returns, not about this table.

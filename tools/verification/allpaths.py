@@ -85,6 +85,12 @@ def insn(word, addr):
         for op in i.operands:
             if op.type == cppc.PPC_OP_MEM:
                 writes.add(i.reg_name(op.mem.base))
+    # Capstone names only the first register of lmw and lswi.
+    if m in ("lmw", "lswi"):
+        first, *rest = (t.strip() for t in i.op_str.split(","))
+        first = int(first[1:])
+        count = 32 - first if m == "lmw" else ((int(rest[-1], 0) or 32) + 3) // 4
+        writes.update(f"r{(first + k) % 32}" for k in range(count))
     implicit = {i.reg_name(r) for r in i.regs_write}
     link = "lr" in implicit and m not in ("mtlr",)
     opcd = word >> 26

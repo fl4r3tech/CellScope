@@ -419,19 +419,33 @@ class Function:
 class RegisterFile:
     """Tracks known constant values in GPRs across straight-line code."""
 
-    __slots__ = ("_v",)
+    __slots__ = ("_v", "fresh")
 
     def __init__(self, initial: Optional[Dict[int, int]] = None) -> None:
         self._v: Dict[int, int] = dict(initial or {})
+        self.fresh: Set[int] = set()  # registers set by the current instruction
 
     def get(self, reg: int) -> Optional[int]:
         return self._v.get(reg)
 
     def set(self, reg: int, value: Optional[int]) -> None:
+        self.fresh.add(reg)
         if value is None:
             self._v.pop(reg, None)
         else:
             self._v[reg] = value & 0xFFFFFFFF
+
+    def drop_rest(self, written: ppc.Writes) -> None:
+        """Forget every register the instruction wrote and nobody worked out.
+
+        Each walk clears ``fresh``, works out the values it can, and ends with
+        this, so a write it does not model can't leave an old value behind.
+        """
+        for reg in written.gpr:
+            if reg not in self.fresh:
+                self._v.pop(reg, None)
+        if "ctr" in written.special and CTR not in self.fresh:
+            self._v.pop(CTR, None)
 
     def clear_except(self, keep: Iterable[int]) -> None:
         keep = set(keep)
@@ -885,26 +899,36 @@ class CodeAnalyzer:
         state.fresh = set()
         state.taken = None
         state.addr = ins.addr
+        written = ppc.writes(ins)
+        regs.fresh.clear()
         self._apply_inner(ins, regs, fn, state)
-        # Whatever this instruction wrote into rt, it is no longer the value
-        # loaded out of a jump table, or a range-checked index, unless this
-        # step just marked it as one. A compare on it is stale too.
-        if ppc.writes_rt(ins):
-            if state.touched != ins.rt:
-                state.jt.pop(ins.rt, None)
-            state.wrote[ins.rt] = ins.addr
-            if ins.rt not in state.fresh:
-                state.drop_reg(ins.rt)
-            # rt has a new value: it is no longer a masked copy of anything,
+        regs.drop_rest(written)
+        if "ctr" in written.special and ins.mnemonic != "mtctr":
+            state.ctr_jt = None
+        # Whatever this instruction wrote into a register, it is no longer the
+        # value loaded out of a jump table, or a range-checked index, unless
+        # this step just marked it as one. A compare on it is stale too.
+        for reg in written.gpr:
+            if state.touched != reg:
+                state.jt.pop(reg, None)
+            state.wrote[reg] = ins.addr
+            if reg not in state.fresh:
+                state.drop_reg(reg)
+            # It has a new value: it is no longer a masked copy of anything,
             # and nothing is a masked copy of its old value any more.
-            state.alias.pop(ins.rt, None)
-            for d in [d for d, (src, _) in state.alias.items() if src == ins.rt]:
+            state.alias.pop(reg, None)
+            for d in [d for d, (src, _) in state.alias.items() if src == reg]:
                 del state.alias[d]
-            copy = _copy_mask(ins)
-            if copy is not None and ins.rt != ins.ra:
-                state.alias[ins.rt] = (ins.ra, copy)
-            for crf in [c for c, (r, _) in state.cmp.items() if r == ins.rt]:
+            for crf in [c for c, (r, _) in state.cmp.items() if r == reg]:
                 del state.cmp[crf]
+        copy = _copy_mask(ins)
+        if copy is not None and ins.rt != ins.ra:
+            state.alias[ins.rt] = (ins.ra, copy)
+        # A condition field something else wrote (fcmpu, a record form, mcrf) does
+        # not hold the pending compare any more. A compare set its own above.
+        if ins.category != ppc.CAT_COMPARE:
+            for crf in written.cr:
+                state.cmp.pop(crf, None)
 
     def _apply_inner(
         self, ins: ppc.Insn, regs: RegisterFile, fn: Function, state: _FlowState
@@ -972,9 +996,16 @@ class CodeAnalyzer:
             return
 
         if cat == ppc.CAT_STORE_INDEXED:
-            # Writes memory only. An update form moves rA by an unknown amount.
-            if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
-                regs.set(ins.ra, None)
+            # stwx rS, rA, rB writes memory[rA + rB] (rA = 0 reads as zero).
+            a = 0 if ins.ra == 0 else regs.get(ins.ra)
+            b = regs.get(ins.rb)
+            if a is not None and b is not None:
+                ea = (a + b) & 0xFFFFFFFF
+                if self.space.is_mapped(ea):
+                    self._add_ref(Ref(ins.addr, ea, REF_DATA, fn.start))
+                    fn.data_refs.add(ea)
+                if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra != 0:
+                    regs.set(ins.ra, ea)
             return
 
         if cat == ppc.CAT_ROTATE:
@@ -1086,17 +1117,10 @@ class CodeAnalyzer:
                 state.ctr_jt = state.jt.get(ins.rt)
             elif ins.mnemonic == "mfctr":
                 regs.set(ins.rt, regs.get(CTR))
-            elif ins.mnemonic.startswith("mf"):
-                regs.set(ins.rt, None)
             return
 
-        if cat in (ppc.CAT_NOP, ppc.CAT_SYSCALL, ppc.CAT_TRAP):
-            return
-
-        # Anything we don't model destroys its destination register. Being
+        # Anything we don't model destroys what it writes: _apply drops it. Being
         # conservative here is what keeps false references out of the graph.
-        if ppc.writes_rt(ins):
-            regs.set(ins.rt, None)
 
     def _apply_load(self, ins: ppc.Insn, regs: RegisterFile, fn: Function) -> None:
         # The TOC restore idiom. On PPC64 ELFv1 a call that may cross modules
@@ -1114,8 +1138,8 @@ class CodeAnalyzer:
         #
         # With more than one TOC in the module, "re-seed" means *this*
         # function's own TOC, the one it entered with, never a global one.
-        writes_rt = ppc.writes_rt(ins)  # not for lfs, lfd: those fill a float register
-        if writes_rt and ins.rt == 2 and ins.ra == 1 and self._cur_toc is not None:
+        fills_gpr = ins.mnemonic not in ppc.FLOAT_FORMS
+        if fills_gpr and ins.rt == 2 and ins.ra == 1 and self._cur_toc is not None:
             regs.set(2, self._cur_toc)
             return
 
@@ -1129,14 +1153,11 @@ class CodeAnalyzer:
                 )
                 fn.data_refs.add(ea)
                 # Follow one level: a TOC slot almost always holds a pointer.
-                if writes_rt and ins.width in (4, 8):
+                if fills_gpr and ins.width in (4, 8):
                     pointed = self.space.try_u32(ea if ins.width == 4 else ea + 4)
                     if pointed and self.space.is_mapped(pointed):
                         regs.set(ins.rt, pointed)
                         self._record_data(ins.addr, pointed, fn, kind=REF_INDIRECT)
-                        return
-        if writes_rt:
-            regs.set(ins.rt, None)
 
     def _apply_load_indexed(
         self, ins: ppc.Insn, regs: RegisterFile, fn: Function, state: _FlowState
@@ -1145,7 +1166,7 @@ class CodeAnalyzer:
         a = 0 if ins.ra == 0 else regs.get(ins.ra)
         b = regs.get(ins.rb)
         update = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra != 0
-        writes_rt = ppc.writes_rt(ins)  # not for lfsx, lfdx
+        fills_gpr = ins.mnemonic not in ppc.FLOAT_FORMS
         if a is not None and b is not None:
             ea = (a + b) & 0xFFFFFFFF
             value = None
@@ -1154,14 +1175,12 @@ class CodeAnalyzer:
                 fn.data_refs.add(ea)
                 if ins.width in (4, 8):
                     value = self.space.try_u32(ea if ins.width == 4 else ea + 4)
-            if writes_rt:
+            if fills_gpr:
                 regs.set(ins.rt, value)
             if update:
                 regs.set(ins.ra, ea)
             return
-        if not writes_rt:
-            if update:
-                regs.set(ins.ra, None)
+        if not fills_gpr:
             return
         # One side known and pointing at memory, the other unknown: an indexed
         # read out of a table. This is the jump table read of a switch.
@@ -1173,9 +1192,6 @@ class CodeAnalyzer:
             signed = ins.mnemonic in ("lwax", "lwaux", "lhax", "lhaux")
             count = state.index_count(index_reg)
             state.mark(ins.rt, (table, False, signed, ins.width, count))
-        regs.set(ins.rt, None)
-        if update:
-            regs.set(ins.ra, None)
 
     # -- switch tables and function pointers --------------------------------
 

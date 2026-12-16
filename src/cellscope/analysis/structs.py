@@ -466,6 +466,12 @@ class StructRecoverer:
             for table in (taint, parent, loaded_from, moved):
                 table.pop(reg, None)
 
+        fresh: Set[int] = set()  # registers step() gave a new meaning
+
+        def renew(reg: int) -> None:
+            forget(reg)
+            fresh.add(reg)
+
         def forget_moved_since(addr: int) -> None:
             for r in [r for r, at in moved.items() if at >= addr]:
                 forget(r)
@@ -474,7 +480,7 @@ class StructRecoverer:
             """*reg* now holds what *src* held, plus *by*."""
             old = [(table, table.get(src)) for table in (taint, parent)]
             field, since = loaded_from.get(src), moved.get(src)
-            forget(reg)
+            renew(reg)
             for table, t in old:
                 if t is not None and 0 <= t.offset + by < MAX_SANE_OFFSET:
                     table[reg] = _Taint(t.offset + by, t.depth)
@@ -485,7 +491,7 @@ class StructRecoverer:
             if since is not None and (reg in taint or reg in parent):
                 moved[reg] = since
 
-        for ins in insns:
+        def step(ins: ppc.Insn) -> None:
             if ins.addr in jumped_from:
                 forget_moved_since(jumped_from[ins.addr])
             if ins.addr in merge_points:
@@ -496,20 +502,19 @@ class StructRecoverer:
                 loaded_from.clear()
 
             cat = ins.category
-            writes_rt = ppc.writes_rt(ins)
+            fills_gpr = cat == ppc.CAT_LOAD and ins.mnemonic not in ppc.FLOAT_FORMS
             # lwzu r9, 4(r3) and stwu r9, 4(r3) leave r3 + 4 in r3.
             moves_base = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1)
 
             # -- following a pointer field into the child struct -----------
             if via_field is not None and cat == ppc.CAT_LOAD and ins.ra in parent:
                 p = parent[ins.ra]
-                if writes_rt:
-                    forget(ins.rt)
                 if moves_base:
                     put(ins.ra, ins.ra, ins.imm, ins.addr)
-                if writes_rt and p.offset + ins.imm == via_field and ins.width in (4, 8):
+                if fills_gpr and p.offset + ins.imm == via_field and ins.width in (4, 8):
+                    renew(ins.rt)
                     taint[ins.rt] = _Taint(0, p.depth)
-                continue
+                return
 
             # -- loads / stores -------------------------------------------
             if cat in (ppc.CAT_LOAD, ppc.CAT_STORE):
@@ -540,21 +545,18 @@ class StructRecoverer:
                     # field it came from holds a pointer. Record that, but do not
                     # invent an access at the far end: we do not know that type.
                     layout.pointer_offsets.add(loaded_from[ins.ra])
-                if writes_rt:
-                    forget(ins.rt)
-                    if field is not None:
-                        loaded_from[ins.rt] = field
+                if fills_gpr and field is not None:
+                    renew(ins.rt)
+                    loaded_from[ins.rt] = field
                 if moves_base:
                     put(ins.ra, ins.ra, ins.imm, ins.addr)
-                continue
+                return
 
             # -- pointer arithmetic ---------------------------------------
             if cat == ppc.CAT_IMM and ins.mnemonic == "addi":
-                if ins.ra == 1:
-                    forget(ins.rt)  # an address on the stack
-                else:
+                if ins.ra != 1:  # r1: an address on the stack
                     put(ins.rt, ins.ra, ins.imm, ins.addr)
-                continue
+                return
 
             if ins.mnemonic == "mulli":
                 # `index * N` is how array element addresses are formed; N is a
@@ -562,20 +564,16 @@ class StructRecoverer:
                 n = ins.imm
                 if 8 <= n <= MAX_STRUCT_SIZE:
                     layout.size_hints[n] = layout.size_hints.get(n, 0) + 1
-                forget(ins.rt)
-                continue
+                return
 
             if cat == ppc.CAT_ROTATE and ins.preserved_mask >= 0xFFFFFFFF:
                 # A zero-extending clrldi preserves a pointer; carry the taint.
                 put(ins.rt, ins.ra, 0, ins.addr)
-                continue
-
-            if cat == ppc.CAT_COMPARE:
-                continue
+                return
 
             if ins.mnemonic == "mr":
                 put(ins.rt, ins.ra, 0, ins.addr)
-                continue
+                return
 
             # -- calls: propagate into the callee --------------------------
             if cat == ppc.CAT_BRANCH and ins.link and ins.target is not None:
@@ -591,7 +589,7 @@ class StructRecoverer:
                         if r not in CALLEE_SAVED:
                             del table[r]
                 loaded_from.clear()
-                continue
+                return
 
             if cat == ppc.CAT_BRANCH_REG and ins.link:
                 for table in (taint, parent):
@@ -599,19 +597,19 @@ class StructRecoverer:
                         if r not in CALLEE_SAVED:
                             del table[r]
                 loaded_from.clear()
-                continue
+                return
 
             if cat in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND):
                 if ins.target is not None and ins.target <= ins.addr:
                     forget_moved_since(ins.target)  # the end of a loop
-                continue
 
-            # Anything unmodelled destroys its destination. lwzux, stwux and the
-            # like also move the base by an amount that is not known here.
-            if writes_rt:
-                forget(ins.rt)
-            if moves_base:
-                forget(ins.ra)
+        for ins in insns:
+            fresh.clear()
+            step(ins)
+            # What it wrote and step did not work out is unknown from here on:
+            # lwzux moves its base by an amount nobody knows, lmw loads them all.
+            for reg in ppc.writes(ins).gpr - fresh:
+                forget(reg)
 
     # -- aggregation --------------------------------------------------------
 

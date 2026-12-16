@@ -294,10 +294,7 @@ def _writes_r11(ins) -> bool:
     """Whether a decoded instruction can change ``r11``."""
     from ..analysis import ppc
 
-    if ppc.writes_rt(ins) and ins.rt == 11:
-        return True
-    # lwzu, stdu and the like move their base register too.
-    return ins.mnemonic in ppc.UPDATE_FORMS and ins.ra == 11
+    return 11 in ppc.writes(ins).gpr
 
 
 def _number_on_every_path(space, lo: int, hi: int, sc_addr: int) -> Optional[int]:
