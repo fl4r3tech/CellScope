@@ -341,7 +341,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 482 now, and both runners pass 482 of 482 with
+after that added more tests. There are 485 now, and both runners pass 485 of 485 with
 0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -723,11 +723,14 @@ Programs that were analyzed or imported wrong:
   point's 32 bit descriptor, a bad one or padding can be at any position, and the
   descriptors around it are still found. No program tested has one in the middle.
 - **`bl .+4` followed by `mflr` is not a call.** It is how code reads its own address.
-  CellScope made a function at the `mflr` and cut the one around it in two. No program
-  tested has it.
+  CellScope made a function at the `mflr` and cut the one around it in two. A function
+  right behind its caller, which keeps `lr` in a register while it calls something, is
+  still a function. No program tested has either.
+- **A `bc` that always branches is a jump.** The word behind it counted as code that runs,
+  so an `sc` word in data there became a syscall site. No program tested has one.
 - **Text that runs into the end of a segment is not a string.** 62 references in the 14
   PSL1GHT programs were marked as strings and are plain data.
-- **An SDK-built PRX that you load into Ghidra by hand is put right by the scripts.**
+- **The scripts can put an SDK-built PRX right that you load into Ghidra by hand.**
   Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
   `PS3_ImportSymbols.py` now move them first, also when auto-analysis ran before. They
   move imported labels and functions. The following results were measured with
@@ -785,6 +788,12 @@ Corrected while this release was in review:
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
+- **A fourth review** gave 15 more, 4 of them blocking. 3 of those are fixed: the `bc` that
+  always branches, the function right behind its caller, and the PRX repair, which deleted
+  data that you could have made yourself. The last one is open: after an `sc`, CellScope
+  still holds what `r3` had before, so a switch on the result of a syscall can get the
+  bound of an older value. No switch in the 24 programs changed when that was tried. The
+  other 11 are open too, most of them about what `check_references.py` proves.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
@@ -882,7 +891,7 @@ Running this on the 24 programs turned up more bugs in CellScope that you didn't
 - In the body of a loop CellScope could use what a register held before the loop's test changed it. 19 references of the retail game pointed at the wrong address because of that.
 - The `struct` command gave wrong field offsets after loads like `lwzu`, which also move their base register, and where two paths of a function meet.
 - On PSL1GHT programs the entry point was given as the address of its descriptor and not of the code.
-- If you load an SDK-built PRX into Ghidra by hand, the scripts now move the symbols that Ghidra misplaces, 1,446 on the one PRX I tested. Before, only `ghidra-import` got them right.
+- If you load an SDK-built PRX into Ghidra by hand, the scripts now move the symbols that Ghidra misplaces, 1,446 on the one PRX I tested. The data Ghidra put over the code stays unless you pass `--clean-conflicting-data`, because the scripts can't tell it from data of yours. `ghidra-import` gets it right without that.
 
 One change to know about if you run it from a script: `ghidra-import` used to exit with code 0 even when parts of the import failed. Now that's a 1, and a 2 means the import wasn't done. `--allow-errors` brings back the 0 for failed parts.
 
@@ -921,8 +930,9 @@ What changed in this packet because of them:
   before and after are in chunks 7a to 7c3 of [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md).
 * **The known limitations that earlier drafts listed are fixed** (chunk 7e): references
   lost behind float loads, `struct` after a load that moves its base, the entry point of
-  PSL1GHT programs, and an SDK-built PRX loaded into Ghidra by hand. What is left is two
-  facts about the test files, at the end of section 5.
+  PSL1GHT programs, and an SDK-built PRX loaded into Ghidra by hand (since the fourth
+  review only with `--clean-conflicting-data`). What is left is two facts about the test
+  files, at the end of section 5.
 
 A second review, of the branch at `2a09f19`, gave 18 more findings, 3 of them
 blocking: R2-1 to R2-18 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). All 18 were
@@ -932,6 +942,11 @@ A third review, of the branch at `e130b01`, gave 17 more, 4 of them blocking: R3
 R3-17 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). 15 are fixed, the 4 blocking ones among
 them. R3-15 is the text of the pull request, which the maintainer posts. R3-17 is the same
 limit as R2-18. Since R3-5, data references have a second check that anyone can run.
+
+A fourth review, of the branch at `6581e09`, gave 15 more, 4 of them blocking: R4-1 to
+R4-15 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). R4-1, R4-3 and R4-4 are fixed. **R4-2 is
+open and blocking**: a switch bound from before an `sc` outlives it. R4-5 to R4-15 are not
+worked on yet. R4-5 to R4-8 are about what `check_references.py` proves.
 
 | ID | Area | Finding | Severity given | Result |
 |---|---|---|---|---|

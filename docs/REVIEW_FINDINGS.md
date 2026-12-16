@@ -1046,3 +1046,24 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the maintainer to p
 | Loaded by hand, `PS3_ImportSymbols.py` | 26,874 | 827 | 154 | 1,199 pieces |
 
 **What it costs.** Without the option, a PRX loaded by hand is about where it was before L3 was fixed: `PS3_Analyze.py` prints 24 errors and sets up 1 of 4 switch tables. The option is a script argument. The Script Manager in the Ghidra window has no field for one, so there the way to a clean program is `ghidra-import`. The option also has to be there on the first run, because afterwards nothing says where the data was misplaced.
+
+### The last runs of this round
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11, at the commit of R4-4, the last one that changes code. The commit after it changes text only.
+
+| Check | Recorded at `6581e09` | Now |
+|---|---|---|
+| Tests, both runners | 482, 0 skipped | 485, 0 skipped. 3 are new |
+| The 24 files, each field of the analysis | | the same in all 24, so no count changed: functions and their ends, tail calls, references, sites, switch tables, names, call arguments |
+| 22 corpus programs, sites | 982, 982 numbered | the same |
+| `allpaths.py` | 982 of 982, retail game 451 of 451 with the other 2 not settled, SDK-built PRX 7 of 7 | the same |
+| Retail game | 453 sites, 451 numbered, 18,349 functions, 270,159 references, 211 switch tables | the same |
+| SDK-built PRX | 7 sites, 841 functions, 20,026 references, 4 of 4 switch tables | the same |
+| `check_references.py`, the 24 files | 0 different, 0 not settled, 163,562 of 163,872 the same, 310 right on one path | the same |
+| `ghidra-import`, the 24 files | exit code 0, 0 errors | the same |
+| SDK-built PRX loaded by hand | 65,260 instructions | 65,260 with `--clean-conflicting-data`, 27,005 without it (R4-4) |
+| Ghidra smoke test | 71 of 71 | the same |
+
+R4-1 and R4-3 change nothing here because no file has the pattern: none has a `bc` that always branches inside a function, and none has a `bl` that the own address rule answers for.
+
+R4-2 is open and blocking, and R4-5 to R4-15 are not worked on yet.

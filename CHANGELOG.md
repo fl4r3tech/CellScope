@@ -122,11 +122,14 @@ Programs that were analyzed or imported wrong:
   point's 32 bit descriptor, a bad one or padding can be at any position, and the
   descriptors around it are still found. No program tested has one in the middle.
 - **`bl .+4` followed by `mflr` is not a call.** It is how code reads its own address.
-  CellScope made a function at the `mflr` and cut the one around it in two. No program
-  tested has it.
+  CellScope made a function at the `mflr` and cut the one around it in two. A function
+  right behind its caller, which keeps `lr` in a register while it calls something, is
+  still a function. No program tested has either.
+- **A `bc` that always branches is a jump.** The word behind it counted as code that runs,
+  so an `sc` word in data there became a syscall site. No program tested has one.
 - **Text that runs into the end of a segment is not a string.** 62 references in the 14
   PSL1GHT programs were marked as strings and are plain data.
-- **An SDK-built PRX that you load into Ghidra by hand is put right by the scripts.**
+- **The scripts can put an SDK-built PRX right that you load into Ghidra by hand.**
   Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
   `PS3_ImportSymbols.py` now move them first, also when auto-analysis ran before. They
   move imported labels and functions. The following results were measured with
@@ -184,6 +187,12 @@ Corrected while this release was in review:
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
+- **A fourth review** gave 15 more, 4 of them blocking. 3 of those are fixed: the `bc` that
+  always branches, the function right behind its caller, and the PRX repair, which deleted
+  data that you could have made yourself. The last one is open: after an `sc`, CellScope
+  still holds what `r3` had before, so a switch on the result of a syscall can get the
+  bound of an older value. No switch in the 24 programs changed when that was tried. The
+  other 11 are open too, most of them about what `check_references.py` proves.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
