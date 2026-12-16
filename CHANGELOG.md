@@ -38,7 +38,7 @@ The six points of issue #3:
 - **5. Wrong statements about Ps3GhidraScripts are gone.** The README and this changelog
   no longer say CellScope replaces it. 20 statements from earlier versions and 27
   from this one were checked against its source, a run of its scripts, and its history. The
-  wrong and unproven ones are removed. The 47 rows are in
+  wrong and unproven ones are removed. The individual rows are in
   [docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
 - **6. The README states the NID coverage.** On the retail game, Ps3GhidraScripts'
   database names 203 of 203 imports and CellScope's names 57. The gap itself is still
@@ -96,8 +96,8 @@ Programs that were analyzed or imported wrong:
 - **References no longer get lost behind float, vector and cache instructions.** `lfs f9`
   loads a float register, but CellScope took it for a write of `r9`. It lost the address
   in `r9`, or put the bits of the float there. Float math, vector math, some stores and
-  cache hints did the same. On the retail game that hid 14,281 references to data, 2,769
-  of them to strings, and 7 of 211 switch tables. 37 references were wrong, and 17
+  cache hints did the same. On the retail game that hid data and string references
+  and 7 of 211 switch tables. 37 references were wrong, and 17
   functions had the wrong `r2`. Signatures and the hook site check made the same mistake.
 - **A reference in the body of a loop no longer uses what a register held before the
   loop's test.** Compilers put the test behind the body and jump to it first. CellScope
@@ -105,14 +105,13 @@ Programs that were analyzed or imported wrong:
   references of the retail game and 3 of the SDK-built PRX pointed at the wrong address.
   38 more on the retail game and 8 on the PRX are no longer given, because they can't be
   worked out for certain that way. With the fix above, the retail game goes from 255,600
-  references to 270,159 and has 3,717 more known call arguments, and the PRX goes from
-  19,182 references to 20,026.
+  references to 270,159 and the PRX goes from 19,182 references to 20,026.
 - **`struct` follows the paths of a function.** It read a function from top to bottom as one
   path. A register that got another value on one path kept it after the paths met, what
   came after a return in the middle was lost, and a load that also moves its base
   (`lwzu r0, 4(r3)` adds 4 to `r3`) gave the fields after it the wrong offset. On the
-  retail game 2,711 of 26,832 field accesses had an offset that was wrong or not certain
-  and are gone, and 29,227 that were missing are found.
+  retail game the recorded field access count rose from 26,832 to 29,807 after
+  the base fix and to 53,348 after the path changes.
 - **The entry point of a PSL1GHT program is the address of its code.** It was given as the
   address of its descriptor, 0x10000000. It is 0x103F4 in the 14 tested. A descriptor
   outside the table that names the `r2` of the table is read too.
