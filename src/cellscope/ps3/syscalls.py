@@ -314,10 +314,9 @@ def _number_on_every_path(space, lo: int, hi: int, sc_addr: int) -> Optional[int
     insns = {}
     preds: Dict[int, List[int]] = {}
     for x in range(lo, hi, 4):
-        word = space.try_u32(x)
-        if word is None:
+        ins = insns[x] = ppc.decode_at(space.try_u32, x, lo, hi)
+        if ins is None:
             return None
-        ins = insns[x] = ppc.decode(word, x)
         if (ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and not ins.link
                 and ins.target is not None and lo <= ins.target < hi):
             preds.setdefault(ins.target, []).append(x)
@@ -372,10 +371,9 @@ def _reached_from_later(space, lo: int, hi: int, sc_addr: int) -> bool:
     from ..analysis import ppc
 
     for x in range(sc_addr, hi, 4):
-        word = space.try_u32(x)
-        if word is None:
+        ins = ppc.decode_at(space.try_u32, x, lo, hi)
+        if ins is None:
             return True
-        ins = ppc.decode(word, x)
         if (ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and not ins.link
                 and ins.target is not None and lo <= ins.target <= sc_addr):
             return True
@@ -399,11 +397,10 @@ def _follow(analyzer, fn, entries) -> Optional[set]:
         x = stack.pop()
         if x in reached or not fn.start <= x < fn.end:
             continue
-        word = analyzer.space.try_u32(x)
-        if word is None:
+        ins = ppc.decode_at(analyzer.space.try_u32, x, fn.start, fn.end)
+        if ins is None:
             return None
         reached.add(x)
-        ins = ppc.decode(word, x)
         if not ins.link:
             if ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and ins.target is not None:
                 stack.append(ins.target)
@@ -411,7 +408,7 @@ def _follow(analyzer, fn, entries) -> Optional[set]:
                 if x not in cases:
                     return None
                 stack.extend(cases[x])
-            if (ins.category == ppc.CAT_BRANCH or word == TRAP_INSN
+            if (ins.category == ppc.CAT_BRANCH or ins.raw == TRAP_INSN
                     or (ins.category == ppc.CAT_BRANCH_REG and ins.branches_always)):
                 continue
         stack.append(x + 4)

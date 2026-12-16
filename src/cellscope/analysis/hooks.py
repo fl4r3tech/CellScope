@@ -119,15 +119,18 @@ def assess_patch_site(
         out.reasons.append("cannot read the patch region")
         return out
 
-    for ins in ppc.decode_stream(data, addr):
+    for ins in ppc.decode_stream(data, addr, space.try_u32):
         pi = not ins.embeds_address
         note = ""
-        reloc = ins.mnemonic in RELOCATABLE
+        # A bl that reads its own address would read the trampoline's there.
+        reloc = ins.mnemonic in RELOCATABLE and not ins.own_address
         if ins.category == ppc.CAT_BRANCH_REG:
             note = "register-indirect: position-independent"
         elif ins.embeds_address and ins.target is not None:
             note = f"target 0x{ins.target:08X}"
-            if not reloc:
+            if ins.own_address:
+                note += " (reads its own address)"
+            elif not reloc:
                 note += " (absolute form)"
         elif ins.category in (ppc.CAT_LOAD, ppc.CAT_STORE) and ins.ra == 2:
             note = "TOC-relative: position-independent (r2 is preserved)"

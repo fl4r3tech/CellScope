@@ -750,7 +750,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | R3-11 | 7a, `_start` | Without sections, the 32-bit entry descriptor is found at the end of the table only | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: with the entry at the first or a middle position, `_start` was found and the other four descriptors and their syscall owners were not. Cause: the table was grown from the entry point with one slot at a time, and the odd slot ended it on both sides. Fix: one way of growing a table, for every position and every odd slot. See below |
 | R3-12 | L3, PRX symbols | Both scripts remove "Bad Instruction" marks in the whole program, also where nothing was moved | should fix | **confirmed**, fixed | Reproduced at `e130b01` in both scripts: a mark at 0x300 went, though nothing near it was moved. Fix: class C below |
 | R3-13 | 7c, exit codes | An `OSError` that names a file leaves `ghidra-import` as a traceback | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: `OSError(28, "No space left on device", "sample.relocated.elf")` left `ghidra-import` as a traceback, which gives exit code 1, and that says "finished". Cause: `main` caught four kinds of `OSError` by name. Fix: it catches all of them, for every command. See R3-13 below |
-| R3-14 | 7c3, `split_overruns` | `bl .+4` followed by `mflr` is taken for a call, so the function is cut in two | should fix | pending, chunk 9 |  |
+| R3-14 | 7c3, `split_overruns` | `bl .+4` followed by `mflr` is taken for a call, so the function is cut in two | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: a 20-byte function that starts with `bl .+4; mflr r9` became one of 4 bytes and one of 16. Cause: every `bl` was a call. Fix: one that only reads its own address is a jump inside the function, for every part that follows code. See R3-14 below |
 | R3-15 | R2-17, PR text | The text of pull request 4 is out of date | should fix | pending, chunk 9 | The maintainer posts it |
 | R3-16 | Public claims | README, CHANGELOG and the reply say more than was measured | should fix | **confirmed**, fixed | Right. The syscall and reference claims in the v0.6.2 section, the feature list of the README and the reply now give a count and the number of programs it comes from: 1,442 sites, 1,440 numbered, 24 programs. `tests/test_review3_claims.py` fails when "all" or "every" comes back into those three texts. Three quotes in the claims file changed with them |
 | R3-17 | R2-18, evidence | The PRX, the 20 corpus programs that are not in the repository and the Ghidra runs can't be repeated by a reviewer | minor | pending, chunk 9 |  |
@@ -891,3 +891,15 @@ Both are in the code that finds the descriptor table (`ps3/opd.py`), so they are
 **Test.** `tests/test_review3_os_errors.py`, 4 plain tests, all failing at `f0efea4`: 15 errors through `ghidra-import` with and without `--allow-errors` and through another command, a stdout that can't be written, and a real closed pipe.
 
 **Runs.** The analysis code is not touched, so the counts, the sites and the `allpaths.py` results of the 24 files are as after R3-11.
+
+### R3-14: a `bl` that is no call
+
+**Fix.** `bl` is the one way to get the address of running code on PowerPC, with `mflr` at the next instruction or behind a little data. `loads_own_address` in `analysis/ppc.py` tells that from a call by what the code at the target does with `lr`: a function stores it where the ABI keeps a return address, or goes back through it. Such a `bl` is then read as a jump: no call, no new function, no cut in `split_overruns`, data between it and the `mflr` is not code, and what `r3` to `r12` hold is kept. The code walk, `struct`, the call sites, the syscall sites and the hook check all see it that way, and the hook check refuses to move one. A target that has a descriptor or a symbol, or that something else calls, stays a function.
+
+`bcl 20,31`, the other form compilers use, was never taken for a call.
+
+`allpaths.py` still counts such a `bl` as a call, so it would leave a number in front of one unsettled.
+
+**Test.** `tests/test_review3_own_address.py`, 7 plain tests, 4 fail at `f0efea4`. The other three hold calls that must stay calls: of the very next function, saved in four ways, of a small function that returns its caller's address, and of a target known as a function. The Rust test of chunk 7c3 passes as before.
+
+**Runs.** All 24 files are the same in every field, and `struct` gives the same accesses as after R3-8. A search of their code for a `bl` with an `mflr` at most 1 KB ahead found only real calls, so none of them has this form. Sites and `allpaths.py` results are unchanged.

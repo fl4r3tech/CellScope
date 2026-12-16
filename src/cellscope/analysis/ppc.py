@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-from typing import Dict, FrozenSet, List, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, FrozenSet, List, NamedTuple, Optional, Tuple
 
 # ---------------------------------------------------------------------------
 # Field helpers
@@ -205,6 +205,9 @@ class Insn:
     sh: int = 0  # rotate amount (rotate forms)
     mb: int = 0  # mask begin (rotate forms)
     me: int = 0  # mask end (32-bit rotate forms)
+    # A bl that only puts its own address in lr, see loads_own_address. It is
+    # a jump inside the function, so ``link`` is false: nothing is called.
+    own_address: bool = False
 
     @property
     def preserved_mask(self) -> int:
@@ -722,12 +725,110 @@ def on_the_ppu(ins: Insn) -> bool:
     return _what_it_writes(ins.raw) is not None
 
 
-def decode_stream(data: bytes, base_addr: int = 0) -> List[Insn]:
-    """Decode a whole byte range. ``len(data)`` should be a multiple of 4."""
+#: How far ahead of a ``bl`` its ``mflr`` may be, and how much code behind that
+#: is read to tell the two from a call.
+_OWN_ADDRESS_REACH = 0x80
+_OWN_ADDRESS_LOOK = 64
+
+Reader = Callable[[int], Optional[int]]  # address -> instruction word
+
+
+def loads_own_address(ins: Insn, read: Reader) -> bool:
+    """Whether *ins* is a ``bl`` that calls nothing and only reads where it is.
+
+    ``bl`` is the one way to get the address of the running code on PowerPC::
+
+        bl   .+4                    bl   1f
+        mflr r9                     .long table - .
+                                1:  mflr r9
+
+    The target is the next instruction, or sits behind a little data, and it is
+    an ``mflr``. Most functions start with ``mflr`` as well, so the code behind
+    it decides: a function keeps the return address, in the caller's frame or by
+    going back through ``lr``, and here it is used as an address.
+    """
+    if not (ins.category == CAT_BRANCH and (ins.raw & 3) == 1 and ins.target is not None):
+        return False
+    gap = ins.target - ins.end
+    if not 0 <= gap <= _OWN_ADDRESS_REACH:
+        return False
+    word = read(ins.target)
+    if word is None or (word & 0xFC1FFFFF) != 0x7C0802A6:  # mflr
+        return False
+    reg, frame = rt(word), 0
+    code = []
+    for k in range(1, _OWN_ADDRESS_LOOK):
+        word = read(ins.target + 4 * k)
+        if word is None:
+            break
+        code.append(decode(word, ins.target + 4 * k))
+
+    # Saved where a function saves its return address?
+    used = reg != 0  # r0 can't be a base: it has to be copied or added first
+    for nxt in code:
+        if nxt.category == CAT_STORE and nxt.ra == 1:
+            if nxt.rt == reg and (reg == 0 or nxt.imm == frame + 16):
+                return False
+            if nxt.rt == 1 and nxt.mnemonic in ("stdu", "stwu"):
+                frame = -nxt.imm
+        if opcd(nxt.raw) == 31 and 0 in (nxt.ra, nxt.rb) and nxt.mnemonic in ("mr", "add"):
+            used = True
+        if reg in writes(nxt).gpr or nxt.category in (CAT_BRANCH, CAT_BRANCH_COND, CAT_BRANCH_REG):
+            break
+    if not used:
+        return False
+    if gap == 0:
+        return True  # a return to the next instruction would go round for ever
+    for nxt in code:
+        if nxt.mnemonic == "mtlr" and nxt.rt == reg:
+            return False  # kept in a register, and put back to return
+        if "lr" in writes(nxt).special:
+            return True  # lr is taken for something else, so it was no way back
+        if nxt.category in (CAT_BRANCH, CAT_BRANCH_REG):
+            return False  # goes back through lr, or on to somewhere else
+    return False
+
+
+def decode_at(read: Reader, addr: int, lo: int, hi: int) -> Optional[Insn]:
+    """The instruction at *addr* of a function that is ``[lo, hi)``, or ``None``.
+
+    Use this, or :func:`decode_stream`, to follow code: they know a ``bl`` that
+    is no call. :func:`decode` sees one word and can't.
+    """
+    word = read(addr)
+    if word is None:
+        return None
+    ins = decode(word, addr)
+    if ins.link and ins.target is not None and lo <= ins.target < hi:
+        _settle_link(ins, read)
+    return ins
+
+
+def _settle_link(ins: Insn, read: Reader) -> None:
+    if loads_own_address(ins, read):
+        ins.own_address, ins.link = True, False
+
+
+def decode_stream(data: bytes, base_addr: int = 0, read: Optional[Reader] = None) -> List[Insn]:
+    """Decode a whole byte range. ``len(data)`` should be a multiple of 4.
+
+    *read* gives the words behind the end, for a range that is cut somewhere in
+    the middle of a function.
+    """
     out = []
     for off in range(0, len(data) - 3, 4):
         word = int.from_bytes(data[off : off + 4], "big")
         out.append(decode(word, base_addr + off))
+
+    def word_at(addr: int) -> Optional[int]:
+        i = (addr - base_addr) >> 2
+        if 0 <= i < len(out):
+            return out[i].raw
+        return read(addr) if read is not None else None
+
+    for ins in out:
+        if ins.link and ins.category == CAT_BRANCH:
+            _settle_link(ins, word_at)
     return out
 
 

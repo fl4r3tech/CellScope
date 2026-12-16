@@ -523,7 +523,7 @@ class CodeAnalyzer:
         data = self.space.try_read(start, end - start)
         if data is None:
             return []
-        out = ppc.decode_stream(data, start)
+        out = ppc.decode_stream(data, start, self.space.try_u32)
         if end - start <= 0x400:
             self._code_cache[key] = out
         return out
@@ -766,6 +766,9 @@ class CodeAnalyzer:
                     self._finish(fn)
                     return fn
                 fn.insn_count += 1
+                if ins.own_address and self._is_other_entry(ins.target, start):
+                    # Something else says a function starts there: it is a call.
+                    ins = dataclasses.replace(ins, own_address=False, link=True)
 
                 # A merge point invalidates most register knowledge. Range
                 # checks survive when every real way in agrees.
