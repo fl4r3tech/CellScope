@@ -790,12 +790,18 @@ def loads_own_address(ins: Insn, read: Reader) -> bool:
         return False
     if gap == 0:
         return True  # a return to the next instruction would go round for ever
+    saved = {reg}
     for nxt in code:
-        if nxt.mnemonic == "mtlr" and nxt.rt == reg:
-            return False  # kept in a register, and put back to return
+        if nxt.mnemonic == "mtlr" and nxt.rt in saved:
+            return False  # the saved return address, possibly copied through mr
         if nxt.link:
             continue  # a nested call only borrows lr until it returns
-        if "lr" in writes(nxt).special:
+        copied = nxt.mnemonic == "mr" and nxt.ra in saved
+        written = flow_writes(nxt)
+        saved.difference_update(written.gpr)
+        if copied:
+            saved.add(nxt.rt)
+        if "lr" in written.special:
             return True  # lr is taken for something else, so it was no way back
         if nxt.category in (CAT_BRANCH, CAT_BRANCH_REG):
             return False  # goes back through lr, or on to somewhere else
