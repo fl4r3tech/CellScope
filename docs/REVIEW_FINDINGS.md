@@ -751,9 +751,9 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 | R3-12 | L3, PRX symbols | Both scripts remove "Bad Instruction" marks in the whole program, also where nothing was moved | should fix | **confirmed**, fixed | Reproduced at `e130b01` in both scripts: a mark at 0x300 went, though nothing near it was moved. Fix: class C below |
 | R3-13 | 7c, exit codes | An `OSError` that names a file leaves `ghidra-import` as a traceback | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: `OSError(28, "No space left on device", "sample.relocated.elf")` left `ghidra-import` as a traceback, which gives exit code 1, and that says "finished". Cause: `main` caught four kinds of `OSError` by name. Fix: it catches all of them, for every command. See R3-13 below |
 | R3-14 | 7c3, `split_overruns` | `bl .+4` followed by `mflr` is taken for a call, so the function is cut in two | should fix | **confirmed**, fixed | Reproduced at `f0efea4`: a 20-byte function that starts with `bl .+4; mflr r9` became one of 4 bytes and one of 16. Cause: every `bl` was a call. Fix: one that only reads its own address is a jump inside the function, for every part that follows code. See R3-14 below |
-| R3-15 | R2-17, PR text | The text of pull request 4 is out of date | should fix | pending, chunk 9 | The maintainer posts it |
+| R3-15 | R2-17, PR text | The text of pull request 4 is out of date | should fix | **confirmed**, text ready, not posted | The text in pull request 4 is the maintainer's to post. The new one is written and has the numbers of chunk 9. Nothing in the repository can settle this row |
 | R3-16 | Public claims | README, CHANGELOG and the reply say more than was measured | should fix | **confirmed**, fixed | Right. The syscall and reference claims in the v0.6.2 section, the feature list of the README and the reply now give a count and the number of programs it comes from: 1,442 sites, 1,440 numbered, 24 programs. `tests/test_review3_claims.py` fails when "all" or "every" comes back into those three texts. Three quotes in the claims file changed with them |
-| R3-17 | R2-18, evidence | The PRX, the 20 corpus programs that are not in the repository and the Ghidra runs can't be repeated by a reviewer | minor | pending, chunk 9 |  |
+| R3-17 | R2-18, evidence | The PRX, the 20 corpus programs that are not in the repository and the Ghidra runs can't be repeated by a reviewer | minor | **confirmed**, a limit | The PRX and the retail game can't be shared, and the other 20 corpus programs are not in this branch, so this can't be fixed here. The same limit as R2-18. What can be repeated grew: `check_references.py` on the two open source programs (R3-5), with the expected numbers in VERIFICATION, section 8. The Ghidra smoke test needs only Ghidra |
 
 ### Class A: which registers an instruction writes
 
@@ -761,7 +761,7 @@ A third outside review, of the branch at `e130b01`, gave 17 findings, 4 of them 
 
 **Fix.** One table in `analysis/ppc.py` has an entry for each instruction of the PPU: general, float and vector registers, condition fields, `lr`, `ctr` and `xer`. `ppc.writes` reads it. The parts that track registers (the code walk with its switch bounds, call arguments, syscall numbers, `struct`, signatures, hook sites) no longer decide what is written. Each works out the values it can, and everything else in the table's answer is dropped for it, so an instruction it has no rule for can't leave an old value behind. A word that is no PPU instruction counts as a write of whatever its fields could name. FPSCR, VSCR and MSR are not in the table, because nothing here tracks them.
 
-**Test.** `tests/test_review3_register_writes.py`, 12 plain tests. All fail at `e130b01`: 10 on a wrong result, and 2 because there was no `ppc.writes` to ask. One compares the table with Capstone 6.0.0a11 over every primary and extended opcode, 14 sets of register fields for the plain opcodes and 8 for the others, 101,588 words: the sets are equal for each word both know, none missing and none extra. `tests/capstone_writes.py` lists the six places where Capstone's own answer is completed from the manual. Capstone can't decode 12 of the table's instructions (`lvlx`, `lvrx`, `stvlx`, `stvrx` and their `l` forms, `lswx`, `stswx`, `eciwx`, `ecowx`). Their registers are in the test by hand. The 491 names Capstone knows and the table does not are in `tests/data/not_on_the_ppu.txt`, and the test fails when one is added or lost.
+**Test.** `tests/test_review3_register_writes.py`, 12 plain tests. All fail at `e130b01`: 10 on a wrong result, and 2 because there was no `ppc.writes` to ask. One compares the table with Capstone 6.0.0a11 over every primary and extended opcode, 14 sets of register fields for the plain opcodes and 8 for the others, 101,588 words: the sets are equal for each word both know, none missing and none extra. `tests/capstone_writes.py` lists the six places where Capstone's own answer is completed from the manual. Capstone can't decode 12 of the table's instructions (`lvlx`, `lvrx`, `stvlx`, `stvrx` and their `l` forms, `lswx`, `stswx`, `eciwx`, `ecowx`). Their registers are in the test by hand, from the manuals listed in chunk 9. The 491 names Capstone knows and the table does not are in `tests/data/not_on_the_ppu.txt`, and the test fails when one is added or lost.
 
 **Runs, `e130b01` and after**, every field of the analysis of all 24 files.
 
@@ -938,3 +938,28 @@ The script works out more than CellScope does: 13,781 addresses in the retail ga
 **Counts that changed.** Retail game, all kinds of references: 270,216 to 270,159. Of the 57 that went, 19 were wrong, 14 could not be settled by the script either, 2 were right on one path, and 22 were right but rest on a register that the rest of the function writes on some way there. 109 of its 64,795 calls changed: 61 known arguments are gone, of which 3 were wrong, 4 right, 2 right on one path and 52 could not be settled, and 63 lists of float registers are shorter. SDK-built PRX: 20,037 to 20,026, 3 of the 11 wrong and 8 right. PSL1GHT programs: the same number, 4 or 7 in each with another kind. Rust programs: no difference. Sites, `allpaths.py` results, functions, names and switch tables are the same in all 24 files.
 
 **Tests.** `tests/test_review3_stale_registers.py`, 8 plain tests, 6 fail at `f0efea4`. `tests/test_review3_check_references.py`, 4 tests of the script: it imports nothing of CellScope, the two open source programs in the repository agree, and it sees a moved address, a wrong kind, a wrong `r2` and a wrong switch table.
+
+### The 12 instructions Capstone can't decode, and where they are documented
+
+The opcodes and registers in the table of `analysis/ppc.py` were compared with these pages. The primary opcode is 31 for each. They agree.
+
+| Instruction | Extended opcode | Writes | Manual, section and page |
+|---|---|---|---|
+| `lvlx` | 519 | `vD` | VMX, 6.2, page 123 |
+| `lvlxl` | 775 | `vD` | VMX, 6.2, page 124 |
+| `lvrx` | 551 | `vD` | VMX, 6.2, page 125 |
+| `lvrxl` | 807 | `vD` | VMX, 6.2, page 126 |
+| `stvlx` | 647 | no register | VMX, 6.2, page 137 |
+| `stvlxl` | 903 | no register | VMX, 6.2, page 138 |
+| `stvrx` | 679 | no register | VMX, 6.2, page 139 |
+| `stvrxl` | 935 | no register | VMX, 6.2, page 140 |
+| `lswx` | 533 | as many registers from `rD` on as `XER` says, so the table counts all 32 | Book I, 3.3.6, page 48 |
+| `stswx` | 661 | no register | Book I, 3.3.6, page 49 |
+| `eciwx` | 310 | `rD` | Book II, 5.1.1, page 34 |
+| `ecowx` | 438 | no register | Book II, 5.1.1, page 34 |
+
+* VMX: IBM, *PowerPC Microprocessor Family: Vector/SIMD Multimedia Extension Technology Programming Environments Manual*, version 2.07c, October 26, 2006 ([PDF](https://arcb.csc.ncsu.edu/~mueller/cluster/ps3/SDK3.0/docs/arch/vector_simd_pem_v_2.07c_26Oct2006_cell.pdf)). It says these eight exist on the Cell Broadband Engine only.
+* Book I: IBM, *PowerPC User Instruction Set Architecture*, version 2.02, January 28, 2005 ([PDF](https://arcb.csc.ncsu.edu/~mueller/cluster/ps3/SDK3.0/docs/arch/PPC_Vers202_Book1_public.pdf)).
+* Book II: IBM, *PowerPC Virtual Environment Architecture*, version 2.02, January 28, 2005 ([PDF](https://wiki.raptorcs.com/w/images/b/be/PPC_Vers202_Book2_public.pdf)).
+
+The pages are the ones printed on them.

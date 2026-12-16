@@ -46,7 +46,7 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`fe6f829`). The fixes
-after that added more tests. There are 436 now, and both runners pass 436 of 436 with
+after that added more tests. There are 482 now, and both runners pass 482 of 482 with
 0 skipped ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for

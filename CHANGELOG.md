@@ -96,19 +96,36 @@ Programs that were analyzed or imported wrong:
 - **References no longer get lost behind float, vector and cache instructions.** `lfs f9`
   loads a float register, but CellScope took it for a write of `r9`. It lost the address
   in `r9`, or put the bits of the float there. Float math, vector math, some stores and
-  cache hints did the same. On the retail game that hid 14,285 references to data, 2,769
-  of them to strings, 3,677 known call arguments and 7 of 211 switch tables.
-  37 references were wrong, and 17 functions had the wrong `r2`. The 14,285 are now
-  found, the 37 are gone, and the 17 have the `r2` their callers use. The retail game
-  goes from 255,600 references to 270,216, and the SDK-built PRX from 19,182 to
-  20,037. Signatures and the hook site check made the same mistake.
-- **`struct` follows a base register that moves.** `lwzu r0, 4(r3)` also adds 4 to `r3`.
-  `struct` ignored that, so the fields read after it got the wrong offset. On the retail
-  game 2,485 of 26,832 field accesses were at a wrong offset and 5,632 right ones were
-  missing. When a loop moves the register an unknown number of times, `struct` now stops
-  using it.
+  cache hints did the same. On the retail game that hid 14,281 references to data, 2,769
+  of them to strings, and 7 of 211 switch tables. 37 references were wrong, and 17
+  functions had the wrong `r2`. Signatures and the hook site check made the same mistake.
+- **A reference in the body of a loop no longer uses what a register held before the
+  loop's test.** Compilers put the test behind the body and jump to it first. CellScope
+  read from top to bottom and did not see that the test had changed the register. 19
+  references of the retail game and 3 of the SDK-built PRX pointed at the wrong address.
+  38 more on the retail game and 8 on the PRX are no longer given, because they can't be
+  worked out for certain that way. With the fix above, the retail game goes from 255,600
+  references to 270,159 and has 3,717 more known call arguments, and the PRX goes from
+  19,182 references to 20,026.
+- **`struct` follows the paths of a function.** It read a function from top to bottom as one
+  path. A register that got another value on one path kept it after the paths met, what
+  came after a return in the middle was lost, and a load that also moves its base
+  (`lwzu r0, 4(r3)` adds 4 to `r3`) gave the fields after it the wrong offset. On the
+  retail game 2,711 of 26,832 field accesses had an offset that was wrong or not certain
+  and are gone, and 29,227 that were missing are found.
 - **The entry point of a PSL1GHT program is the address of its code.** It was given as the
-  address of its descriptor, 0x10000000. It is 0x103F4 in the 14 tested.
+  address of its descriptor, 0x10000000. It is 0x103F4 in the 14 tested. A descriptor
+  outside the table that names the `r2` of the table is read too.
+- **An address in code is not taken for `r2`**, whichever part of the file it comes from:
+  the descriptors, the entry point, the module information or the `.toc` section.
+- **Without a section table, one odd entry no longer ends the descriptor table.** The entry
+  point's 32 bit descriptor, a bad one or padding can be at any position, and the
+  descriptors around it are still found. No program tested has one in the middle.
+- **`bl .+4` followed by `mflr` is not a call.** It is how code reads its own address.
+  CellScope made a function at the `mflr` and cut the one around it in two. No program
+  tested has it.
+- **Text that runs into the end of a segment is not a string.** 62 references in the 14
+  PSL1GHT programs were marked as strings and are plain data.
 - **An SDK-built PRX that you load into Ghidra by hand is put right by the scripts.**
   Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
   `PS3_ImportSymbols.py` now move them first, also when auto-analysis ran before. They
@@ -145,8 +162,9 @@ Corrected while this release was in review:
   - The check against RPCS3's names accepts only one leading underscore more or less, or
     a version number at the end. Before, digits at the end were enough to pass.
 - **A third review** gave 17 more. Two of its blocking findings were faults that the
-  fixes above had made. 8 are fixed so far,
-  this text among them:
+  fixes above had made. 15 are fixed, this text among them. One is the text of the pull
+  request, and one is the limit on what others can check, below. The bugs that programs
+  can run into are listed above. The rest:
   - One table says which registers an instruction writes, and the parts that track
     registers use it. Before, `lmw` and `lswi` could leave a stale number in `r11`, and
     `lfsu` could leave a switch with too few cases. The table was compared with
@@ -157,6 +175,11 @@ Corrected while this release was in review:
     on the retail game and 3 in each of the 14 PSL1GHT programs.
   - A word that another function only reads is not taken for code. No `sc` site in the
     24 programs changed.
+  - Data references now have a second check that anyone can run,
+    `tools/verification/check_references.py`. It shares no code with CellScope. It found 84
+    wrong references in the 24 programs, the 22 and the 62 above. Now it gives the same
+    address for 163,562 of 163,872. For the other 310 it finds CellScope's address on one
+    path and something else on another.
   - The scripts that repair an SDK-built PRX could delete data of a type whose name
     starts with `undefined`, and error marks far from what they moved. They now record
     the addresses they free and stay within them.
@@ -173,8 +196,8 @@ Corrected while this release was in review:
   on their own files.
 - **Two open source programs in `tests/corpus/`**, one Rust and one PSL1GHT, with their
   sources, checksums and license notices. The tests read them.
-- **The tests need Capstone 6** (`pip install capstone==6.0.0a11`), for `allpaths.py`,
-  which runs without CellScope. Without Capstone those tests fail, so a run can't pass
+- **The tests need Capstone 6** (`pip install capstone==6.0.0a11`), for `allpaths.py`
+  and `check_references.py`, which run without CellScope. Without Capstone those tests fail, so a run can't pass
   with the check left out. CellScope itself still needs nothing but Python.
   `.github/workflows/tests.yml` runs both test runners on Linux and Windows.
 
@@ -186,6 +209,9 @@ Corrected while this release was in review:
 - **`ghidra-import` exits with code 2 when the import was not done**, for example without
   Ghidra or with an encrypted file. Those were 1 and 3. `--allow-errors` does not change
   this one.
+- **An error of the operating system gives exit code 2**, in `ghidra-import` and the other
+  commands: a full disk, for example, or a pipe that closes early. Some left as a
+  traceback with exit code 1.
 - **A 0x28 export is now reported in the warnings and not read.** v0.6.1 read it.
   psdevwiki only mentions that size, with a question mark and no layout, and RPCS3 has no
   layout for it either. No program tested has one.
