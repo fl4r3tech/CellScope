@@ -800,44 +800,7 @@ def loads_own_address(ins: Insn, read: Reader) -> bool:
         return False
     if gap == 0:
         return True  # a return to the next instruction would go round for ever
-    saved, slots, sp = {reg}, set(), 0
-    for nxt in code:
-        if nxt.mnemonic == "mtlr" and nxt.rt in saved:
-            return False  # the saved return address, possibly copied or reloaded
-        if nxt.link:
-            if nxt.clobbers_arguments:
-                saved.difference_update((0, *range(3, 13)))
-            continue
-        copied = _copy_source(nxt) in saved
-        written = flow_writes(nxt)
-        # Track the four big-endian address bytes relative to the entry SP.
-        if nxt.ra == 1 and nxt.category in (CAT_STORE, CAT_LOAD):
-            start = sp + nxt.imm
-            slot = start + nxt.width - 4
-            if nxt.category == CAT_STORE:
-                slots = {k for k in slots if k + 4 <= start or k >= start + nxt.width}
-                if nxt.rt in saved and nxt.mnemonic in ("std", "stdu", "stw", "stwu"):
-                    slots.add(slot)
-            elif nxt.mnemonic in ("ld", "ldu", "lwz", "lwzu", "lwa"):
-                copied = slot in slots
-        elif nxt.category == CAT_STORE_INDEXED and 1 in (nxt.ra, nxt.rb):
-            slots.clear()
-        if 1 in written.gpr:
-            if nxt.ra == 1 and (nxt.mnemonic == "addi" or
-                                (nxt.category in (CAT_STORE, CAT_LOAD)
-                                 and nxt.mnemonic in UPDATE_FORMS)):
-                sp += nxt.imm
-            else:
-                slots.clear()
-                sp = 0
-        saved.difference_update(written.gpr)
-        if copied:
-            saved.add(nxt.rt)
-        if "lr" in written.special:
-            return True  # lr is taken for something else, so it was no way back
-        if nxt.category in (CAT_BRANCH, CAT_BRANCH_REG):
-            return False  # goes back through lr, or on to somewhere else
-    return False
+    return _ReturnAddress(reg).taken(code)
 
 
 def _copy_source(ins: Insn) -> Optional[int]:
@@ -845,6 +808,9 @@ def _copy_source(ins: Insn) -> Optional[int]:
 
     An address has 32 bits, so a form that only widens or cuts off the upper half
     copies it too. With RA 0, ``addi`` and ``addis`` decode as ``li`` and ``lis``.
+    These are all the PPU's one-word forms that leave the low word of a register
+    in another for any value: Ghidra's p-code for every such word gives the same
+    list (REVIEW_FINDINGS.md, sixth review).
     """
     if ins.mnemonic == "mr" or ins.mnemonic == "and" and ins.rb == ins.ra:
         return ins.ra
@@ -855,14 +821,342 @@ def _copy_source(ins: Insn) -> Optional[int]:
         return ins.ra
     if ins.mnemonic in ("rldic", "rldimi") and ins.sh == 0 and ins.mb <= 32:
         return ins.ra
-    # rlwimi leaves the decoded mask fields unset. Require SH=MB=0, ME=31.
-    if ins.mnemonic == "rlwimi" and (ins.raw & 0xfffe) == (31 << 1):
+    # rlwinm and rlwimi with no rotation and a mask of all 32 bits: MB is ME + 1, or
+    # MB 0 and ME 31. rlwimi leaves the decoded fields unset, so read the word.
+    if ins.mnemonic in ("rlwinm", "rlwimi") and (ins.raw >> 11) & 31 == 0 and \
+            (ins.raw >> 6) & 31 == ((ins.raw >> 1) + 1) & 31:
+        return ins.ra
+    # srawi and sradi by 0 sign-extend the low word, like extsw.
+    if ins.mnemonic in ("srawi", "sradi") and (ins.raw >> 11) & 31 == 0 and not \
+            (ins.mnemonic == "sradi" and ins.raw & 2):
         return ins.ra
     if ins.mnemonic == "extsw" or ins.preserved_mask & 0xFFFFFFFF == 0xFFFFFFFF:
         return ins.ra
     if ins.mnemonic == "rldicr" and ins.sh == 0 and ins.mb == 63:
         return ins.ra
     return None
+
+
+# How loads_own_address follows the return address once it is read. A value is
+# the address itself (_RA) or the stack pointer at the mflr plus some bytes
+# (("sp", n)). Registers, ctr, the condition fields, VRSAVE and float registers
+# can hold one. Memory is kept by the byte, relative to that stack pointer: the
+# pair (value, k) is byte k, big-endian, of the value's low word. A PPU address
+# has 32 bits, so the low word is the address.
+_RA = "ra"
+
+# 64-bit PowerPC ELF ABI Supplement 1.7.1, 3.2.2: a frame starts with 48 bytes of
+# linkage area (back chain, CR, LR, two reserved doublewords, TOC) and then a
+# parameter save area of at least 8 doublewords. A function it calls may write
+# both, and the 288 bytes below the stack pointer are not kept across a call.
+# Data of the caller lies 112 bytes and more above the stack pointer the
+# function was entered with, so a pointer it was given may reach there.
+# 3.2.1: r0, r3 to r12, f0 to f13, CR0, CR1, CR5 to CR7, lr and ctr are volatile.
+_FRAME_HEADER = 112
+_VOLATILE_GPR = (0, *range(3, 13))
+_VOLATILE_FPR = tuple(range(14))
+_VOLATILE_CR = (0, 1, 5, 6, 7)
+_SPR_VRSAVE = 256
+
+# Every PPU instruction that writes memory: (bytes, alignment, what is stored).
+# The bytes written start at EA rounded down to the alignment. What is stored:
+# "g" the low bytes of RS (a doubleword is RS whole), "c" the same, or nothing
+# (stwcx., stdcx.), "m" RS to r31 (stmw),
+# "s" the string from RS (stswi), "f" the doubleword of FRS, "i" the low word of
+# FRS (stfiwx), "" bytes that are not followed. None for the size: worked out
+# from the word (stmw, stswi) or not known before it runs (stswx).
+_MEMORY_WRITES_D = {36: (4, 1, "g"), 37: (4, 1, "g"), 38: (1, 1, "g"), 39: (1, 1, "g"),
+                    44: (2, 1, "g"), 45: (2, 1, "g"), 47: (None, 1, "m"),
+                    52: (4, 1, ""), 53: (4, 1, ""), 54: (8, 1, "f"), 55: (8, 1, "f")}
+_MEMORY_WRITES_DS = {0: (8, 1, "g"), 1: (8, 1, "g")}  # std, stdu
+_MEMORY_WRITES_X = {
+    151: (4, 1, "g"), 183: (4, 1, "g"), 149: (8, 1, "g"), 181: (8, 1, "g"),
+    215: (1, 1, "g"), 247: (1, 1, "g"), 407: (2, 1, "g"), 439: (2, 1, "g"),
+    663: (4, 1, ""), 695: (4, 1, ""), 727: (8, 1, "f"), 759: (8, 1, "f"), 983: (4, 1, "i"),
+    918: (2, 1, ""), 662: (4, 1, ""), 660: (8, 1, ""),  # byte-reversed
+    150: (4, 1, "c"), 214: (8, 1, "c"),  # stwcx., stdcx.: stored or not
+    725: (None, 1, "s"), 661: (None, 1, ""),  # stswi, stswx
+    135: (1, 1, ""), 167: (2, 2, ""), 199: (4, 4, ""), 231: (16, 16, ""), 487: (16, 16, ""),
+    647: (16, 16, ""), 903: (16, 16, ""), 679: (16, 16, ""), 935: (16, 16, ""),  # stvlx, stvrx
+    438: (4, 1, ""),  # ecowx
+    1014: (128, 128, ""),  # dcbz: one cache line, 128 bytes on the PPU
+}
+# The loads that can bring an address back unchanged: (bytes, what is loaded).
+# "w" the word at the end into RT, "m" RT to r31, "s" a string from RT, "f" FRT.
+_ADDRESS_LOADS_D = {32: (4, "w"), 33: (4, "w"), 46: (None, "m"), 50: (8, "f"), 51: (8, "f")}
+_ADDRESS_LOADS_DS = {0: (8, "w"), 1: (8, "w"), 2: (4, "w")}  # ld, ldu, lwa
+_ADDRESS_LOADS_X = {23: (4, "w"), 55: (4, "w"), 21: (8, "w"), 53: (8, "w"), 341: (4, "w"),
+                    373: (4, "w"), 20: (4, "w"), 84: (8, "w"),  # lwarx, ldarx
+                    599: (8, "f"), 631: (8, "f"), 597: (None, "s")}
+
+
+def memory_access(w: int, table: str):
+    """``(indexed, displacement, spec)`` of a word in the store or load table above,
+    or None. *table* is "write" or "load"."""
+    op = opcd(w)
+    d, ds, x = ((_MEMORY_WRITES_D, _MEMORY_WRITES_DS, _MEMORY_WRITES_X) if table == "write"
+                else (_ADDRESS_LOADS_D, _ADDRESS_LOADS_DS, _ADDRESS_LOADS_X))
+    if op in d:
+        return False, d16(w), d[op]
+    if op == (62 if table == "write" else 58) and (w & 3) in ds:
+        return False, ds_field(w), ds[w & 3]
+    if op == 31 and xo10(w) in x and _what_it_writes(w) is not None:
+        # stswi and lswi have the byte count where the others have RB: EA is (RA|0).
+        return xo10(w) not in (597, 725), 0, x[xo10(w)]
+    return None
+
+
+def _plus(a, b):
+    """The sum of two values when it is known: ("sp", n), ("const", n) or None."""
+    if "sp" in (a[0] if isinstance(a, tuple) else None, b[0] if isinstance(b, tuple) else None):
+        if a is None or b is None or a == _RA or b == _RA or a == "stack" or b == "stack":
+            return "stack"  # somewhere on the stack, but not known where
+    if a is None or b is None or a == _RA or b == _RA:
+        return None
+    if a[0] == "const" and b[0] == "const":
+        return ("const", (a[1] + b[1]) & 0xFFFFFFFFFFFFFFFF)
+    if a[0] == "const" or b[0] == "const":
+        sp, c = (a, b) if b[0] == "const" else (b, a)
+        n = c[1] - (1 << 64) if c[1] >> 63 else c[1]
+        return ("sp", sp[1] + n)
+    return "stack"  # two stack values: somewhere on the stack, but not known where
+
+
+def _registers(n: int, nbytes: int):
+    """Registers from *n* filled by *nbytes* of a string or multiple form, with
+    how many bytes each gets. After r31 comes r0."""
+    return [((n + i) % 32, min(4, nbytes - 4 * i)) for i in range((nbytes + 3) // 4)]
+
+
+class _ReturnAddress:
+    """The address read by ``mflr`` into *reg*, followed until ``lr`` is written.
+
+    :meth:`taken` is True when ``lr`` is set to something that can't be shown to
+    be that address, so the ``bl`` only read where it is. It is False when the
+    address goes back into ``lr``, or the code branches on first.
+    """
+
+    def __init__(self, reg: int) -> None:
+        self.regs: Dict[int, object] = {1: ("sp", 0)}
+        self.regs[reg] = _RA
+        self.consts: Dict[int, int] = {}
+        self.spr: Dict[str, object] = {"lr": _RA}
+        self.cr: Dict[int, object] = {}
+        self.fprs: Dict[int, object] = {}
+        self.memory: Dict[int, Tuple[object, int]] = {}
+        self.escaped = False  # a pointer into the stack went where it is not followed
+
+    # values
+    def value(self, r: int):
+        if r in self.consts:
+            return ("const", self.consts[r])
+        return self.regs.get(r)
+
+    def address(self, w: int, indexed: bool, disp: int):
+        base = self.value(ra(w)) if ra(w) else ("const", 0)
+        index = self.value(rb(w)) if indexed else ("const", disp & 0xFFFFFFFFFFFFFFFF)
+        if (base is None and ra(w) == 1) or (index is None and indexed and rb(w) == 1):
+            return "stack"  # r1 no longer known, but still somewhere on the stack
+        return _plus(base, index)
+
+    def word(self, at: int):
+        got = [self.memory.get(at + k) for k in range(4)]
+        v = got[0][0] if got[0] else None
+        return v if v is not None and got == [(v, k) for k in range(4)] else None
+
+    def _stack_values(self):
+        return [r for r, v in self.regs.items() if v not in (None, _RA)]
+
+    # memory
+    def forget(self, keep) -> None:
+        self.memory = {b: v for b, v in self.memory.items() if keep(b)}
+
+    def unknown_write(self) -> None:
+        """A write through a pointer that is not followed."""
+        if self.escaped:
+            self.memory.clear()
+        else:
+            self.forget(lambda b: b < _FRAME_HEADER)
+
+    def store(self, w: int, indexed: bool, disp: int, spec) -> None:
+        size, align, kind = spec
+        s = rt(w)
+        if kind == "m":
+            size = 4 * (32 - s)
+        elif kind == "s" or size is None:
+            size = (rb(w) or 32) if kind == "s" else 128
+        ea = self.address(w, indexed, disp)
+        data: Dict[int, object] = {}
+        if kind in ("g", "c", "m", "s"):
+            if kind in ("g", "c"):
+                regs = [(s, min(size, 4))]
+            else:
+                regs = _registers(s, size)
+            for i, (r, n) in enumerate(regs):
+                v = self.regs.get(r)
+                if v is not None and v != _RA and not (isinstance(ea, tuple) and ea[0] == "sp"):
+                    self.escaped = True  # a stack address stored where it is not followed
+                if v is None:
+                    continue
+                if kind in ("g", "c"):  # the low n bytes, at the end of what is stored
+                    for k in range(n):
+                        data[size - n + k] = (v, 4 - n + k)
+                else:  # each register from its first byte, the last one maybe in part
+                    for k in range(n):
+                        data[4 * i + k] = (v, k)
+        elif kind in ("f", "i") and self.fprs.get(s) is not None:
+            for k in range(4):
+                data[(4 if kind == "f" else 0) + k] = (self.fprs[s], k)
+        if ea == "stack":
+            self.memory.clear()
+        elif ea is None or ea[0] != "sp":
+            self.unknown_write()
+        else:
+            lo = ea[1] & -align
+            if kind == "c":  # stored or not: a byte keeps its value only if both agree
+                data = {k: v for k, v in data.items() if self.memory.get(lo + k) == v}
+            self.forget(lambda b: not lo <= b < lo + size)
+            for k, v in data.items():
+                self.memory[lo + k] = v
+
+    def call(self, ins: Insn) -> None:
+        if not ins.clobbers_arguments:  # bcl 20,31,$+4 only sets lr
+            self.spr.pop("lr", None)
+            return
+        if any(r != 1 for r in self._stack_values()):
+            self.escaped = True  # the callee gets a pointer into the stack
+        sp = self.regs.get(1)
+        if self.escaped or sp in (None, _RA):
+            self.memory.clear()
+        else:
+            self.forget(lambda b: sp[1] + _FRAME_HEADER <= b < _FRAME_HEADER)
+        for r in _VOLATILE_GPR:
+            self.regs.pop(r, None)
+            self.consts.pop(r, None)
+        for f in _VOLATILE_FPR:
+            self.fprs.pop(f, None)
+        for c in _VOLATILE_CR:
+            self.cr.pop(c, None)
+        for name in ("lr", "ctr"):  # VRSAVE is kept across calls (3.2.1)
+            self.spr.pop(name, None)
+
+    def taken(self, code: List[Insn]) -> bool:
+        for nxt in code:
+            if nxt.mnemonic == "mtlr":
+                return self.regs.get(nxt.rt) != _RA
+            if nxt.link:
+                self.call(nxt)
+                continue
+            if self.step(nxt):
+                return True  # lr is taken for something else, so it was no way back
+            if nxt.category in (CAT_BRANCH, CAT_BRANCH_REG):
+                return False  # goes back through lr, or on to somewhere else
+        return False
+
+    def step(self, ins: Insn) -> bool:
+        """Follow one instruction. True when it writes ``lr`` (other than mtlr)."""
+        w, op = ins.raw, opcd(ins.raw)
+        written = flow_writes(ins)
+        new: Dict[int, object] = {}
+        consts: Dict[int, int] = {}
+        fprs: Dict[int, object] = {}
+        followed = False
+        if w == SC:
+            if any(r != 1 for r in self._stack_values()):
+                self.escaped = True
+            self.unknown_write()  # the kernel writes through the pointers it is given
+        access = memory_access(w, "write")
+        if access is not None:
+            followed = True
+            self.store(w, *access)
+        load = memory_access(w, "load")
+        if load is not None:
+            followed = True
+            indexed, disp, (size, kind) = load
+            ea = self.address(w, indexed, disp)
+            at = ea[1] if isinstance(ea, tuple) and ea[0] == "sp" else None
+            if at is not None:
+                if kind == "w":
+                    new[rt(w)] = self.word(at + size - 4)
+                elif kind == "f":
+                    fprs[rt(w)] = self.word(at + 4)
+                else:
+                    for i, (r, n) in enumerate(_registers(
+                            rt(w), 4 * (32 - rt(w)) if kind == "m" else rb(w) or 32)):
+                        if n == 4:
+                            new[r] = self.word(at + 4 * i)
+        if ins.mnemonic in UPDATE_FORMS or (op in (58, 62) and w & 3 == 1):
+            followed = True
+            indexed = ins.category in (CAT_LOAD_INDEXED, CAT_STORE_INDEXED)
+            disp = ds_field(w) if op in (58, 62) else d16(w)
+            ea = self.address(w, indexed, disp)
+            new[ra(w)] = ea if isinstance(ea, tuple) and ea[0] == "sp" else None
+        source = _copy_source(ins)
+        if source is not None:
+            followed = True
+            new[ins.rt] = self.regs.get(source)
+            if source in self.consts:
+                consts[ins.rt] = self.consts[source]
+        elif op in (12, 13, 14, 15) and ra(w):  # addic, addic., addi, addis on a value
+            followed = True
+            imm = d16(w) << (16 if op == 15 else 0)
+            got = _plus(self.value(ra(w)), ("const", imm & 0xFFFFFFFFFFFFFFFF))
+            if got is not None and got != "stack":
+                (consts.__setitem__(rt(w), got[1]) if got[0] == "const"
+                 else new.__setitem__(rt(w), got))
+        elif op in (14, 15):  # li, lis
+            followed = True
+            consts[rt(w)] = (d16(w) << (16 if op == 15 else 0)) & 0xFFFFFFFFFFFFFFFF
+        elif op in (24, 25) and rt(w) in self.consts:  # ori, oris on a constant
+            followed = True
+            consts[ra(w)] = self.consts[rt(w)] | ((w & 0xFFFF) << (16 if op == 25 else 0))
+        elif op == 31 and xo10(w) == 339:  # mfspr
+            followed = True
+            spr = spr_field(w)
+            new[rt(w)] = {SPR_LR: self.spr.get("lr"), SPR_CTR: self.spr.get("ctr"),
+                          _SPR_VRSAVE: self.spr.get("vrsave")}.get(spr)
+        elif op == 31 and xo10(w) == 19 and not w & 0x00100000:  # mfcr, not mfocrf
+            followed = True
+            new[rt(w)] = _RA if all(self.cr.get(k) == _RA for k in range(8)) else None
+        elif op == 63 and xo10(w) == 72:  # fmr
+            fprs[rt(w)] = self.fprs.get(rb(w))
+        if op == 31 and xo10(w) == 467:  # mtspr
+            followed = True
+            name = {SPR_LR: "lr", SPR_CTR: "ctr", _SPR_VRSAVE: "vrsave"}.get(spr_field(w))
+            if name:
+                self.spr[name] = self.regs.get(rt(w))
+        mask = None
+        if op == 31 and xo10(w) == 144:  # mtcrf, mtocrf
+            followed = True
+            mask = {k for k in range(8) if w >> (19 - k) & 1}
+            for k in mask:
+                self.cr[k] = _RA if self.regs.get(rt(w)) == _RA else None
+        # A pointer into the stack used by anything not followed here may end up
+        # anywhere: from then on any write and any call can reach the stack.
+        if not followed and written.gpr:
+            fields = (rt(w), ra(w), rb(w)) if op in (19, 20, 21, 23, 30, 31) else (rt(w), ra(w))
+            if any(f in self._stack_values() for f in fields):
+                self.escaped = True
+        for r in written.gpr:
+            self.regs.pop(r, None)
+            self.consts.pop(r, None)
+        for r, v in new.items():
+            if v is not None:
+                self.regs[r] = v
+        self.consts.update(consts)
+        if self.regs.get(1) == _RA:
+            self.regs.pop(1)
+        for f in written.fpr:
+            self.fprs.pop(f, None)
+        for f, v in fprs.items():
+            if v is not None:
+                self.fprs[f] = v
+        for k in written.cr:
+            if mask is None or k not in mask:
+                self.cr.pop(k, None)
+        if "ctr" in written.special and not (op == 31 and xo10(w) == 467):
+            self.spr.pop("ctr", None)
+        return "lr" in written.special
 
 
 def decode_at(read: Reader, addr: int, lo: int, hi: int) -> Optional[Insn]:
