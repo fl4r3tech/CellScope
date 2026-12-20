@@ -25,6 +25,12 @@ def _reads_its_own_address(between):
 def test_every_way_to_copy_the_return_address_keeps_the_call():
     lr = S.mtlr(0)
     for name, words in {
+        "mulli 1": [(7 << 26) | (30 << 16) | 1, lr],
+        "rldic": [_md(30, 0, 0, 32, 2), lr],
+        "rldimi": [_md(30, 0, 0, 32, 3), lr],
+        "rlwimi": [(20 << 26) | (30 << 21) | 62, lr],
+        "signed word": [S.stw(30, 1, 48), (58 << 26) | (1 << 16) | 50, lr],
+        "update store": [S.stdu(30, 1, -112), S.ld(0, 1, 0), lr],
         "and": [_x(30, 0, 30, 28), lr],
         "addic": [(12 << 26) | (30 << 16), lr],
         "addic.": [(13 << 26) | (30 << 16), lr],
@@ -43,6 +49,11 @@ def test_every_way_to_copy_the_return_address_keeps_the_call():
 def test_a_changed_address_is_no_copy():
     lr = S.mtlr(0)
     for name, words in {
+        "byte overwrite": [S.std(30, 1, 48), S.li(29, 0), (38 << 26) | (29 << 21) | (1 << 16) | 55,
+                           S.ld(0, 1, 48), lr],
+        "moved SP": [S.std(30, 1, 48), S.stdu(29, 1, -112), S.ld(0, 1, 48), lr],
+        "volatile": [S.mr(0, 30), S.bl(20, 200), lr],
+        "partial insert": [_md(30, 0, 0, 33, 3), lr],
         "another register": [_x(30, 0, 29, 28), lr],
         "addic 4": [(12 << 26) | (30 << 16) | 4, lr],
         "a cut address": [_md(30, 0, 0, 33, 0), lr],
@@ -86,7 +97,11 @@ def test_the_totals_of_the_24_programs_are_the_same_in_every_text():
     read = [tuple(map(int, r[5].split(" of "))) for r in rows if " of " in r[5]]
     tables = sum(n for _, n in read)
     unread = tables - sum(n for n, _ in read)
-    assert len(rows) == 4 and wrong == 0
+    assert (len(rows), same, one, open_, wrong, tables, unread) == (4, 163562, 253, 57, 0, 393, 59)
+    findings = _read("docs", "REVIEW_FINDINGS.md").split("## Fifth review:")[1]
+    assert f"{one} \"one path\", {open_} \"not settled\"" in findings
+    assert f"{unread} tables unverified" in findings
+    assert f"| Switch tables | {tables} |" in findings
     listed = table[table.index("| Program | Unverified tables |"):].split("\n\n")[0]
     assert sum(map(int, re.findall(r"\| (\d+) of \d+ \|", listed))) == unread
     assert f"The {open_} that are not settled and the {unread} tables" in verification

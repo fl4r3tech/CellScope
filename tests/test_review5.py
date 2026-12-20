@@ -1,4 +1,5 @@
 """Regression cases for the final review of issue 3."""
+import collections
 import os
 import struct
 import sys
@@ -18,6 +19,11 @@ def test_unidentified_thread_data_stops_naming():
         an, sites = _sites({BASE: [S.li(11, 141), S.SC, word, S.BLR]}, [BASE])
         assert len(sites) == 1 and sites[0].number == 141
         assert annotate_functions(sites, an) == 0
+    words = [S.li(11, 141), S.SC, S.mr(12, 1), S.mr(1, 13), S.stw(3, 1, 32),
+             S.mr(1, 12), S.BLR]
+    an, sites = _sites({BASE: words}, [BASE])
+    assert [s.number for s in sites] == [141]
+    assert annotate_functions(sites, an) == 0
 
 
 def test_return_address_copies():
@@ -74,6 +80,13 @@ def test_scaled_index_is_not_the_table():
     switch = [0, 20, 64, [24, 28], False, False]
     image, fn = _function(words, switch, [24, 28, 1])
     assert not _tool().switch_fits(image, fn, switch)
+    switch = [0, 16, 64, [20, 28], False, False]
+    for load in (V.lwzx(0, 9, 10), V.lwzx(0, 10, 9)):
+        for tail in (S.BLR, S.bne(24, 8)):
+            words = [S.li(9, 64), V.sldi(10, 3, 2), load, V.mtctr(0), V.BCTR,
+                     S.li(10, 12), tail, S.BLR]
+            image, fn = _function(words, switch, [20, 28, 1])
+            assert _tool().switch_fits(image, fn, switch) == (tail == S.BLR)
 
 
 def test_sleigh_cannot_lose_its_decodes_silently():
@@ -84,3 +97,13 @@ def test_sleigh_cannot_lose_its_decodes_silently():
         with patch.object(check_sleigh, "sleigh", return_value=lambda word: None), \
                 patch.object(capstone_writes, "every_word", return_value=[S.SC]):
             assert not check_sleigh.check("", out=lambda line: None)
+
+        groups = {
+            "read by Capstone": collections.Counter(words=24390, same=21451, different=2845),
+            "not read by Capstone": collections.Counter(words=8112, same=4599, different=3409),
+        }
+        assert check_sleigh._coverage(groups, print)
+        for counts in groups.values():
+            counts["same"] -= 1
+            assert not check_sleigh._coverage(groups, print)
+            counts["same"] += 1

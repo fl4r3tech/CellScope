@@ -519,6 +519,14 @@ def _dispatch(function, jump, table, relative):
         if load is None or code[load].name not in ("lwzx", "lwax", "ldx"):
             continue
         base, _, index = code[load].mem
+        if not relative:
+            # Either addend may hold the scaled index. Require an actual
+            # scale definition for one operand and a proven table for the other.
+            scaled = ("rldic", "rldicr", "rlwinm")
+            left, right = writer(base, load), writer(index, load)
+            if left is not None and code[left].name in scaled and (
+                    right is None or code[right].name not in scaled):
+                base, index = index, base
         if relative and base not in sources:
             base, index = index, base  # rA + rB is the same sum either way round
         if relative and (base not in sources or writer(base, end) != writer(base, load)):
@@ -576,6 +584,10 @@ def _dispatch(function, jump, table, relative):
                 return None
             return width, count
         if start == function.start:
+            # A case can jump back into the dispatch after changing the index.
+            if any(at in function.roots or function.incoming[at] != {at - 4}
+                   for at in range(scale + 4, jump + 1, 4)):
+                return None
             return width, None
     return None
 

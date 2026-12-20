@@ -153,7 +153,12 @@ def test_only_the_wrapper_without_an_unidentified_tls_store_takes_the_name():
     assert annotate_functions(sites, an) == 1
     assert an.functions[sony].name == "sys_timer_usleep"
     assert not an.functions[errno].name
-    assert len(sites) == 2
+    assert sorted((s.addr, s.function, s.number) for s in sites) == [
+        (sony + 4, sony, 141), (errno + 8, errno, 141)]
+    words_e[-3] = S.stw(3, 1, 32)
+    an, sites = _sites({errno: words_e}, [errno])
+    assert annotate_functions(sites, an) == 1
+    assert an.functions[errno].name == "sys_timer_usleep"
 
 
 # Finding A7, chunk 4b: three names the rule still gave on the retail game. The

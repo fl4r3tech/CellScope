@@ -614,6 +614,9 @@ def _wrapper_step(ins, called: bool) -> bool:
         return ins.ra == 1
     if m == "addi" and ins.rt == ins.ra == 1:
         return True  # opens or closes the stack frame
+    # A replacement SP makes later r1-relative accesses arbitrary.
+    if 1 in ppc.writes(ins).gpr:
+        return False
     zero_extends = m == "rldicl" and ins.sh == 0 and ins.mb == 32
     if called and ins.rt == 3:
         return ins.ra == 3 and (m == "extsw" or zero_extends)

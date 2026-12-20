@@ -183,6 +183,10 @@ def check(ghidra, show=False, out=print):
     if show:
         out("not decoded by Ghidra either way: "
             + ", ".join(f"{k} ({n})" for k, n in sorted(nothing.items())))
+    return _coverage(groups, out) and not unexplained
+
+
+def _coverage(groups, out):
     # REVIEW_FINDINGS.md, R4-11. An undecoded word is not an agreement.
     enough = True
     for label, words, minimum in (("read by Capstone", 24390, 24296),
@@ -193,7 +197,7 @@ def check(ghidra, show=False, out=print):
             out(f"{label}: expected {words} words and at least {minimum} decodes, "
                 f"got {counts['words']} and {decoded}")
             enough = False
-    return enough and not unexplained
+    return enough
 
 
 def main(argv):

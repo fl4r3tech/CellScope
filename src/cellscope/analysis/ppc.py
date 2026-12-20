@@ -805,18 +805,31 @@ def loads_own_address(ins: Insn, read: Reader) -> bool:
         if nxt.mnemonic == "mtlr" and nxt.rt in saved:
             return False  # the saved return address, possibly copied or reloaded
         if nxt.link:
-            continue  # a nested call only borrows lr until it returns
+            if nxt.clobbers_arguments:
+                saved.difference_update((0, *range(3, 13)))
+            continue
         copied = _copy_source(nxt) in saved
-        # Where the low word of the address is, when it goes through the stack.
-        slot = sp + nxt.imm + (4 if nxt.mnemonic in ("std", "ld") else 0)
-        if nxt.ra == 1 and nxt.category == CAT_STORE:
-            (slots.add if nxt.rt in saved and nxt.mnemonic in ("std", "stw")
-             else slots.discard)(slot)
-        elif nxt.ra == 1 and nxt.mnemonic in ("ld", "lwz"):
-            copied = slot in slots
-        if nxt.rt == nxt.ra == 1 and nxt.mnemonic in ("stdu", "stwu", "addi"):
-            sp += nxt.imm
         written = flow_writes(nxt)
+        # Track the four big-endian address bytes relative to the entry SP.
+        if nxt.ra == 1 and nxt.category in (CAT_STORE, CAT_LOAD):
+            start = sp + nxt.imm
+            slot = start + nxt.width - 4
+            if nxt.category == CAT_STORE:
+                slots = {k for k in slots if k + 4 <= start or k >= start + nxt.width}
+                if nxt.rt in saved and nxt.mnemonic in ("std", "stdu", "stw", "stwu"):
+                    slots.add(slot)
+            elif nxt.mnemonic in ("ld", "ldu", "lwz", "lwzu", "lwa"):
+                copied = slot in slots
+        elif nxt.category == CAT_STORE_INDEXED and 1 in (nxt.ra, nxt.rb):
+            slots.clear()
+        if 1 in written.gpr:
+            if nxt.ra == 1 and (nxt.mnemonic == "addi" or
+                                (nxt.category in (CAT_STORE, CAT_LOAD)
+                                 and nxt.mnemonic in UPDATE_FORMS)):
+                sp += nxt.imm
+            else:
+                slots.clear()
+                sp = 0
         saved.difference_update(written.gpr)
         if copied:
             saved.add(nxt.rt)
@@ -837,6 +850,13 @@ def _copy_source(ins: Insn) -> Optional[int]:
         return ins.ra
     if ins.imm == 0 and ins.mnemonic in ("addi", "addis", "addic", "addic.",
                                          "ori", "oris", "xori", "xoris"):
+        return ins.ra
+    if ins.mnemonic == "mulli" and ins.imm == 1:
+        return ins.ra
+    if ins.mnemonic in ("rldic", "rldimi") and ins.sh == 0 and ins.mb <= 32:
+        return ins.ra
+    # rlwimi leaves the decoded mask fields unset. Require SH=MB=0, ME=31.
+    if ins.mnemonic == "rlwimi" and (ins.raw & 0xfffe) == (31 << 1):
         return ins.ra
     if ins.mnemonic == "extsw" or ins.preserved_mask & 0xFFFFFFFF == 0xFFFFFFFF:
         return ins.ra

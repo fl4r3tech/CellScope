@@ -767,14 +767,15 @@ Programs that were analyzed or imported wrong:
   read from top to bottom and did not see that the test had changed the register. 19
   references of the retail game and 3 of the SDK-built PRX pointed at the wrong address.
   38 more on the retail game and 8 on the PRX are no longer given, because they can't be
-  worked out for certain that way. With the fix above, the retail game goes from 255,600
-  references to 270,159 and the PRX goes from 19,182 references to 20,026.
+  worked out for certain that way. From v0.6.1 to v0.6.2 the retail game goes from 255,600
+  references to 270,159 and the PRX goes from 19,192 to 20,026. The PRX had 19,182
+  just before the register fixes.
 - **`struct` follows the paths of a function.** It read a function from top to bottom as one
   path. A register that got another value on one path kept it after the paths met, what
   came after a return in the middle was lost, and a load that also moves its base
   (`lwzu r0, 4(r3)` adds 4 to `r3`) gave the fields after it the wrong offset. On the
-  retail game the recorded field access count rose from 26,832 to 29,807 after
-  the base fix and to 53,348 after the path changes.
+  retail game CellScope recorded 26,826 field accesses in v0.6.1, 26,832 before the base fix, 29,807 after
+  it and 53,348 after the path changes.
 - **The entry point of a PSL1GHT program is the address of its code.** It was given as the
   address of its descriptor, 0x10000000. It is 0x103F4 in the 14 tested. A descriptor
   outside the table that names the `r2` of the table is read too.
