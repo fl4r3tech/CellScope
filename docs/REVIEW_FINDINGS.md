@@ -385,7 +385,7 @@ They start in two places: `elf/symbols.py:163`, where CellScope takes `st_value`
 
 All 3 failed again after auto-analysis, for the same reason.
 
-**The errors were the small part.** 1,199 data items, 151,619 bytes, lay over the code, and nothing said so. Ghidra had 27,008 instructions in this program where there are 65,260.
+**The errors were the small part.** 1,199 data items, 151,619 bytes, lay over the code, and nothing said so. After `ghidra-import`, Ghidra had 27,008 instructions in this program where there are 65,260.
 
 ### The fix
 
@@ -435,7 +435,7 @@ Two dumps of each of the 24 files. From CellScope: every field of every site, fu
 
 **And in Ghidra.**
 
-* **Instructions, 27,008 to 65,260.** None was lost. 37,818 of the 38,252 new ones were under misplaced data. The other 434 each follow one of those, or are jumped to from one.
+* **Instructions after `ghidra-import`, 27,008 to 65,260.** None was lost. 37,818 of the 38,252 new ones were under misplaced data. The other 434 each follow one of those, or are jumped to from one.
 * **Data.** The 1,199 items in code are gone, and none is left there. Outside the code 323 items made way for 1,417, the variables at their right places among them.
 * **Symbols.** 1,487 imported ones went from their offsets, and 1,480 are new, every one at its section's address plus its offset. That is 7 fewer: the labels of the 10 imported and exported functions now give way to CellScope's names for them (`imp_cellFsOpen`), and 3 variables whose labels had given way by mistake are back. New are 41 labels on the 3 switch tables, and 2,951 that Ghidra makes itself against 946 that went. The `OPD_` and `_slot` labels are the same, only some are no longer the first or second name at their address.
 * **Functions.** The 6 are gone. 15 have their own name instead of a variable's. 7 have another body: 4 that were cut short or had a hole, and the 3 with a switch, whose table is now left out of the body, as in the one that worked before.
@@ -1060,11 +1060,13 @@ Of the 17 findings, 15 are fixed with tests. R3-15 waits for the new text to be 
 | How | Instructions | Functions | Error marks | Data kept |
 |---|---|---|---|---|
 | `ghidra-import`, before and after | 65,260 | 841 | 0 | none, nothing is misplaced there. The dump is the same in every line |
-| Loaded by hand, `PS3_Analyze.py --clean-conflicting-data` | 65,260 | 841 | 0 | none. The dump is the same in every line as at `4c2e8ca` |
-| Loaded by hand, `PS3_Analyze.py` | 27,005 | 825 | 158 | 1,199 pieces |
-| The same after auto-analysis | 27,008 | 829 | 159 | 1,199 pieces |
-| Loaded by hand, `PS3_ImportSymbols.py` with the option | 64,982 | 844 | 0 | none |
-| Loaded by hand, `PS3_ImportSymbols.py` | 26,874 | 827 | 154 | 1,199 pieces |
+| Loaded by hand, `PS3_Analyze.py --clean-conflicting-data`, then auto-analysis | 65,260 | 841 | 0 | none. The dump is the same in every line as at `4c2e8ca` |
+| Loaded by hand, `PS3_Analyze.py`, then auto-analysis | 27,005 | 825 | 158 | 1,199 pieces |
+| Loaded by hand, auto-analysis, then `PS3_Analyze.py` | 27,008 | 829 | 159 | 1,199 pieces |
+| Loaded by hand, `PS3_ImportSymbols.py` with the option, then auto-analysis | 64,982 | 844 | 0 | none |
+| Loaded by hand, `PS3_ImportSymbols.py`, then auto-analysis | 26,874 | 827 | 154 | 1,199 pieces |
+
+The first version of this table did not name the order of the two steps. I ran each row again to fill it in, see "The 3 instructions between 27,005 and 27,008" under the sixth review.
 
 **What it costs.** Without the option, a PRX loaded by hand is about where it was before L3 was fixed: `PS3_Analyze.py` prints 24 errors and sets up 1 of 4 switch tables. The option is a script argument, and the Script Manager in the Ghidra window has no field for one. The second patch asks there instead. The cleanup has to be chosen on the first run, because afterwards nothing says where the data was misplaced.
 
@@ -1090,7 +1092,7 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 | SDK-built PRX | 7 sites, 841 functions, 20,026 references, 4 of 4 switch tables | the same |
 | `check_references.py`, the 24 files | 0 different, 0 not settled, 163,562 of 163,872 the same, 310 right on one path | the same |
 | `ghidra-import`, the 24 files | exit code 0, 0 errors | the same |
-| SDK-built PRX loaded by hand | 65,260 instructions | 65,260 with `--clean-conflicting-data`, 27,005 without it (R4-4) |
+| SDK-built PRX loaded by hand, `PS3_Analyze.py`, then auto-analysis | 65,260 instructions | 65,260 with `--clean-conflicting-data`, 27,005 without it (R4-4) |
 | Ghidra smoke test | 71 of 71 | the same |
 
 R4-1 and R4-3 change nothing here because no file has the pattern: none has a `bc` that always branches inside a function, and none has a `bl` that the own address rule answers for.
@@ -1111,7 +1113,7 @@ The second patches for R4-2, R4-3 and R4-4, on the same tools, at the commit of 
 | Calls with fewer known arguments, the 24 files | | 107, and 35 of them in the retail game, 0 in the SDK-built PRX |
 | `check_references.py`, the 24 files | 0 different, 0 not settled, 163,562 of 163,872 the same, 310 right on one path | the same |
 | `ghidra-import`, the 24 files | exit code 0, 0 errors | the same |
-| SDK-built PRX loaded by hand | 65,260 instructions with the cleanup, 27,005 without it | the same |
+| SDK-built PRX loaded by hand, `PS3_Analyze.py`, then auto-analysis | 65,260 instructions with the cleanup, 27,005 without it | the same |
 | Ghidra smoke test | 71 of 71 | 77 of 77, 6 of them new |
 
 The call arguments are the only thing in the analysis that changed, and R4-2 is the cause: a value set before an `sc` is not shown at a call behind it any more.
@@ -1380,7 +1382,7 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 | `check_references.py` | 0 different, 253 "one path", 57 "not settled", 58 tables unverified | the same answer for each reference, 59 tables unverified |
 | `check_sleigh.py` | 32,304 decoded, 26,050 the same, 6,254 with a reason, 0 without | the same |
 | `allpaths.py` | the same number on the 1,440 numbered sites | the same |
-| SDK-built PRX by hand, default and with `--clean-conflicting-data` | 27,008 and 65,260 instructions | the same, line by line |
+| SDK-built PRX by hand, auto-analysis, then `PS3_Analyze.py`, default and with `--clean-conflicting-data` | 27,008 and 65,260 instructions | the same, line by line |
 | `ghidra-import`, the 24 programs | exit code 0, 0 errors | the same |
 | Ghidra smoke test | 77 of 77 | the same |
 
@@ -1460,6 +1462,39 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 | `ghidra-import`, the 24 programs | exit code 0, 0 errors | the same, line by line |
 | Ghidra smoke test | 77 of 77 | the same |
 
-The fifth review's row gives 27,008 for the PRX by hand without the cleanup, the count R4-4 recorded after auto-analysis. This run gives 27,005 on both commits, the count R4-4 recorded right after `PS3_Analyze.py`. I have not traced the 3 instructions between the two runs. They do not come from this change: `506d24d` and now give the same dump line by line in the same run.
+The fifth review's row gives 27,008 for the PRX by hand without the cleanup, and this one 27,005. Both are right. They are two orders of the same two steps, and the next part names the 3 instructions.
 
 The dumps of the 24 programs are the same byte for byte.
+
+### The 3 instructions between 27,005 and 27,008
+
+The two counts come from the same two steps in a different order. `PS3_Analyze.py` and then auto-analysis gives 27,005. Auto-analysis and then `PS3_Analyze.py` gives 27,008. A second auto-analysis adds nothing to either.
+
+I ran the SDK-built PRX on fresh imports, on Ghidra 12.2 and Temurin 25.0.5.1, at `506d24d` and at `f444543`. Both commits give the same dump byte for byte in every row.
+
+| Loaded by hand, then | Instructions, functions, error marks | With `--clean-conflicting-data` |
+|---|---|---|
+| `PS3_Analyze.py` | 26,882, 825, 156 | 65,260, 841, 0 |
+| `PS3_Analyze.py`, auto-analysis | 27,005, 825, 158 | 65,260, 841, 0 |
+| `PS3_Analyze.py`, auto-analysis twice | 27,005, 825, 158 | 65,260, 841, 0 |
+| Auto-analysis, `PS3_Analyze.py` | 27,008, 829, 159 | 65,260, 845, 0 |
+
+`35c9342`, the commit of R4-4, gives the same rows. `4c2e8ca`, the one before the fourth review's fixes, has no such option and always clears the data. Each run there gives the dump of the column with the cleanup, byte for byte. The 27,008 run gave the same dump byte for byte three times.
+
+**The 3.** Every instruction of the 27,005 run is in the 27,008 run too, and these are the only ones more:
+
+| Address | Instruction | What it is |
+|---|---|---|
+| 0x20 | `cmpw cr7, r0, r9` | The end of the loop in the function at 0x0 |
+| 0x24 | `beq cr7, 0x0` | The branch back to the start of that loop |
+| 0x88 | `blr` | The return at the end of the function at 0x40 |
+
+All three are real code. Capstone decodes the file's bytes the same way, and the run with the cleanup has them too.
+
+**Where they come from.** Ghidra's loader takes the offsets in the PRX's symbol table for addresses, so it makes a function at 0x20 and marks 0x88 as an entry point, both for symbols that belong somewhere else. Ghidra's analyzer "Disassemble Entry Points" starts at such places. Run alone it makes all 3, and auto-analysis without it makes none of them. When `PS3_Analyze.py` runs first, it has removed both before auto-analysis looks for a place to start. The data that was kept stops the way in from the real starts at 0x0 and 0x40, so nothing gets to the 3. When auto-analysis runs first, the 3 are already there, and `PS3_Analyze.py` takes the false starts away and leaves the instructions. The one error mark more is at 0x28, where the way on from 0x24 runs into data that was kept.
+
+**The 4 functions.** They are labels inside one function written in assembly, and Ghidra makes functions of them when auto-analysis runs first. It does that on the corrected copy too (L3). That is also why `PS3_Analyze.py` prints one error more in this order.
+
+**The older counts.** v0.6.1 gives 27,008 in both orders and with `ghidra-import`, because it left the false starts where they were. So does the last commit before L3 was fixed, in both orders. The instructions are the same ones in all of these runs. L3 names its orders and is right.
+
+**What was wrong.** Only labels, so no code changed. R4-4's table did not name the order of the steps, and the fifth review's row did not either. The order I put there comes from the count: `6b4c2a4` and `506d24d` give 27,008 with auto-analysis first and 27,005 the other way round. The sentence that stood here said R4-4 had recorded 27,005 right after `PS3_Analyze.py`. Right after it the count is 26,882. The CHANGELOG also set the 20 errors from just before L3 against this release. v0.6.1 gives 29, and it says so now.

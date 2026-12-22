@@ -78,9 +78,9 @@ Programs that were analyzed or imported wrong:
   ELF loader both took them for addresses. CellScope made functions where there are
   none, and Ghidra laid variables over the code. CellScope now reads the offsets, and
   the copy it loads into Ghidra has addresses in their place. So has the copy that
-  `analyze --write-relocated` and `relocs --out` write. On the one such PRX tested, 29
-  errors are now 0, 4 of 4 switch tables are applied (1 before), and Ghidra
-  disassembles 65,260 instructions, not 27,008.
+  `analyze --write-relocated` and `relocs --out` write. On the one such PRX tested,
+  `ghidra-import` gave 29 errors, 1 of 4 switch tables and 27,008 instructions in
+  v0.6.1. It gives no errors, 4 of 4 and 65,260 now.
 - **`ghidra-import` of a PSL1GHT program that still has its symbols works without
   errors.** In these programs a function's symbol points at its descriptor, a small
   record that says where the code is. CellScope read the descriptor as code too and made
@@ -132,12 +132,13 @@ Programs that were analyzed or imported wrong:
 - **The scripts can put an SDK-built PRX right that you load into Ghidra by hand.**
   Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
   `PS3_ImportSymbols.py` now move them first, also when auto-analysis ran before. They
-  move imported labels and functions. The following results were measured with
-  matching undefined data cleared, which now requires explicit cleanup. With
-  `PS3_Analyze.py` and then auto-analysis, the PRX tested ends up as `ghidra-import`
-  makes it: no errors, 4 of 4 switch tables and 65,260 instructions, where it had 20
-  errors, 1 and 27,008. Without the cleanup the same PRX stays at 24 errors, 1 switch
-  table and 27,005 instructions. `ghidra-import` needs no cleanup. For
+  move imported labels and functions. Data that matches what the loader made is cleared
+  only when you ask for it. With that cleanup, `PS3_Analyze.py` and then auto-analysis
+  leave the PRX tested as `ghidra-import` makes it: no errors, 4 of 4 switch tables and
+  65,260 instructions. The same two steps gave 29 errors, 1 and 27,008 in v0.6.1.
+  Without the cleanup they give 24 errors, 1 and 27,005. With auto-analysis first and
+  `PS3_Analyze.py` second, still without the cleanup, it is 25 errors, 1 and 27,008.
+  `ghidra-import` needs no cleanup. For
   `PS3_ImportSymbols.py`, write the symbol file again with this version.
 
 Corrected while this release was in review:
