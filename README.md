@@ -315,7 +315,9 @@ with, that is 256 of 65,260 instructions.
 
 ### Setup notes
 
-- Load the ELF as **`PowerPC:BE:64:default`**. It is always big endian.
+- Load the ELF as **`PowerPC:BE:64:64-32addr`**: 64-bit registers and 32-bit addresses,
+  like the PS3, and always big endian. `ghidra-import` picks it for you. With
+  `PowerPC:BE:64:default` Ghidra is about 500 times slower, and `PS3_Analyze.py` warns.
 - Add `<register name="r2"/>` to the `<unaffected>` list in `ppc_64_32.cspec`.
   That stops the decompiler from overwriting the TOC pointer.
 - Run `PS3_Analyze.py` **before** Ghidra's auto-analysis if you can. It sets `r2`
