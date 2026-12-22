@@ -226,6 +226,20 @@ Corrected while this release was in review:
   - `check_references.py` held registers over a syscall, could take the wrong load slot
     for an unknown pointer, and missed a way into a switch that skips its limit.
     `check_sleigh.py` passed when Ghidra could read fewer of the words.
+- **A sixth review** gave 10 more, 3 of them blocking, and they are fixed. They changed no
+  result in the 24 programs.
+  - A callee that copies its return address in a way CellScope did not know was taken for
+    code reading its own address, and a store over part of a saved address was missed.
+    The address is now followed through the general registers, `ctr`, the condition
+    fields, VRSAVE, `lr`, the float registers and the stack, byte by byte. The 44 kinds of
+    PPU instruction that write memory are known with their sizes, and a call keeps only
+    what the ABI says it keeps. Ghidra's p-code for the 4,567,662 words that write `r0`
+    gives the same list of one-word copies. No program tested reaches this part of the
+    check.
+  - A syscall wrapper that replaces `r1` no longer takes the syscall's name.
+  - `check_references.py` reads the index and the table of a switch in either order and
+    wants no way into an unguarded dispatch behind its scaling. Two tests of the fifth
+    review could pass for the wrong reason, and one could no longer show a site's number.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 

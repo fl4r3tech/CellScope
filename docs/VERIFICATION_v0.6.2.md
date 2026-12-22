@@ -46,8 +46,8 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
-after that added more tests. There are 520 now. With Ghidra installed they pass.
-Without it, as in CI, both runners pass 519 and skip 1, the one that asks Ghidra
+after that added more tests. There are 523 now. With Ghidra installed they pass.
+Without it, as in CI, both runners pass 522 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -286,7 +286,7 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The 24 programs, measured again after the fifth review:
+The 24 programs, measured again after the sixth review:
 
 | Programs | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|

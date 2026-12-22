@@ -340,8 +340,8 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
-after that added more tests. There are 520 now. With Ghidra installed they pass.
-Without it, as in CI, both runners pass 519 and skip 1, the one that asks Ghidra
+after that added more tests. There are 523 now. With Ghidra installed they pass.
+Without it, as in CI, both runners pass 522 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -580,7 +580,7 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The 24 programs, measured again after the fifth review:
+The 24 programs, measured again after the sixth review:
 
 | Programs | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
@@ -889,6 +889,20 @@ Corrected while this release was in review:
   - `check_references.py` held registers over a syscall, could take the wrong load slot
     for an unknown pointer, and missed a way into a switch that skips its limit.
     `check_sleigh.py` passed when Ghidra could read fewer of the words.
+- **A sixth review** gave 10 more, 3 of them blocking, and they are fixed. They changed no
+  result in the 24 programs.
+  - A callee that copies its return address in a way CellScope did not know was taken for
+    code reading its own address, and a store over part of a saved address was missed.
+    The address is now followed through the general registers, `ctr`, the condition
+    fields, VRSAVE, `lr`, the float registers and the stack, byte by byte. The 44 kinds of
+    PPU instruction that write memory are known with their sizes, and a call keeps only
+    what the ABI says it keeps. Ghidra's p-code for the 4,567,662 words that write `r0`
+    gives the same list of one-word copies. No program tested reaches this part of the
+    check.
+  - A syscall wrapper that replaces `r1` no longer takes the syscall's name.
+  - `check_references.py` reads the index and the table of a switch in either order and
+    wants no way into an unguarded dispatch behind its scaling. Two tests of the fifth
+    review could pass for the wrong reason, and one could no longer show a site's number.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
@@ -1049,6 +1063,11 @@ limit as R2-18, and R4-15 says what the reviewer could not run and names no faul
 A fifth review, of the branch at `6b4c2a4`, gave 11 more: R5-1 to R5-11 in
 [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). They are fixed, and so are 2 things found next
 to them. The 24 programs give the same results as before.
+
+A sixth review, of the branch at `506d24d`, gave 10 more, 3 of them blocking: R6-1 to
+R6-10 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). They are fixed. Next to R6-1 and R6-2 I
+looked for every other way to copy, reload or overwrite a return address and fixed what I
+found. The 24 programs give the same results as before.
 
 | ID | Area | Finding | Severity given | Result |
 |---|---|---|---|---|

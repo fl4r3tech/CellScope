@@ -1397,3 +1397,69 @@ The dumps of the 24 programs are the same byte for byte.
 | 22 PSL1GHT and Rust programs | 0 to 982 | see below | see the chunks above | 0 to 178 | more in each |
 
 Both were given the same 22 programs, and the function starts were held to the symbols of the program, the stripped ones to the symbols of their twin. v0.6.1 missed up to 556 functions in one program. Now none is missing in any of the 22, and no start that went away was a function: each was a descriptor or a place in the code where no symbol starts.
+
+
+## Sixth review: findings on `506d24d`
+
+10 rows, 3 of them blocking. The reviewer sent one patch for all of them. I checked each row on `506d24d` first, with the sequences of the review run through the code as it was. Each one was there. The patch went in as it came (`f07e7e5`), and each of its tests fails when its own fix is taken out, with three parts of the fix that no test held alone (below). Then I looked for every other way to copy, reload or overwrite a return address (`e6eb670`).
+
+| ID | Finding | Status | Test that fails without the fix |
+|---|---|---|---|
+| R6-1 | A return address copied with `lwa`, `mulli` by 1, `rldic`, `rldimi` or a full-word `rlwimi` was taken for code that reads its own address, so a callee could be merged into its caller | **confirmed**, all 5 gave the wrong answer at `506d24d`. Fixed, and widened (see below) | `test_every_way_to_copy_the_return_address_keeps_the_call`, `test_a_copy_keeps_the_call` |
+| R6-2 | A byte stored inside a saved address left it trusted, and r1 moved by an update form with another source register was not followed | **confirmed**, both gave the wrong answer. Fixed, and widened (see below) | `test_a_changed_address_is_no_copy`, `test_a_change_is_no_copy` |
+| R6-3 | An unguarded switch passed `check_references.py` when a case changes the index and jumps back into the load, past the scaling | **confirmed**, fixed | `test_scaled_index_is_not_the_table` |
+| R6-4 | A copy in a volatile register was kept over a call | **confirmed**, fixed | `test_a_changed_address_is_no_copy` |
+| R6-5 | An absolute switch with index and table the other way round was refused | **confirmed**, fixed | `test_scaled_index_is_not_the_table` |
+| R6-6 | `mr r12, r1; mr r1, r13; stw r3, 32(r1); mr r1, r12` got a wrapper past the thread-local rule, and the function got the syscall's name | **confirmed**, fixed. A wrapper may move r1 only with `addi r1, r1` and update forms | `test_unidentified_thread_data_stops_naming` |
+| R6-7 | The test of R5-9 passed with the minimum number of decodes taken out: its one word failed the word count first | **confirmed**, fixed | `test_sleigh_cannot_lose_its_decodes_silently` |
+| R6-8 | The test of R5-11 failed on `6b4c2a4` because a heading was missing there, and it passed with the same wrong total in every text | **confirmed**, fixed. It holds the totals to the numbers recorded here | `test_the_totals_of_the_24_programs_are_the_same_in_every_text` |
+| R6-9 | The changed `errno` test no longer showed that the second site keeps 141, and had no case with the same store through r1 | **confirmed**, fixed | `test_only_the_wrapper_without_an_unidentified_tls_store_takes_the_name` |
+| R6-10 | The CHANGELOG mixed counts of v0.6.1 with counts from between the reviews | **confirmed**, the text is fixed. Measured on v0.6.1 itself (`ae0b2b3`): the PRX has 19,192 references and the retail game 26,826 `struct` accesses. 19,182 and 26,832 are the counts after chunk 7c and after L5 | `test_the_totals_of_the_24_programs_are_the_same_in_every_text` |
+
+R6-7, R6-8 and R6-9 are about tests. Their new tests fail on the text or the data the old ones let through: a total changed in two texts the same way (107,121 to 107,122 and 163,562 to 163,563), the second number of the `errno` wrapper changed to 999, and a rule made too strict for the case through r1.
+
+### Parts of the patch no test held
+
+* An update form whose RS is not r1, and r1 replaced by another register: either one alone fixes the patch's `stdu r29, -112(r1)` case, so neither had a test of its own.
+* An indexed store through r1 had no test.
+* The byte store was at 55 only. With the patch's new slot formula the old code also hit the word there by chance, so the overlap rule was tested at its last byte only.
+
+`test_review6.py` has a case for each.
+
+### Found next to R6-1 and R6-2, fixed
+
+The patch knew some forms, and its last line said so: it does not show that every copy or every way into the stack is covered. So I checked the whole instruction set.
+
+* **Every one-word copy.** Ghidra's p-code for the PPU words with r0 and r30 in the RT/RS and RA fields both ways round, and every value of the low 16 bits, was run from 8 states each (r30 0, all ones, 0x55.., 0xAA.. and 4 random values, every other register random): 9,549,600 PPU words, 4,567,662 of them write r0. The script shares no code with CellScope. The words that leave the low word of r30 in r0 every time are the forms `_copy_source` knows, and four more it did not: `rlwinm` and `rlwimi` with no rotation and a mask that wraps round (MB is ME + 1, 31 of each), `srawi 0` and `sradi 0`. They are in now, and the two lists agree word for word both ways. The only other words `_copy_source` takes are 62 `extsw` words with reserved bits set, which Ghidra refuses to decode and the PPU ignores. Ghidra's SLEIGH loads the masks of `rldic`, `rldimi` and `rldcr` from its constant space. The script reads that space as numbers.
+* **Every store.** CellScope knew the stores through the decoder's two store groups only. `stmw`, `stswi`, `stswx`, the byte-reversed stores, `stwcx.` and `stdcx.`, every vector store and `dcbz` write memory too and were not seen. There is one table now, 44 entries with their size and alignment. Ghidra's p-code agrees on each of the 2,520 words with RA r1 that write memory, except where Ghidra is wrong: its `stvepx` and `stvepxl` are the Cell's `lvlxl` and `lvrxl`, which load, and its `stswi` writes a whole word for a short count (Book I says NB bytes). Ghidra does not decode the Cell's `stvlx`, `stvrx`, `stvlxl` and `stvrxl`. They write inside the quadword of their address (Vector/SIMD Multimedia Extension Technology Programming Environments Manual 2.07c, Cell edition, section 3.1.4.4, page 48), and the table gives them that quadword.
+* **Every load that brings the word back.** Ghidra's p-code agrees with the table on `lwz`, `lwzu`, `lwzx`, `lwzux`, `lwa`, `lwax`, `lwaux`, `ld`, `ldu`, `ldx`, `ldux`, `lmw`, `lswi`, `lfd`, `lfdu`, `lfdx` and `lfdux`, and found `lwarx` and `ldarx`, which are in now.
+* **Other places the address can be.** `ctr`, the condition fields one by one or all 8 at once, VRSAVE, `lr` until a call, and the float registers through `lfd`, `stfd`, `fmr` and `stfiwx`.
+* **The stack.** Memory is followed byte by byte from r1 at the `mflr`, so a store over any byte ends the copy and a store of the same byte does not. r1 is followed through copies, `addi`, update forms and the back chain, and a store through r1 once it is unknown wipes the stack. A pointer into the stack that goes anywhere not followed (`add r4, r3, r9`, a call or an `sc` that gets it) makes every later call and store through another pointer wipe the stack too.
+* **Calls.** A call keeps what the 64-bit PowerPC ELF ABI Supplement 1.7.1 says it keeps (3.2.1 and 3.2.2): r14 to r31, f14 to f31, CR2 to CR4 and VRSAVE. It may write the first 48 + 64 bytes of the frame and the 288 bytes below r1, and through a pointer it was given the caller's data 112 bytes and more above the entry r1.
+
+`tests/test_review6.py` holds 41 copies that must keep the call and 39 changes that must not, and 42 of them give the wrong answer with the patch alone. Each of 43 parts of the new code taken out alone makes at least one of them fail. None of the 24 programs reaches this part of the check: the first part decides every `bl` there, so no result changed.
+
+### The runs, `506d24d` against now
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Capstone 6.0.0a11.
+
+| Check | `506d24d` | Now |
+|---|---|---|
+| Tests, both runners | 519 and 1 skipped without Ghidra, 520 with it | 522 and 1 skipped, 523 with it |
+| Sites in the 24 programs | 1,442, 1,440 numbered | the same, address by address |
+| Functions named after their syscall | 5 | the same 5 |
+| Functions | 34,632 | the same starts and ends |
+| References, by kind | 454,203 | the same |
+| Call arguments, `struct`, signatures, hook sites, names, strings | | the same |
+| Switch tables | 393 | the same limits and targets |
+| `check_references.py` | 0 different, 253 "one path", 57 "not settled", 59 tables unverified, exit code 1 on 6 programs | the same, line by line |
+| `check_sleigh.py` | 32,304 decoded, 26,050 the same, 6,254 with a reason, 0 without | the same |
+| `allpaths.py` | the same number on the 1,440 numbered sites | the same |
+| SDK-built PRX by hand, `PS3_Analyze.py` then auto-analysis, default and with `--clean-conflicting-data` | 27,005 and 65,260 instructions, 825 and 841 functions | the same, line by line |
+| SDK-built PRX by hand, `PS3_Analyze.py` alone, both ways | 26,882 and 65,260 instructions | the same, line by line |
+| `ghidra-import`, the 24 programs | exit code 0, 0 errors | the same, line by line |
+| Ghidra smoke test | 77 of 77 | the same |
+
+The fifth review's row gives 27,008 for the PRX by hand without the cleanup, the count R4-4 recorded after auto-analysis. This run gives 27,005 on both commits, the count R4-4 recorded right after `PS3_Analyze.py`. I have not traced the 3 instructions between the two runs. They do not come from this change: `506d24d` and now give the same dump line by line in the same run.
+
+The dumps of the 24 programs are the same byte for byte.
