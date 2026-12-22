@@ -27,8 +27,8 @@ from .analysis.callsites import CallSiteIndex, CallSiteScanner
 from .analysis.xrefs import CodeAnalyzer, extract_strings
 from .elf.elffile import KIND_EXEC, KIND_PRX, KIND_SPU, ElfFile, find_embedded_spu_elfs
 from .elf.symbols import (
-    MisplacedSymbol, SymbolTable, apply_to_analyzer, misplaced_symbols, parse_symbols,
-    with_absolute_symbols,
+    InnerLabel, MisplacedSymbol, SymbolTable, apply_to_analyzer, inner_labels,
+    misplaced_symbols, parse_symbols, with_absolute_symbols,
 )
 from .extensions import Extension, report_lines as _ext_report_lines
 from .extensions import suggested_names as _ext_suggested_names
@@ -134,6 +134,14 @@ class ProgramMap:
         """The symbols Ghidra puts at the wrong address when the file itself is
         loaded, and not the copy from :meth:`image_to_load`."""
         return misplaced_symbols(self.original_elf or self.elf)
+
+    def labels_inside_functions(self) -> List[InnerLabel]:
+        """The labels that Ghidra's auto-analysis takes for functions, when it runs
+        before the functions they are in have their whole bodies."""
+        if self.analyzer is None or self.symbols is None:
+            return []
+        return inner_labels(self.elf, self.symbols,
+                            {a: fn.end for a, fn in self.analyzer.functions.items()})
 
     def function_names(self) -> Dict[int, str]:
         """Every name we can justify, keyed by code address."""

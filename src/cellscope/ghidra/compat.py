@@ -19,6 +19,7 @@ Works under both script runtimes:
 
 from __future__ import annotations
 
+import bisect
 import re
 import sys
 from typing import Any, List, Optional, Tuple
@@ -90,6 +91,10 @@ class GhidraFacade:
         self.program = program if program is not None else flat.getCurrentProgram()
         self.monitor = monitor
         self.errors: list = []
+        #: Functions that another one, which was kept, sits inside.
+        self._split: set = set()
+        #: How many pieces of data move_symbols deleted.
+        self.data_cleared = 0
         self.version = ghidra_version(self.program)
 
     # -- addresses ----------------------------------------------------------
@@ -156,6 +161,7 @@ class GhidraFacade:
                         and data.getDataType().isEquivalent(Undefined.getUndefinedDataType(s.size))):
                     listing.clearCodeUnits(was, data.getMaxAddress(), False)
                     freed.append((s.was + delta, s.was + delta + s.size - 1))
+                    self.data_cleared += 1
                     kept.pop(s.was + delta, None)
                 else:
                     kept[s.was + delta] = data.getLength()
@@ -198,6 +204,105 @@ class GhidraFacade:
         except Exception as exc:
             self.errors.append("moving symbols: %s" % exc)
             return 0
+
+    def functions_inside(self, bodies, delta: int = 0) -> list:
+        """The functions that start inside another one, as ``(address, name, start of
+        the function around it, why)``. *bodies* is start -> end for the functions
+        CellScope found.
+
+        Auto-analysis makes them at global labels in assembly, and behind a function
+        whose first instruction branches to the next one, which it takes for a thunk.
+        *why* is empty for one that has nothing but what auto-analysis gives it.
+        Pressing F there makes exactly the same function, down to its source, so
+        nothing in the program says who made it. Otherwise *why* is what shows that
+        auto-analysis did not leave it like that.
+        PS3_ImportSymbols.py has a copy of this that runs under Jython: change both.
+        """
+        out = []
+        try:
+            starts = sorted(bodies)
+            for fn in self.program.getFunctionManager().getFunctions(True):
+                at = int(fn.getEntryPoint().getOffset()) - delta
+                i = bisect.bisect_left(starts, at) - 1
+                if i >= 0 and at not in bodies and at < bodies[starts[i]]:
+                    out.append((at + delta, str(fn.getName()), starts[i] + delta,
+                                self._not_from_auto_analysis(
+                                    fn, starts[i] + delta, bodies[starts[i]] + delta)))
+        except Exception as exc:
+            self.errors.append("functions inside others: %s" % exc)
+        return out
+
+    def _not_from_auto_analysis(self, fn, start: int, end: int) -> str:
+        """Why the function *fn* inside ``[start, end)`` has to stay, or ``""`` when
+        nothing in it is anyone's work and nothing outside needs it."""
+        from ghidra.app.cmd.function import CreateFunctionCmd  # type: ignore
+        from ghidra.program.model.symbol import SourceType  # type: ignore
+
+        symbol, user = fn.getSymbol(), SourceType.USER_DEFINED
+        if not self.is_analyzed():
+            return "auto-analysis has not run"
+        if symbol.getSource() == user:
+            return "you named it"
+        if symbol.getSource() == SourceType.IMPORTED and not symbol.isExternalEntryPoint():
+            return "its label is no entry point"
+        if (fn.getSignatureSource() in (user, SourceType.IMPORTED) or fn.hasCustomVariableStorage()
+                or fn.isInline() or fn.hasNoReturn() or fn.getCallFixup() is not None
+                or [v for v in fn.getAllVariables() if v.getSource() == user]):
+            return "its flags, signature or variables are set"
+        if fn.getComment() or fn.getRepeatableComment() or not fn.getTags().isEmpty():
+            return "it has a comment or a tag"
+        if [a for a in fn.getFunctionThunkAddresses(False) or [] if int(a.getOffset()) != start]:
+            return "another function is a thunk to it"
+        if [r for r in self.program.getReferenceManager().getReferencesTo(fn.getEntryPoint())
+                if r.getReferenceType().isFlow()
+                and not start <= int(r.getFromAddress().getOffset()) < end]:
+            return "code outside calls it or jumps to it"
+        # Ghidra follows the code from the entry and leaves out what is in other functions.
+        entry = fn.getEntryPoint()
+        body = CreateFunctionCmd.getFunctionBody(self.program, entry, False, self._monitor())
+        for other in self.program.getFunctionManager().getFunctionsOverlapping(body):
+            if not other.getEntryPoint().equals(entry):
+                body = body.subtract(other.getBody())
+        return "" if fn.getBody().equals(body) else "its body is not the one Ghidra finds"
+
+    def is_analyzed(self) -> bool:
+        """Whether Ghidra's auto-analysis has run on this program."""
+        try:
+            from ghidra.program.util import GhidraProgramUtilities  # type: ignore
+
+            return bool(GhidraProgramUtilities.isAnalyzed(self.program))
+        except Exception:
+            return False
+
+    def settle_functions_inside(self, found, *, clean: bool = False, log=print) -> int:
+        """Remove what auto-analysis made inside other functions, when asked to.
+        *found* is what :meth:`functions_inside` returned. Everything else stays, and
+        so do the other pieces of a function around one that stays: it keeps the body
+        Ghidra gave it. Returns how many stayed."""
+        kept = 0
+        try:
+            functions = self.program.getFunctionManager()
+            # move_symbols can have taken one away since, with a symbol of another place.
+            found = [f for f in found if functions.getFunctionAt(self.addr(f[0])) is not None]
+            # A function can only be put together when none of its pieces is yours.
+            yours = {start for _, _, start, why in found if why}
+            for address, name, start, why in found:
+                if clean and start not in yours:
+                    around = functions.getFunctionAt(self.addr(start))
+                    if around is not None and around.isThunk():
+                        # Ghidra deletes a thunk with its function. This one is a function.
+                        around.setThunkedFunction(None)
+                    functions.removeFunction(self.addr(address))  # leaves its name as a label
+                    continue
+                kept += 1
+                self._split.add(start)
+                if clean and not why:
+                    why = "another function in there stays"
+                log("cellscope: kept function %s at 0x%08X, inside the function at 0x%08X%s"
+                    % (name, address, start, " (%s)" % why if why else ""))
+        except Exception as exc:
+            self.errors.append("functions inside others: %s" % exc)
+        return kept
 
     @staticmethod
     def _runs_into(at, freed) -> bool:
@@ -255,7 +360,10 @@ class GhidraFacade:
     def _grow_body(self, fn, a, end: int) -> None:
         """Give an existing function the body ``[a, end)`` when its own is
         smaller. A body Ghidra refuses (it would overlap another function)
-        leaves the function as it was."""
+        leaves the function as it was. That is no error where a function inside
+        it was kept: settle_functions_inside has said so."""
+        if int(a.getOffset()) in self._split:
+            return
         try:
             from ghidra.program.model.address import AddressSet  # type: ignore
 

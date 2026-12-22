@@ -34,6 +34,8 @@ v0.6 checks, on two more synthetic images:
   ghidra-import       one call makes a project, imports, applies and analyzes
   loaded by hand      a PRX with section-relative symbols, opened as it is: each
                       script moves them, before and after auto-analysis
+  order               each script before and after auto-analysis ends at CellScope's
+                      functions, and functions of yours stay
 """
 
 import argparse
@@ -487,6 +489,142 @@ def test_prx_loaded_by_hand(work):
               mark == ["conflicting data, yours"], str(mark))
 
 
+def test_order_of_script_and_analysis(work):
+    """Each script before and after auto-analysis, with and without the cleanup, on a
+    PRX with global labels inside a function, a function that starts with a branch to
+    its next instruction, and data over a whole other one. The order must not matter,
+    and auto-analysis need not come again."""
+    import pyghidra
+    import synthetic_prx_symbols as P
+
+    from cellscope import Options, analyze
+    from cellscope.ghidra.importer import ghidra_import
+    from cellscope.report.exporters import write_symbols
+    from ghidra.app.cmd.function import CreateFunctionCmd
+    from ghidra.program.model.symbol import SourceType
+
+    data, truth = P.build(assembly=True)
+    pm = analyze(data, Options())
+    corrected = pm.image_to_load()
+    want = sorted(truth["functions"].values())
+    whole = {a: fn.end for a, fn in pm.analyzer.functions.items()}
+    every = sorted(a for start, end in whole.items() for a in range(start, end, 4))
+    # What only the switch leads to: PS3_ImportSymbols.py does not bring switch tables.
+    cases = set(range(min(truth["cases"]), max(truth["cases"]) + 8, 4))
+    inner = [P.ASM_INNER, P.ASM_TAIL, P.JUMP + 4]
+    (work / "orders").mkdir()
+    syms = work / "orders.txt"
+    write_symbols(pm, str(syms))
+    clean = "--clean-conflicting-data"
+
+    def state(program):
+        found = {int(f.getEntryPoint().getOffset()): int(f.getBody().getNumAddresses())
+                 for f in program.getFunctionManager().getFunctions(True)}
+        code = [int(i.getAddress().getOffset()) for i in program.getListing().getInstructions(True)]
+        marks = [str(m.getComment()) for m in program.getBookmarkManager().getBookmarksIterator("Error")]
+        return found, code, marks
+
+    def run(n, image, steps, yours=None):
+        """The program's state after each step, and what the scripts printed."""
+        path = work / ("orders_%s.prx" % n)
+        path.write_bytes(image)
+        states, said = [], ""
+        with pyghidra.open_project(str(work / "orders"), "orders", create=True) as project:
+            with pyghidra.program_context(project, load(pyghidra, project, path)) as program:
+                for step in steps:
+                    if step == "auto":
+                        pyghidra.analyze(program, pyghidra.task_monitor())
+                    elif step == "yours":
+                        tx = program.startTransaction("yours")
+                        yours(program)
+                        program.endTransaction(tx, True)
+                    else:
+                        args = ([str(syms)] if "Import" in step[0] else []) + list(step[1:])
+                        out, err = run_script(pyghidra, SCRIPTS / step[0], project, program, args=args)
+                        said += out + err
+                    states.append(state(program))
+        return states, said
+
+    n = 0
+    for script in ("PS3_Analyze.py", "PS3_ImportSymbols.py"):
+        short = script[4:-3]
+        code = every if short == "Analyze" else [a for a in every if a not in cases]
+        for image, where in ((data, "by hand"), (corrected, "corrected copy")):
+            n += 1
+            # The program as it is with the script first, for comparison.
+            first, said = run(n, image, ((script, clean), "auto"))
+            n += 1
+            after, said_after = run(n, image, ("auto", (script, clean), "auto"))
+            label = "ORDR %s, %s: " % (short, where)
+            check(label + "script first ends at CellScope's functions",
+                  sorted(first[-1][0]) == want and not first[-1][2], str([hex(a) for a in first[-1][0]]))
+            check(label + "Ghidra cut the functions into pieces",
+                  set(inner) <= set(after[0][0]), str([hex(a) for a in after[0][0]]))
+            check(label + "auto-analysis first ends at the same functions, each body whole",
+                  after[1][0] == {a: whole[a] - a for a in want},
+                  str({hex(a): size for a, size in after[1][0].items()}))
+            check(label + "no error in either order",
+                  not [l for l in (said + said_after).splitlines()
+                       if "errors:" in l or "could not" in l or "Traceback" in l] and not after[1][2],
+                  said_after[-300:] if "errors:" in said_after or "could not" in said_after else "")
+            missing = sorted(set(code) - set(after[1][1]))
+            check(label + "the script reads the code itself", not missing,
+                  "%d instructions, missing %s" % (len(after[1][1]), [hex(a) for a in missing]))
+            check(label + "it says what a second auto-analysis is for only after it cleared data",
+                  ("once more only for" in said_after) is (image is data) and "once more only for" not in said)
+            # Ghidra can read this switch table by itself. Not every one, see the README.
+            more = set(after[2][1]) - set(after[1][1]) - (set() if short == "Analyze" else cases)
+            check(label + "a second auto-analysis adds no other code and no function",
+                  not more and sorted(after[1][0]) == sorted(after[2][0]) and not after[2][2],
+                  "%d and %d instructions" % (len(after[1][1]), len(after[2][1])))
+            n += 1
+            kept, said = run(n, image, ("auto", (script,)))
+            check(label + "without the option the pieces stay, reported and no error",
+                  set(inner) <= set(kept[1][0]) and said.count("cellscope: kept function ") == 3
+                  and "kept 3 functions inside" in said and "body 0x" not in said,
+                  said[-300:] if said.count("cellscope: kept function ") != 3 else "")
+
+        # Yours: one with your name, one with your comment, and one made before any analysis.
+        def named(program):
+            at = program.getAddressFactory().getDefaultAddressSpace().getAddress
+            functions = program.getFunctionManager()
+            functions.getFunctionAt(at(P.ASM_INNER)).setName("mine", SourceType.USER_DEFINED)
+            functions.getFunctionAt(at(P.ASM_TAIL)).setComment("mine too")
+
+        n += 1
+        states, said = run(n, data, ("auto", "yours", (script, clean)), named)
+        check("ORDR %s: functions you changed stay, with the option too" % short,
+              {P.ASM_INNER, P.ASM_TAIL} <= set(states[-1][0]) and P.JUMP + 4 not in states[-1][0]
+              and "(you named it)" in said
+              and "(it has a comment or a tag)" in said, said[-300:])
+
+        def pressed(program):
+            from ghidra.app.cmd.disassemble import DisassembleCommand
+
+            at = program.getAddressFactory().getDefaultAddressSpace().getAddress(P.ASM_INNER)
+            DisassembleCommand(at, None, True).applyTo(program, pyghidra.task_monitor())
+            CreateFunctionCmd(None, at, None, SourceType.USER_DEFINED, False, False).applyTo(
+                program, pyghidra.task_monitor())
+
+        n += 1
+        states, said = run(n, data, ("yours", (script, clean)), pressed)
+        check("ORDR %s: a function you made before any analysis stays" % short,
+              P.ASM_INNER in states[-1][0] and "(auto-analysis has not run)" in said, said[-300:])
+
+    path = work / "orders_gi.prx"
+    path.write_bytes(data)
+    res = ghidra_import(str(path), project_dir=str(work / "orders_gi"), project_name="gi",
+                        log=(print if VERBOSE else (lambda *_: None)))
+    with pyghidra.open_project(res.project_dir, res.project_name) as project:
+        with pyghidra.program_context(project, res.program_path) as program:
+            before = state(program)
+            pyghidra.analyze(program, pyghidra.task_monitor())
+            again = state(program)
+    check("ORDR ghidra-import, then auto-analysis: CellScope's functions, before and after",
+          before == again and before[0] == {a: whole[a] - a for a in want} and not res.failures
+          and before[1] == every, "%d functions, %d instructions" % (len(again[0]), len(again[1])))
+
+
 def test_ghidra_import(work, data):
     """The one-command import, into its own project, in this same Ghidra."""
     from cellscope.ghidra.importer import ghidra_import
@@ -664,8 +802,10 @@ def main(argv=None):
             ("synthetic.prx", test_ghidra_import, (work, prx)),
             ("a PRX with section-relative symbols", test_import_exit_codes, (work,)),
             ("a PRX with section-relative symbols, loaded by hand", test_prx_loaded_by_hand, (work,)),
+            ("each script before and after auto-analysis", test_order_of_script_and_analysis, (work,)),
         ):
-            print(("[HAND] " if fn is test_prx_loaded_by_hand else "[GI  ] cellscope ghidra-import on ") + what)
+            print({test_prx_loaded_by_hand: "[HAND] ", test_order_of_script_and_analysis: "[ORDR] "}.get(
+                fn, "[GI  ] cellscope ghidra-import on ") + what)
             try:
                 fn(*fn_args)
             except Exception:

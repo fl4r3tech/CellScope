@@ -222,6 +222,13 @@ def write_symbols(pm: ProgramMap, path: str) -> int:
                                             ("n", s.name_belongs_there),
                                             ("e", s.global_belongs_there)) if on) or "-"
             fh.write(f"# MISPLACED 0x{s.was:08X} 0x{s.address:08X} {s.size} {flags} {s.name}\n")
+        # Start and end of each function named below, and of those with a global label
+        # inside, which Ghidra's auto-analysis would cut into pieces.
+        if pm.analyzer:
+            cut = {x.start for x in pm.labels_inside_functions()}
+            for start, fn in sorted(pm.analyzer.functions.items()):
+                if (start in names or start in cut) and fn.end > start:
+                    fh.write(f"# BODY 0x{start:08X} 0x{fn.end:08X}\n")
         for addr in sorted(names):
             fh.write(f"0x{addr:08X} {names[addr]}\n")
     return len(names)

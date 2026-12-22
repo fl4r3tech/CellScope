@@ -30,11 +30,83 @@ class _Symbol:
     def getSource(self):
         return self.source
 
+    def getAddress(self):
+        return self.at
+
     def getSymbol(self):  # a function stands for its own symbol here
         return self
 
     def delete(self):
         self.home.labels.remove(self)
+
+
+class _Function(_Symbol):
+    """A function as Ghidra's auto-analysis leaves it, until something is set."""
+
+    def __init__(self, home, at, name, source, body):
+        super().__init__(home, at, name, source)
+        self.body, self.flow, self.signature = body, body, "DEFAULT"
+        self.variables, self.tags, self.comment, self.repeatable = [], [], None, None
+        self.inline = self.no_return = self.storage = False
+        self.thunks, self.thunked = [], None
+        self.fixup, self.entry = None, True
+
+    def getEntryPoint(self):
+        return _Entry(self.at)
+
+    def getFunctionThunkAddresses(self, recursive):
+        thunks = [f.at for f in self.home.functions.values() if f.thunked == self.at]
+        return [_Entry(at) for at in thunks + self.thunks] or None
+
+    def isThunk(self):
+        return self.thunked is not None
+
+    def setThunkedFunction(self, other):
+        self.thunked = other
+
+    def getBody(self):
+        return self.body
+
+    def setBody(self, body):
+        self.body = body
+
+    def isExternalEntryPoint(self):
+        return self.entry
+
+    def getSignatureSource(self):
+        return self.signature
+
+    def getAllVariables(self):
+        return self.variables
+
+    def getTags(self):
+        return types.SimpleNamespace(isEmpty=lambda: not self.tags)
+
+    def getComment(self):
+        return self.comment
+
+    def getRepeatableComment(self):
+        return self.repeatable
+
+    def hasCustomVariableStorage(self):
+        return self.storage
+
+    def isInline(self):
+        return self.inline
+
+    def hasNoReturn(self):
+        return self.no_return
+
+    def getCallFixup(self):
+        return self.fixup
+
+
+class _Entry(int):
+    def getOffset(self):
+        return int(self)
+
+    def equals(self, other):
+        return self == other
 
 
 class _Address(int):
@@ -87,6 +159,47 @@ class _Mark:
         return self.text
 
 
+class _Set(frozenset):
+    """Ghidra's AddressSet, one address at a time."""
+
+    def __new__(cls, start=None, end=None):
+        return cls.of(() if start is None else range(start, (start if end is None else end) + 1))
+
+    @classmethod
+    def of(cls, addresses):
+        return frozenset.__new__(cls, addresses)
+
+    def intersect(self, other):
+        return _Set.of(self & other)
+
+    def subtract(self, other):
+        return _Set.of(self - other)
+
+    def getNumAddresses(self):
+        return len(self)
+
+    def contains(self, at):
+        return at in self
+
+    def equals(self, other):
+        return self == other
+
+
+class _Ranges(_Set):
+    """The one kind of set the scripts add to."""
+
+    def __new__(cls, start=None, end=None):
+        made = frozenset.__new__(cls, () if start is None else range(start, (start if end is None else end) + 1))
+        made.more = set()
+        return made
+
+    def add(self, start, end):
+        self.more |= set(range(start, end + 1))
+
+    def intersect(self, other):
+        return _Set.of((self | self.more) & other)
+
+
 class _Program:
     """As much of a Ghidra program as moving symbols touches. Addresses are
     plain numbers. tools/ghidra_smoke.py runs the same in the real one."""
@@ -94,6 +207,8 @@ class _Program:
     def __init__(self):
         self.labels, self.functions, self.data = [], {}, {}
         self.entries, self.marks, self.code = set(), [], set()
+        self.refs = []  # (from, to, whether code flows that way)
+        self.analyzed, self.valid = False, set()  # valid: starts Ghidra's label test accepts
 
     def load(self, pm):
         """What Ghidra's loader does with the file: every value is an address."""
@@ -105,7 +220,7 @@ class _Program:
             if info & 0xF == 1:
                 self.data[at] = _Data(at, size, "undefined1[%d]" % size)
             if info & 0xF == 2:
-                self.functions.setdefault(at, _Symbol(self, at, name, IMPORTED))
+                self.functions.setdefault(at, _Function(self, at, name, IMPORTED, _Set(at)))
         return self
 
     # The program is its own address factory, symbol table, listing and managers.
@@ -113,7 +228,31 @@ class _Program:
         return self
 
     getAddressFactory = getDefaultAddressSpace = getSymbolTable = getListing = _me
-    getFunctionManager = getMemory = getBookmarkManager = _me
+    getFunctionManager = getMemory = getBookmarkManager = getRelocationTable = _me
+    getReferenceManager = _me
+
+    def getReferencesTo(self, at):
+        return [types.SimpleNamespace(
+            getFromAddress=lambda frm=frm: _Entry(frm),
+            getReferenceType=lambda flow=flow: types.SimpleNamespace(isFlow=lambda: flow))
+            for frm, to, flow in self.refs if to == at]
+
+    def getExecuteSet(self):
+        return _Set(0, 0xFFF)
+
+    def hasRelocation(self, at):
+        return False
+
+    def isUndefined(self, start, end):
+        return start not in self.code and not any(
+            d.at <= start <= d.getMaxAddress() for d in self.data.values())
+
+    def getFunctionsOverlapping(self, body):
+        return [f for f in self.functions.values() if body & f.getBody()]
+
+    def createFunction(self, name, at, body, source):
+        self.functions[at] = _Function(self, at, name or [s.name for s in self.labels if s.at == at][0],
+                                       source, body)
 
     def getAddress(self, value):
         return value
@@ -121,13 +260,21 @@ class _Program:
     def contains(self, at):
         return at < 0x1500
 
+    def getFunctions(self, forward):
+        return [self.functions[at] for at in sorted(self.functions)]
+
     def getFunctionAt(self, at):
         return self.functions.get(at)
 
     def removeFunction(self, at):
+        for other in [a for a, f in self.functions.items() if f.thunked == at]:
+            del self.functions[other]  # as Ghidra does
         del self.functions[at]
 
-    def getSymbols(self, at):
+    def getSymbols(self, at, kind=None, forward=True):
+        if kind is not None:  # the labels in a range
+            return sorted((s for s in self.labels if s.at in at and s.at not in self.functions),
+                          key=lambda s: s.at)
         return [s for s in self.labels if s.at == at]
 
     def createLabel(self, at, name, source):
@@ -173,8 +320,22 @@ def _with_ghidra(work):
     kinds.Undefined1DataType = types.SimpleNamespace(dataType="undefined1")
     symbol = types.ModuleType("ghidra.program.model.symbol")
     symbol.SourceType = types.SimpleNamespace(IMPORTED=IMPORTED, USER_DEFINED=USER)
-    fakes = {n: types.ModuleType(n) for n in ("ghidra", "ghidra.program", "ghidra.program.model")}
-    fakes.update({kinds.__name__: kinds, symbol.__name__: symbol})
+    symbol.SourceType.DEFAULT, symbol.SymbolType = "DEFAULT", types.SimpleNamespace(LABEL="Label")
+    address = types.ModuleType("ghidra.program.model.address")
+    address.AddressSet = _Ranges
+    utilities = types.ModuleType("ghidra.program.util")
+    utilities.GhidraProgramUtilities = types.SimpleNamespace(isAnalyzed=lambda p: p.analyzed)
+    commands = types.ModuleType("ghidra.app.cmd.function")
+    commands.CreateFunctionCmd = types.SimpleNamespace(
+        getFunctionBody=lambda program, at, others, monitor: program.functions[at].flow)
+    helpers = types.ModuleType("ghidra.app.util")
+    helpers.PseudoDisassembler = lambda program: types.SimpleNamespace(
+        isValidSubroutine=lambda at, existing, terminate: at in program.valid)
+    tasks = types.ModuleType("ghidra.util.task")
+    tasks.TaskMonitor = types.SimpleNamespace(DUMMY=None)
+    fakes = {n: types.ModuleType(n) for n in (
+        "ghidra", "ghidra.program", "ghidra.program.model", "ghidra.app", "ghidra.app.cmd", "ghidra.util")}
+    fakes.update({m.__name__: m for m in (kinds, symbol, address, utilities, commands, helpers, tasks)})
     before = {n: sys.modules.get(n) for n in fakes}
     sys.modules.update(fakes)
     try:
@@ -209,6 +370,7 @@ def _by_the_script(pm, program, folder, clean=False, said=None, ask=None):
         "askFile": lambda *_: types.SimpleNamespace(getAbsolutePath=lambda: path),
         "getFunctionAt": lambda at: types.SimpleNamespace(setName=lambda *_: None),
         "disassemble": program.disassemble,
+        "monitor": None,
         "print": lambda text: said.append(text),
     }
     with open(os.path.join(SCRIPTS, "PS3_ImportSymbols.py"), encoding="utf-8") as fh:

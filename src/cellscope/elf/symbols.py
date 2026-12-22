@@ -19,6 +19,7 @@ Two discovery paths, because a file can have one without the other:
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import struct
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -102,7 +103,11 @@ class ElfSymbol:
 
     @property
     def is_defined(self) -> bool:
-        return self.shndx != 0 and self.value != 0
+        """Whether the file has what this symbol names. A function in a section can
+        be at address 0: the code of a PRX starts there."""
+        if self.shndx == 0:
+            return False
+        return self.value != 0 or (self.is_function and self.shndx < C.SHN_LORESERVE)
 
 
 @dataclasses.dataclass
@@ -297,6 +302,36 @@ def misplaced_symbols(elf: ElfFile) -> List[MisplacedSymbol]:
                             (s.value, s.name) in right, s.value in right_global)
             for s, address in placed if address != s.value)
     return out
+
+
+@dataclasses.dataclass(frozen=True)
+class InnerLabel:
+    """A global label inside a function, not at its start."""
+
+    name: str
+    address: int
+    start: int  # of the function it is in
+    end: int
+
+
+def inner_labels(elf: ElfFile, symbols: SymbolTable, functions: Dict[int, int]) -> List[InnerLabel]:
+    """The global labels inside ``functions`` (start -> end) that the file does not
+    call functions, as code written in assembly has them.
+
+    Ghidra's loader marks every global symbol as an entry point, and its analyzer
+    "Disassemble Entry Points" makes a function at each one that is in no function
+    yet. It makes none at a local label.
+    """
+    starts = sorted(functions)
+    out = set()
+    for s in symbols.symbols:
+        if (not s.name or s.sym_type != STT_NOTYPE or s.bind == STB_LOCAL
+                or not 0 < s.shndx < len(elf.sections) or not elf.sections[s.shndx].allocated):
+            continue
+        i = bisect.bisect_right(starts, s.value) - 1
+        if i >= 0 and starts[i] < s.value < functions[starts[i]]:
+            out.add(InnerLabel(s.name, s.value, starts[i], functions[starts[i]]))
+    return sorted(out, key=lambda x: (x.address, x.name))
 
 
 def parse_symbols(elf: ElfFile) -> SymbolTable:
