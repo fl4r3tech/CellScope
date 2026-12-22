@@ -1493,8 +1493,68 @@ All three are real code. Capstone decodes the file's bytes the same way, and the
 
 **Where they come from.** Ghidra's loader takes the offsets in the PRX's symbol table for addresses, so it makes a function at 0x20 and marks 0x88 as an entry point, both for symbols that belong somewhere else. Ghidra's analyzer "Disassemble Entry Points" starts at such places. Run alone it makes all 3, and auto-analysis without it makes none of them. When `PS3_Analyze.py` runs first, it has removed both before auto-analysis looks for a place to start. The data that was kept stops the way in from the real starts at 0x0 and 0x40, so nothing gets to the 3. When auto-analysis runs first, the 3 are already there, and `PS3_Analyze.py` takes the false starts away and leaves the instructions. The one error mark more is at 0x28, where the way on from 0x24 runs into data that was kept.
 
-**The 4 functions.** They are labels inside one function written in assembly, and Ghidra makes functions of them when auto-analysis runs first. It does that on the corrected copy too (L3). That is also why `PS3_Analyze.py` prints one error more in this order.
+**The 4 functions.** They are labels inside one function written in assembly, and Ghidra makes functions of them when auto-analysis runs first. It does that on the corrected copy too (L3). That is also why `PS3_Analyze.py` prints one error more in this order. Both are fixed, see the next part. The table above is from before that.
 
 **The older counts.** v0.6.1 gives 27,008 in both orders and with `ghidra-import`, because it left the false starts where they were. So does the last commit before L3 was fixed, in both orders. The instructions are the same ones in all of these runs. L3 names its orders and is right.
 
 **What was wrong.** Only labels, so no code changed. R4-4's table did not name the order of the steps, and the fifth review's row did not either. The order I put there comes from the count: `6b4c2a4` and `506d24d` give 27,008 with auto-analysis first and 27,005 the other way round. The sentence that stood here said R4-4 had recorded 27,005 right after `PS3_Analyze.py`. Right after it the count is 26,882. The CHANGELOG also set the 20 errors from just before L3 against this release. v0.6.1 gives 29, and it says so now.
+
+### The same result in either order
+
+The runs above left two things that depend on which step comes first. Both have one kind of cause: auto-analysis works on what is there at the time, and does not come back.
+
+**1. Functions cut into pieces.** With auto-analysis first there were 845 functions and not 841 in the SDK-built PRX, and `PS3_Analyze.py` printed one error more.
+
+* **Where they come from.** One function written in assembly has 4 more global labels inside. The symbols are of type `NOTYPE`, and they are at the right address: the loader's misplaced symbols have no part in this. The loader marks each global symbol as an entry point. The analyzer "Disassemble Entry Points" (`EntryPointAnalyzer.java`, `doDisassembly`) makes a function at every entry point with code that is in no function yet. At that time nobody has said how far the function around them goes, so it ends at the first label.
+* **The extra error.** `PS3_Analyze.py` wants to give the function around them its whole body, and Ghidra refuses it: `body ... Unable to create function ... due to overlap`.
+* **What tells them from yours: nothing.** Each has source `IMPORTED`, signature source `DEFAULT` and the plain signature. I deleted each one and made it again with the command behind the F key (`CreateFunctionCmd` with `USER_DEFINED`, as `CreateFunctionAction.java` calls it). It takes the label's name and source, and the new function is the same as Ghidra's in the 18 properties I compared, the body among them.
+* **A second form.** I ran auto-analysis first on the other 23 programs too. 4 Rust programs, `hello-world` and `http-server` in the debug build with and without symbols, had 11 more functions and 11 errors each. A Rust function that does nothing can begin with a branch to its next instruction. Ghidra takes that instruction for a thunk and makes a function of the rest, with source `DEFAULT`.
+
+**Fix, in both scripts.** `functions_inside` in `ghidra/compat.py` finds every function that starts inside one of CellScope's, whatever made it. By default these stay and are listed, and the function around them keeps the body Ghidra gave it, which is no error. With `--clean-conflicting-data`, or "Yes" in the Ghidra window, they go and the function gets its whole body. Some are kept then too: one with a name, signature, variable, flag, comment or tag of yours, with a body Ghidra would not find, with a thunk, a call or a jump from outside, at a label that is no entry point, or in a program that was never analyzed. If one piece of a function stays, its other pieces stay. This works on any run, not only on the first.
+
+So without the option the count stays at 829 with auto-analysis first, against 825. That is the rule of R4-4: what I can't tell from your work stays, and it is printed.
+
+**The three paths.**
+
+| Path | Before | Now |
+|---|---|---|
+| Auto-analysis, then `PS3_Analyze.py` | cut, with errors | whole with the option, listed without it |
+| Auto-analysis, then `PS3_ImportSymbols.py` | cut | the same |
+| `PS3_ImportSymbols.py`, then auto-analysis | cut, because the script made no function there, or let Ghidra find the body | whole. The symbol file has `# BODY` lines now, with the start and end of each function with a name and of each with a global label inside, and the script makes them with that body |
+| `PS3_Analyze.py`, then auto-analysis | whole | the same |
+| `ghidra-import`, then auto-analysis once more | whole | the same. The bodies are there before auto-analysis runs. A smoke check holds it now |
+
+**2. `PS3_ImportSymbols.py` with the cleanup, after auto-analysis.** It showed 38,629 instructions, and 65,004 after auto-analysis ran again. 620 functions start in the middle of a piece of the data that was cleared. The script went on only from Ghidra's error marks, and 473 of the 620 have none. So 415 stayed without code, and all 620 stayed functions of one byte, as the loader makes them.
+
+**Fix.** After the cleanup the script disassembles the named functions that start in what it cleared, and then the labels there that still have no code, with the test Ghidra's own analyzer uses for a label (`PseudoDisassembler.isValidSubroutine`). It starts nowhere else, as class C of the third review asks. That gives 65,004 by itself. Auto-analysis once more adds no instruction and no function, and no body changes. It does add Ghidra's own references to that code (stack variables, address tables). After `PS3_Analyze.py` it does the same, and both scripts say so in one line.
+
+**The gap between 65,004 and 65,260.** 256 instructions, and it is expected. They are in 4 functions, the 4 with a switch: 71 + 36 + 41 + 108. A walk with Capstone from the start of each function reaches none of the 256 without the cases of its switch, and all of them with those. `PS3_ImportSymbols.py` brings no switch tables, and Ghidra can't read these 4 by itself. Every one of the 65,004 is in the 65,260 too, with the same text. R4-4's 64,982 is 22 less: the start of the assembly function, which nothing had made a function of. With its `# BODY` line it is there. The README and the head of the script say what the script leaves out.
+
+**Found next to it, fixed.** The function at address 0 lost its name in CellScope: a symbol with the value 0 was taken for an undefined one, and the code of a PRX starts at 0. After the cleanup `PS3_ImportSymbols.py` also left no function there until auto-analysis ran again. The PRX has 375 functions named from symbols now, 374 before.
+
+**Tests.** `tests/test_functions_in_pieces.py`, 13 plain tests on the stand-in for Ghidra, most of them for both scripts. 51 changes to the new code, one at a time, each make at least one fail. The smoke test has 37 new checks in the real Ghidra on a hand-built PRX with all of these cases: each script before and after auto-analysis, by hand and on the corrected copy, with and without the option, functions of yours, and `ghidra-import` with auto-analysis once more. 20 of the 37 fail at `92f9aac`. The older tests are as they were. Only the stand-in learned more of Ghidra. `PS3_ImportSymbols.py` was also run under Jython on the same PRX, and gives the same instructions and functions.
+
+**The SDK-built PRX, every order.** Instructions, functions, error marks, on Ghidra 12.2 and Temurin 25.0.5.1, each on a fresh import.
+
+| Loaded by hand, then | `PS3_Analyze.py` | with the option | `PS3_ImportSymbols.py` | with the option |
+|---|---|---|---|---|
+| Script | 26,882, 825, 156 | 65,260, 841, 0 | 145, 825, 1 | 58,915, 841, 0 |
+| Script, auto-analysis | 27,005, 825, 158 | 65,260, 841, 0 | 26,897, 825, 155 | 65,004, 841, 0 |
+| Script, auto-analysis twice | 27,005, 825, 158 | 65,260, 841, 0 | 26,897, 825, 155 | 65,004, 841, 0 |
+| Auto-analysis, script | 27,008, 829, 159 | 65,260, 841, 0 | 26,900, 829, 156 | 65,004, 841, 0 |
+| Auto-analysis, script, auto-analysis | 27,008, 829, 159 | 65,260, 841, 0 | 26,900, 829, 156 | 65,004, 841, 0 |
+
+Errors from `PS3_Analyze.py`: 24 without the option in both orders (25 with auto-analysis first before), 0 with it in both orders (1 before). Before, the last two rows had 845 functions with the option, and `PS3_ImportSymbols.py` had 38,629, 844, 0 in the row "Auto-analysis, script". A script alone, before any auto-analysis, is not a finished state for `PS3_ImportSymbols.py`: it starts only what it brings and leaves the rest to Ghidra. Without the option it has 23 instructions more after auto-analysis than before (26,874), the 22 above and the one at address 0, and that one runs into kept data, which is the one mark more.
+
+The same on the corrected copy (what `relocs --out` writes), where nothing is misplaced and no data is in the way:
+
+| Corrected copy, then | `PS3_Analyze.py` | with the option | `PS3_ImportSymbols.py` | with the option |
+|---|---|---|---|---|
+| Script, auto-analysis | 65,260, 841, 0 | 65,260, 841, 0 | 65,004, 841, 0 | 65,004, 841, 0 |
+| Auto-analysis, script | 65,260, 845, 0 | 65,260, 841, 0 | 65,004, 845, 0 | 65,004, 841, 0 |
+
+`ghidra-import` gives 65,260, 841, 0, before and after one more auto-analysis. The script without the option and then again with it, after auto-analysis, ends at 825 functions: the pieces go on a second run too, the data does not.
+
+**The other 23 programs, auto-analysis first and then `PS3_Analyze.py` with the option.** 0 errors in all of them, and no function inside another. On the 22 corpus programs the functions are the same in either order. Some function bodies still differ, in the 8 Rust programs and the 7 PSL1GHT ones with symbols. I compared one of each line by line. With auto-analysis first the bodies are CellScope's. With it second Ghidra takes the filler `nop`s behind calls that never return out of them. In the PSL1GHT ones that is also 5 to 8 `nop`s that are instructions in one order and bytes in the other. On the retail game Ghidra finds 30 small pieces of code when it runs first that CellScope makes no function of. They lie in gaps between functions, joined by jumps. They are inside nothing, so they are in nobody's way, and stay. When it runs second, as in `ghidra-import`, it makes one function of its own inside another, where code outside jumps into it. That is the 18,350 against 18,349 in the verification, as before. Such a function stays with the option too.
+
+**What did not change.** CellScope's own dumps of the 24 programs are the same byte for byte, apart from the name at address 0 in the PRX. `ghidra-import` on the 24 gives the same Ghidra dump byte for byte as `92f9aac`, exit code 0 and 0 errors. 536 tests pass with Ghidra, 535 and 1 skipped without, on both runners. The smoke test passes 114 of 114.

@@ -133,13 +133,29 @@ Programs that were analyzed or imported wrong:
   Ghidra's loader puts its symbols at the wrong addresses. `PS3_Analyze.py` and
   `PS3_ImportSymbols.py` now move them first, also when auto-analysis ran before. They
   move imported labels and functions. Data that matches what the loader made is cleared
-  only when you ask for it. With that cleanup, `PS3_Analyze.py` and then auto-analysis
-  leave the PRX tested as `ghidra-import` makes it: no errors, 4 of 4 switch tables and
-  65,260 instructions. The same two steps gave 29 errors, 1 and 27,008 in v0.6.1.
-  Without the cleanup they give 24 errors, 1 and 27,005. With auto-analysis first and
-  `PS3_Analyze.py` second, still without the cleanup, it is 25 errors, 1 and 27,008.
+  only when you ask for it. With that cleanup, `PS3_Analyze.py` and auto-analysis, in
+  either order, leave the PRX tested with the functions and the code `ghidra-import`
+  gives it: no errors, 841 functions, 4 of 4 switch tables and 65,260 instructions. The
+  script and then auto-analysis gave 29 errors, 1 and 27,008 in v0.6.1. Without the
+  cleanup they give 24 errors, 1 and 27,005. With auto-analysis first and
+  `PS3_Analyze.py` second, still without the cleanup, it is 24 errors, 1 and 27,008.
   `ghidra-import` needs no cleanup. For
   `PS3_ImportSymbols.py`, write the symbol file again with this version.
+- **`PS3_ImportSymbols.py` reads the code under the data it clears.** After auto-analysis it
+  left 38,629 instructions on that PRX until auto-analysis ran again. Now it ends at
+  65,004 by itself, in either order. The other 256 are code that only 4 switch tables lead
+  to, and this script brings no switch tables.
+- **Functions that auto-analysis cut into pieces are put together again, when you ask for
+  it.** Ghidra makes a function at each global label inside a function written in assembly,
+  4 in the SDK-built PRX. Where a function begins with a branch to its next instruction, it
+  makes a thunk of the first and a function of the rest, 11 times in each of 4 Rust
+  programs. When auto-analysis ran before `PS3_Analyze.py`, each cut function gave an error.
+  Both scripts now list the pieces and leave them, because one you made with F there is the
+  same. `--clean-conflicting-data`, or "Yes" in the Ghidra window, removes the ones that
+  carry no change of yours, and the function gets its whole body.
+- **A function at address 0 keeps the name of its symbol.** The code of a PRX starts there,
+  and the symbol was taken for an undefined one. That is one more named function in the
+  SDK-built PRX, and nothing else in the 24 programs.
 
 Corrected while this release was in review:
 

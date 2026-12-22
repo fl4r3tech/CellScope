@@ -293,19 +293,25 @@ either `pip install -e .` into the Python that PyGhidra uses or set
 
 [docs/TESTING_IN_GHIDRA.md](docs/TESTING_IN_GHIDRA.md) walks you through checking
 an install step by step, and `tools/ghidra_smoke.py` checks it automatically. It
-runs the scripts inside a real Ghidra against the synthetic test binaries, with 71
+runs the scripts inside a real Ghidra against the synthetic test binaries, with 114
 checks that what the analysis finds is what lands in Ghidra.
 
 | script | runtime | what it does |
 |---|---|---|
 | `PS3_Analyze.py` | PyGhidra | full analysis, applied to the open program |
 | `PS3_MakeSig.py` | PyGhidra | signature for the function under the cursor |
-| `PS3_ImportSymbols.py` | **PyGhidra or Jython** | applies a `cellscope` symbol export |
+| `PS3_ImportSymbols.py` | **PyGhidra or Jython** | names, function bodies and `r2` from a `cellscope` symbol export |
 
 `PS3_ImportSymbols.py` imports nothing from `cellscope` and also runs under the
 legacy Jython runtime. It is the escape hatch: if the Python setup in your Ghidra
 install is broken, run the analysis on the command line and import the results
 with that one file.
+
+It does less than `PS3_Analyze.py`. It brings no switch tables, references, import
+signatures or calls through pointers, and it leaves out functions without a name,
+except those with a global label inside. So code that only a switch table leads to
+stays undefined bytes, unless Ghidra reads that table by itself. On the PRX I test
+with, that is 256 of 65,260 instructions.
 
 ### Setup notes
 
@@ -321,6 +327,11 @@ with that one file.
   it blocks disassembly. In the Ghidra window the scripts ask whether to clear it. With the
   headless analyzer, pass `--clean-conflicting-data` as a script argument. Either way it
   works on the first run only.
+- When auto-analysis runs before a script, it can cut a function into pieces: at a global
+  label inside a function written in assembly, or behind a first instruction that only
+  branches to the next one. The scripts list these pieces and leave them, because one you
+  made there yourself looks the same. The same question, or the same option, puts the
+  functions together again, on any run. A piece you changed stays.
 - CellScope refuses to set `r2` when its confidence is below 50%, because a wrong
   `r2` makes every TOC reference point somewhere plausible but false. That is
   worse than having none.
