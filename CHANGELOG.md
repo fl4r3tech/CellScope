@@ -152,7 +152,8 @@ Programs that were analyzed or imported wrong:
   programs. When auto-analysis ran before `PS3_Analyze.py`, each cut function gave an error.
   Both scripts now list the pieces and leave them, because one you made with F there is the
   same. `--clean-conflicting-data`, or "Yes" in the Ghidra window, removes the ones that
-  carry no change of yours, and the function gets its whole body.
+  carry no change of yours, and the function gets its whole body. One with a bookmark or a
+  reference of yours stays, too.
 - **A function at address 0 keeps the name of its symbol.** The code of a PRX starts there,
   and the symbol was taken for an undefined one. That is one more named function in the
   SDK-built PRX, and nothing else in the 24 programs.
@@ -257,6 +258,17 @@ Corrected while this release was in review:
   - `check_references.py` reads the index and the table of a switch in either order and
     wants no way into an unguarded dispatch behind its scaling. Two tests of the fifth
     review could pass for the wrong reason, and one could no longer show a site's number.
+- **A seventh review** gave 4 more that hold, and they are fixed. They changed no result in
+  the 24 programs. 2 were rejected with the evidence.
+  - A callee that copies its return address through a vector register was taken for code
+    reading its own address. The address is now followed bit by bit, through vector
+    registers as well, whole or in pieces. The VMX instructions were held to what QEMU
+    gives on real values, and to Ghidra's p-code where that says what one does. On a
+    PS3 `lvebx`, `lvehx` and `lvewx` load the whole 16 bytes, so they count as copies too.
+  - A call loses a copy in `r2`, whether it leaves the module or not.
+  - The cleanup of `PS3_Analyze.py` and `PS3_ImportSymbols.py` deleted a function inside
+    another one that had a bookmark of yours, or a reference of yours to or from it. Both
+    keep it now. CellScope's own references don't count as yours.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 

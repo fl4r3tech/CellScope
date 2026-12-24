@@ -293,7 +293,7 @@ either `pip install -e .` into the Python that PyGhidra uses or set
 
 [docs/TESTING_IN_GHIDRA.md](docs/TESTING_IN_GHIDRA.md) walks you through checking
 an install step by step, and `tools/ghidra_smoke.py` checks it automatically. It
-runs the scripts inside a real Ghidra against the synthetic test binaries, with 114
+runs the scripts inside a real Ghidra against the synthetic test binaries, with 132
 checks that what the analysis finds is what lands in Ghidra.
 
 | script | runtime | what it does |
@@ -333,7 +333,8 @@ with, that is 256 of 65,260 instructions.
   label inside a function written in assembly, or behind a first instruction that only
   branches to the next one. The scripts list these pieces and leave them, because one you
   made there yourself looks the same. The same question, or the same option, puts the
-  functions together again, on any run. A piece you changed stays.
+  functions together again, on any run. A piece you changed stays, and so does one with
+  a bookmark or a reference of yours in it.
 - CellScope refuses to set `r2` when its confidence is below 50%, because a wrong
   `r2` makes every TOC reference point somewhere plausible but false. That is
   worse than having none.

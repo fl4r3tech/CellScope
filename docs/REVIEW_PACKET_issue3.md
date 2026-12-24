@@ -340,8 +340,8 @@ python3 run_tests.py   (pytest blocked, the built-in runner)
 ```
 
 These counts are for the issue #3 fixes as first reviewed (`8bf7d1c`). The fixes
-after that added more tests. There are 536 now. With Ghidra installed they pass.
-Without it, as in CI, both runners pass 535 and skip 1, the one that asks Ghidra
+after that added more tests. There are 563 now. With Ghidra installed they pass.
+Without it, as in CI, both runners pass 562 and skip 1, the one that asks Ghidra
 ([REVIEW_FINDINGS.md](REVIEW_FINDINGS.md)).
 
 v0.6.1 had 206 tests, so there are 23 new tests: 12 for syscall discovery, 1 for
@@ -370,10 +370,10 @@ Each of the 8 pieces of the new syscall code was also broken in turn by hand, an
 test caught every one. That was done once, at `8bf7d1c`, and has no script.
 
 Ghidra smoke test on Ghidra 12.2, `python tools/ghidra_smoke.py --ghidra ...`:
-`114/114 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `8bf7d1c`, and 61
-came later, for the exit codes, for PRX symbols and for each script before and after
-auto-analysis. The Ghidra runs here and in section
-6 were first made at `8bf7d1c` and repeated on Dec 15 and 16, 2026 after each round of fixes,
+`132/132 checks passed`, `GHIDRA SMOKE TEST: PASS`. It had 53 checks at `8bf7d1c`, and 79
+came later, for the exit codes, for PRX symbols, for each script before and after
+auto-analysis, and for functions with a bookmark or a reference of yours. The Ghidra runs here and in section
+6 were first made at `8bf7d1c` and repeated between Dec 15 and 24, 2026 after each round of fixes,
 with the same results for the retail game, apart from the three counts in section 6.
 
 #### 3. Syscalls
@@ -581,7 +581,7 @@ python3 tools/verification/check_references.py src tests/corpus/bin/psl1ght-sys-
 python3 tools/verification/check_references.py src tests/corpus/bin/rust-hello-world-release.elf
 ```
 
-The 24 programs, measured again after the sixth review:
+The 24 programs, measured again after the seventh review:
 
 | Programs | Same | One path | Not settled | Different | Switches verified |
 |---|---:|---:|---:|---:|---:|
@@ -661,6 +661,39 @@ compares the table with the p-code of Ghidra 12.2 on the same words. Ghidra deco
 of them. 26,050 are the same. The other 6,254 are 12 kinds of difference, each with its
 reason in the script. Most are one slip in Ghidra, which sets a bit of `cr3` where it means
 `cr1` behind a float instruction with the record bit.
+
+#### 10. Where a return address goes
+
+A `bl` to code nearby is either a call or a way to read the current address. When the code
+there puts the return address back into `lr`, it is a call. `analysis/bitflow.py` follows
+the address for that, bit by bit, through every kind of register and the stack.
+
+`tools/verification/check_bitflow.py` runs the same instructions on real values in QEMU
+8.2.2 and in Ghidra's p-code, and compares each bit that `bitflow.py` says it knows:
+
+| Check | Size | Wrong bits |
+|---|---|---:|
+| VMX words in QEMU | 73,656 words, 66,368,512 known bits | 0 |
+| VMX words, and the vector loads and stores, in Ghidra's p-code | 3,089 words of the 15 instructions Ghidra has a meaning for, 50,470,869 known bits | 0, but for `lvebx` |
+| every kind of instruction QEMU has, a dozen words of each | 4,658 words of 392 forms, 43,733,376 known bits | 0 |
+| random sequences in QEMU | 7,481 sequences, 126,733,694 known bits | 0 |
+| the same with a call in the middle | 6,726 sequences, 114,121,020 known bits | 0 |
+| the loads and stores only the Cell has, against RPCS3's formulas | 352 cases | 0 |
+
+```
+cd tools/verification/qemu
+powerpc64-linux-gnu-gcc -mcpu=970 -maltivec -O1 -fno-stack-protector -static -o state state.c state.S
+cd ../../..
+python3 tools/verification/check_bitflow.py words
+python3 tools/verification/check_bitflow.py sequences
+python3 tools/verification/check_bitflow.py cell
+```
+
+On `lvebx` Ghidra and CellScope differ. Ghidra fills the bytes around the loaded one with 0,
+and a PS3 loads the whole line. This needs Linux with `gcc-powerpc64-linux-gnu` and `qemu-user`. The tests don't:
+`tests/data/qemu_results.tsv` has 2,947 of QEMU's results, 471 of them sequences. The details are in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md), "Seventh review". None of the 24 programs
+reaches this check.
 
 ## 5. The v0.6.2 changelog section
 
@@ -816,7 +849,8 @@ Programs that were analyzed or imported wrong:
   programs. When auto-analysis ran before `PS3_Analyze.py`, each cut function gave an error.
   Both scripts now list the pieces and leave them, because one you made with F there is the
   same. `--clean-conflicting-data`, or "Yes" in the Ghidra window, removes the ones that
-  carry no change of yours, and the function gets its whole body.
+  carry no change of yours, and the function gets its whole body. One with a bookmark or a
+  reference of yours stays, too.
 - **A function at address 0 keeps the name of its symbol.** The code of a PRX starts there,
   and the symbol was taken for an undefined one. That is one more named function in the
   SDK-built PRX, and nothing else in the 24 programs.
@@ -921,6 +955,17 @@ Corrected while this release was in review:
   - `check_references.py` reads the index and the table of a switch in either order and
     wants no way into an unguarded dispatch behind its scaling. Two tests of the fifth
     review could pass for the wrong reason, and one could no longer show a site's number.
+- **A seventh review** gave 4 more that hold, and they are fixed. They changed no result in
+  the 24 programs. 2 were rejected with the evidence.
+  - A callee that copies its return address through a vector register was taken for code
+    reading its own address. The address is now followed bit by bit, through vector
+    registers as well, whole or in pieces. The VMX instructions were held to what QEMU
+    gives on real values, and to Ghidra's p-code where that says what one does. On a
+    PS3 `lvebx`, `lvehx` and `lvewx` load the whole 16 bytes, so they count as copies too.
+  - A call loses a copy in `r2`, whether it leaves the module or not.
+  - The cleanup of `PS3_Analyze.py` and `PS3_ImportSymbols.py` deleted a function inside
+    another one that had a bookmark of yours, or a reference of yours to or from it. Both
+    keep it now. CellScope's own references don't count as yours.
 - The rows of the reviews, with the evidence, are in
   [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
@@ -1086,6 +1131,12 @@ A sixth review, of the branch at `506d24d`, gave 10 more, 3 of them blocking: R6
 R6-10 in [REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). They are fixed. Next to R6-1 and R6-2 I
 looked for every other way to copy, reload or overwrite a return address and fixed what I
 found. The 24 programs give the same results as before.
+
+A seventh review, of the branch at `4903629`, gave 6, and 2 of them were rejected with the
+evidence: R7-1 to R7-4, NEW-1 and "XER and FPSCR" in
+[REVIEW_FINDINGS.md](REVIEW_FINDINGS.md). The other 4 are fixed. The return address is now
+followed bit by bit, vector registers included, and QEMU runs the same instructions as a
+check. The 24 programs give the same results as before.
 
 | ID | Area | Finding | Severity given | Result |
 |---|---|---|---|---|

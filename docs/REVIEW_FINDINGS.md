@@ -1447,7 +1447,7 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1 and Cap
 
 | Check | `506d24d` | Now |
 |---|---|---|
-| Tests, both runners | 519 and 1 skipped without Ghidra, 520 with it | 522 and 1 skipped, 523 with it |
+| Tests, both runners | 519 and 1 skipped without Ghidra, 520 with it | 522 and 1 skipped, 523 with it, at `f444543`. The final count of this review is 536, at `2764445`: 13 came with "The same result in either order" below |
 | Sites in the 24 programs | 1,442, 1,440 numbered | the same, address by address |
 | Functions named after their syscall | 5 | the same 5 |
 | Functions | 34,632 | the same starts and ends |
@@ -1558,3 +1558,101 @@ The same on the corrected copy (what `relocs --out` writes), where nothing is mi
 **The other 23 programs, auto-analysis first and then `PS3_Analyze.py` with the option.** 0 errors in all of them, and no function inside another. On the 22 corpus programs the functions are the same in either order. Some function bodies still differ, in the 8 Rust programs and the 7 PSL1GHT ones with symbols. I compared one of each line by line. With auto-analysis first the bodies are CellScope's. With it second Ghidra takes the filler `nop`s behind calls that never return out of them. In the PSL1GHT ones that is also 5 to 8 `nop`s that are instructions in one order and bytes in the other. On the retail game Ghidra finds 30 small pieces of code when it runs first that CellScope makes no function of. They lie in gaps between functions, joined by jumps. They are inside nothing, so they are in nobody's way, and stay. When it runs second, as in `ghidra-import`, it makes one function of its own inside another, where code outside jumps into it. That is the 18,350 against 18,349 in the verification, as before. Such a function stays with the option too.
 
 **What did not change.** CellScope's own dumps of the 24 programs are the same byte for byte, apart from the name at address 0 in the PRX. `ghidra-import` on the 24 gives the same Ghidra dump byte for byte as `92f9aac`, exit code 0 and 0 errors. 536 tests pass with Ghidra, 535 and 1 skipped without, on both runners. The smoke test passes 114 of 114.
+
+## Seventh review: findings on `4903629`
+
+The reviewer read the diff `506d24d` to `4903629` and did not run it. Four findings are confirmed and fixed. Two are rejected, with the evidence below, so that nobody has to look at them again.
+
+| ID | Finding | Status | Test that fails without the fix |
+|---|---|---|---|
+| R7-1 | A return address copied through a vector register was taken for code that reads its own address: `std r30,48(r1); li r9,48; lvx v0,r1,r9; li r9,64; stvx v0,r1,r9; ld r0,64(r1); mtlr r0` | **confirmed**, the sequence gave the wrong answer at `4903629`. Fixed (`1daa7f2`), and widened (see below) | `test_the_return_address_in_a_vector_register_or_in_pieces`, `test_what_only_looks_like_a_copy`, `test_the_registers_a_call_keeps`, `test_every_alignment_of_the_cells_own_loads_and_stores`, `test_results_from_qemu` |
+| R7-2 | A copy in r2 was kept over a call. r2 is the caller's own only when the call stays in its module, and the code does not say which calls do | **confirmed**, fixed (`1daa7f2`). Every call loses it, local or not | `test_r2_is_lost_in_every_call` |
+| R7-3 | With `--clean-conflicting-data` both scripts deleted a function inside another one that had a bookmark of yours, or a user-defined reference to or from its body | **confirmed**, both fixed (`fea513d`) | `test_a_function_with_your_bookmark_stays`, `test_a_function_with_a_reference_of_yours_stays`, and four next to them |
+| R7-4 | The row "522 and 1 skipped, 523 with it" in the sixth review's table does not say that it is the count at `f444543` | **confirmed**. The row says so now, and names the final count of that review, 536 | text only |
+| NEW-1 | The stack is forgotten wrongly over calls and writes through a pointer | **rejected**, see below | |
+| XER and FPSCR | A copy through XER or FPSCR is missed | **rejected**, see below | |
+
+### R7-1: every register is a row of bits
+
+The sixth review gave the tracker a rule for each way to copy an address, and that list had no vector registers. A longer list would have the next hole. So `src/cellscope/analysis/bitflow.py` takes its place. It holds every general, float and vector register, the condition register, XER, `ctr`, `lr` and VRSAVE as a row of bits, and the stack by the byte. A bit is 0, 1, or one bit of a value the code started with. An instruction puts bits somewhere else, and nothing has to say which ones are copies.
+
+* **VMX.** `lvx`, `lvxl`, the element loads and stores, `lvlx`, `lvrx` and their stores, `lvsl`, `lvsr`, `vperm`, `vsel`, `vsldoi`, the merges, packs, unpacks, splats, shifts, rotates and the logical instructions. Those that compute are in where a known number makes them a move, such as `vadduwm` with 0. Float math is not: it can turn a small number into 0.
+* **Calls.** v0 to v19 are lost in a call and v20 to v31 are kept, as the ABI says.
+* **In pieces.** An address copied byte by byte with `lbz` and `stb`, in halves, with `lfs` and `stfs`, or with `rlwinm` and `or` was missed too. So was one that went through the caller's memory, or `addi` by 4 and by -4.
+
+**Two answers were wrong the other way round.** `dcbz` clears a line of 128 bytes, and r1 is only a multiple of 16. The old code took the line to begin at a multiple of 128 from r1, so an address just above the cleared bytes counted as safe. And a pointer into the stack that a store may have replaced was a pointer like any other once it was read back. Also, a call now leaves the back chain at `0(r1)` alone, which the ABI gives to the caller.
+
+**`lvebx`, `lvehx` and `lvewx` load the whole line on a PS3.** The manual leaves the bytes around the element undefined, and Ghidra's `lvebx` puts 0 there. The results that [ps3autotests](https://github.com/RPCS3/ps3autotests) recorded (`tests/cpu/ppu_vpu/ppu_vpu.expected` at `b5cff06`, lines 142995 to 142997) show the other bytes of the line, and RPCS3 does the same (`PPUInterpreter.cpp` at `33afa21`, lines 3787 and 4191). So a saved address survives these too.
+
+**The check.** The review asked for Ghidra's semantics as the second opinion. For VMX that is not enough: Ghidra 12.2 gives 136 of the 151 instructions in this check only a name and does not say what they do, `vperm`, `vsel`, the merges, the packs and most shifts among them. So QEMU 8.2.2 runs the instructions as well, on real values. `tools/verification/check_bitflow.py` does both. It works out every bit that `bitflow.py` says it knows from the same values and compares.
+
+| Check | Size | Wrong |
+|---|---|---|
+| VMX words in QEMU: every value of the low 11 bits and of vA, 4 registers as vB, 7 starts each | 73,656 words of 155 forms, 66,368,512 known bits | 0 |
+| The same words, and the vector loads and stores, in Ghidra's p-code | 3,089 words of the 15 instructions it has a meaning for, 50,470,869 known bits | 0, but for `lvebx` (above) |
+| Every instruction form of the PPU that QEMU has, a dozen words of each, 11 starts each | 4,658 words of 392 forms, 43,733,376 known bits | 0 |
+| Random sequences of 2 to 14 instructions in QEMU | 7,481 sequences, 126,733,694 known bits, 5,215 copies of the address found | 0, and no copy missed |
+| The same with a call in the middle, to a function that overwrites everything the ABI lets it | 6,726 sequences, 114,121,020 known bits, 2,741 copies found behind the call | 0 |
+| `lvlx`, `lvrx`, `stvlx` and `stvrx` at every alignment, against RPCS3's formulas, and the element loads | 352 cases | 0 |
+| The one-word copies of the sixth review, over the same 4,567,662 words that write r0 | 409 copies in both | 0 |
+
+The last row found one mistake in the new code, fixed before it was committed: an update form with RA 0 (`ldux r29, r0, r30`) is invalid, and its formula reads r0, not the number 0.
+
+The check looks the other way as well. A byte that `bitflow.py` calls unknown, but that is one byte of the source each time, is listed. That gave three moves I had not thought of (`vsel` between all zeros and all ones, an average with all ones, `mulhd` by a power of 2), which are in now. What is still listed is arithmetic that happens to leave the upper bytes alone, and float math.
+
+`tests/test_review7.py` holds 54 copies that must keep the call and 26 changes that must not. At `4903629` every one of the copies is wrong, and 2 of the changes. `tests/data/qemu_results.tsv` has 2,947 of QEMU's results, 471 of them sequences, so the tests need no QEMU. The rest of the file holds each load and store, the integer instructions on known numbers, and what a call, `dcbz` and a store through a pointer leave alone.
+
+I also changed `bitflow.py` itself in random places, one at a time, to see which changes no test notices: a few shorter rounds, and a last one with 300 places. They found gaps in the tests, and no mistake in the code: known numbers in the shifts, the carry of `srawi`, the condition fields over a call, the line of `dcbz` above r1, and the width of a register, which the comparison with QEMU did not look at. Those have tests now, and I ran the whole comparison again with them. What is still not noticed makes no difference to an answer, or only makes it more careful.
+
+**Where it stops.** Arithmetic on two values that are both unknown, float math, and memory off the stack behind an address that nobody can compare. There the answer is "reads its own address", as before. None of the 24 programs reaches this check.
+
+### R7-3: what shows your hand
+
+A bookmark counts anywhere in the body, and of any type but Analysis, Error, Info and Warning. Those four are the ones that Ghidra 12.2's loaders and analyzers set. The bookmark dialog makes a Note, and a script can make a type of its own. A user-defined reference counts at any place in the body, to or from it, with a flow or without one.
+
+`PS3_Analyze.py` adds references too, and Ghidra keeps them as user-defined. Without more, a second run with the option would have taken them for yours and kept every piece. `ProgramMap.ghidra_references()` lists what the script adds, and a test holds the list to what it really applies. `PS3_ImportSymbols.py` can't work that out by itself, so the symbol file has `# REFERENCE` lines for the functions that Ghidra may cut. A reference of another type at the same place is still yours.
+
+26 changes to the new code, one at a time, each make a test fail. The smoke test has 18 new checks for this in the real Ghidra.
+
+### Rejected: NEW-1, the stack over calls and pointer writes
+
+The finding reads `forget()` as if its argument named the bytes to throw away. It named the bytes to keep. The three places it lists were right, and `test_review6.py` has had a case for each since the sixth review. I ran them one by one at `4903629`:
+
+| Case | Reads its own address | Expected |
+|---|---|---|
+| a slot in the frame, over a call | no | no |
+| the caller's parameter area, over a call | no | no |
+| a store through a pointer, below 112 | no | no |
+| the red zone over a call | yes | yes |
+| the parameter area, which a callee may write | yes | yes |
+| a pointer into the stack given to a callee | yes | yes |
+| a store through a pointer, at 112 and above | yes | yes |
+
+All 7 pass, and they pass with `bitflow.py` too, where the function is called `_keep` so that nobody reads it that way again.
+
+### Rejected: a copy through XER or FPSCR
+
+No whole address goes through either of them.
+
+* **XER.** Book I, version 2.02, page 32: bits 32 to 34 are SO, OV and CA, bits 57 to 63 are the byte count, and bits 0 to 31 and 35 to 56 are reserved. Page 3 says what happens to a reserved bit of XER or FPSCR: it depends on the processor, and a read after a 1 was written gives an undefined value. So no code can count on getting an address back. RPCS3 keeps SO, OV, CA and the count and reads the rest as 0 (`PPUInterpreter.cpp` at `33afa21`, lines 4805 and 5042). The Cell handbook (*Cell Broadband Engine Programming Handbook*, version 1.1, page 54) names the carry and overflow bits and the byte count, and no others.
+* **FPSCR.** Book I, version 2.02, page 87: FEX and VX are the OR of other bits, and `mtfsf` can't set them. Page 121 says it again for `mtfsf`. Bit 20 is reserved (page 88).
+* **VSCR**, for the same reason: the handbook gives it 2 defined bits.
+
+What I could not do is read XER back on a console. None of the programs in ps3autotests writes the reserved bits. If a PPU did keep them, that would be a finding. `bitflow.py` holds the bits that are defined, and calls the reserved ones unknown.
+
+### The runs, `4903629` against now
+
+On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1, Capstone 6.0.0a11 and QEMU 8.2.2.
+
+| Check | `4903629` | Now |
+|---|---|---|
+| Tests, both runners | 535 and 1 skipped without Ghidra, 536 with it | 562 and 1 skipped, 563 with it. None of the older ones changed |
+| CellScope's dumps of the 24 programs, every field, `struct`, signatures | 1,442 sites, 34,632 functions, 454,203 references | the same byte for byte |
+| `check_references.py` | 0 different, 253 "one path", 57 "not settled", 59 tables unverified, exit code 1 on 6 programs | the same, line by line |
+| `check_sleigh.py` | 32,304 decoded, 26,050 the same, 6,254 with a reason, 0 without | the same |
+| `allpaths.py` | the same number on the 1,440 numbered sites | the same |
+| `ghidra-import`, the 24 programs | exit code 0, 0 errors | the same dump of each, byte for byte |
+| SDK-built PRX by hand and corrected, every order of the steps, both scripts, with and without the option (32 runs) | the two tables of "The same result in either order" | the same dump of each, byte for byte |
+| Ghidra smoke test | 114 of 114 | 132 of 132 |
+
+No number of an earlier review changed. Three of the 32 orders run a script twice, first without the option and then with it. CellScope's own references are there by the second run, 6 of them at the 4 pieces of the PRX, and the pieces still go.
