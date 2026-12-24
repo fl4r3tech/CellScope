@@ -15,3 +15,6 @@ dist/
 *.prx
 *.bin
 *.ff
+
+# Built from tools/verification/qemu/state.c
+tools/verification/qemu/state

@@ -39,6 +39,13 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   words. It needs pyghidra, and `JAVA_HOME` for Ghidra's Java. Each known difference has
   its reason and source in the script. An unexplained difference or a drop below the
   recorded Ghidra 12.2 decode counts gives exit code 1.
+* `python3 check_bitflow.py words | vmx | sequences | calls | cell | ghidra GHIDRA_FOLDER` holds
+  `analysis/bitflow.py`, which follows a return address bit by bit, to other people's idea
+  of the same instructions. QEMU runs them on real values (`qemu/state.c` says how to build
+  its part). `calls` puts a call in the middle, to a function that overwrites everything the
+  ABI lets it. Ghidra's p-code does the ones it has a meaning for (`sleigh_pcode.py`), and
+  RPCS3's formulas stand in for what only the Cell has. A bit that differs gives exit code 1.
+  `record` writes `tests/data/vmx_results.tsv`, so the tests need none of that.
 * `python3 history_audit.py CLONE OUT.tsv` lists every commit and pull request of
   Ps3GhidraScripts with what happened to it. The result is in
   `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file
