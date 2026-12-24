@@ -19,6 +19,8 @@ from cellscope import Options, analyze
 from cellscope.ghidra.compat import GhidraFacade
 from cellscope.report.exporters import write_symbols
 
+from cellscope.analysis.xrefs import REF_INDIRECT, Ref
+
 import synthetic_prx_symbols as P
 from test_misplaced_symbols import (
     IMPORTED, SCRIPTS, USER, _by_the_script, _Data, _Function, _Program, _Set, _with_ghidra,
@@ -55,7 +57,8 @@ def _facade(pm, program, folder, clean):
     facade, out = GhidraFacade(program, program), StringIO()
 
     def work():
-        found = facade.functions_inside({a: fn.end for a, fn in pm.analyzer.functions.items()})
+        found = facade.functions_inside({a: fn.end for a, fn in pm.analyzer.functions.items()},
+                                        own=pm.ghidra_references())
         facade.settle_functions_inside(found, clean=clean)
         for start, fn in pm.analyzer.functions.items():
             if start in program.functions and isinstance(program.functions[start], _Function):
@@ -199,6 +202,89 @@ def test_a_function_that_shows_your_hand_stays_with_the_option(tmp_path):
             assert P.ASM_TAIL in program.functions
             assert ("(another function in there stays)" in said) is (touch is not before_analysis)
             assert (P.JUMP + 4 in program.functions) is (touch is before_analysis), touch.__name__
+
+
+def _kept_or_gone(tmp_path, touch, pm=None):
+    """Whether asm_inner stays with the option, by each script, and what it printed."""
+    pm, out = pm or _pm(), []
+    for script in BOTH:
+        program = _analyzed(pm)
+        touch(program)
+        said = script(pm, program, tmp_path, True)
+        # Where it stays, the function around it stays in pieces.
+        stays = P.ASM_INNER in program.functions
+        assert (P.ASM_TAIL in program.functions) is stays and P.JUMP + 4 not in program.functions
+        out.append((stays, said))
+    return out
+
+
+def test_a_function_with_your_bookmark_stays(tmp_path):
+    # At its start and in the middle, a note and a type that a script of yours made.
+    for kind in ("Note", "todo"):
+        for at in (P.ASM_INNER, P.ASM_INNER + 4):
+            for stays, said in _kept_or_gone(tmp_path, lambda p: p.bookmarks.update({kind: [at]})):
+                assert stays and "asm_inner at 0x%08X, inside the function at 0x%08X (it has a bookmark)" % (
+                    P.ASM_INNER, P.ASM) in said, (kind, hex(at), said)
+
+
+def test_an_analyzers_bookmark_or_one_elsewhere_keeps_nothing(tmp_path):
+    for kind, at in (("Analysis", P.ASM_INNER), ("Error", P.ASM_INNER), ("Warning", P.ASM_INNER + 4),
+                     ("Info", P.ASM_INNER), ("Note", P.ASM), ("Note", P.HELPER)):
+        for stays, said in _kept_or_gone(tmp_path, lambda p: p.bookmarks.update({kind: [at]})):
+            assert not stays, (kind, hex(at), said)
+
+
+def test_a_function_with_a_reference_of_yours_stays(tmp_path):
+    inside, outside = P.ASM_INNER + 4, P.HELPER
+    for name, ref in {
+        "data, to it": (outside, inside, False, USER, "DATA"),
+        "data, from it": (inside, outside, False, USER, "DATA"),
+        "data, to its start": (outside, P.ASM_INNER, False, USER, "READ"),
+        "flow, to its middle": (outside, inside, True, USER, "UNCONDITIONAL_CALL"),
+        "flow, from it": (inside, outside, True, USER, "COMPUTED_JUMP"),
+        "from the function around it": (P.ASM, inside, True, USER, "CONDITIONAL_JUMP"),
+        "within it": (P.ASM_INNER, inside, False, USER, "DATA"),
+        "to its stack": (inside, 8, False, USER, "STACK_READ"),
+    }.items():
+        for stays, said in _kept_or_gone(tmp_path, lambda p: p.refs.append(ref)):
+            assert stays and "asm_inner at 0x%08X, inside the function at 0x%08X (a reference to or " \
+                "from it is yours)" % (P.ASM_INNER, P.ASM) in said, (name, said)
+
+
+def test_a_reference_of_an_analyzer_or_elsewhere_keeps_nothing(tmp_path):
+    inside, outside = P.ASM_INNER + 4, P.HELPER
+    for ref in ((outside, inside, False, "ANALYSIS", "DATA"), (inside, outside, True, "ANALYSIS", "COMPUTED_CALL"),
+                (inside, outside, False, "DEFAULT", "READ"), (outside, inside, False, IMPORTED, "DATA"),
+                (outside, P.ASM, False, USER, "DATA"), (P.ASM, outside, False, USER, "DATA")):
+        for stays, said in _kept_or_gone(tmp_path, lambda p: p.refs.append(ref)):
+            assert not stays, (ref, said)
+
+
+def test_cellscopes_own_references_are_not_yours(tmp_path):
+    """PS3_Analyze.py leaves user-defined references. On a second run with the option they
+    must not keep the pieces, and the same place with another type is still yours."""
+    pm = _pm()
+    frm, to = P.ASM_INNER + 4, P.COUNTERS
+    pm.analyzer.refs.append(Ref(frm, to, REF_INDIRECT, P.ASM))
+    assert (frm, to, "READ") in pm.ghidra_references()
+    for stays, said in _kept_or_gone(tmp_path, lambda p: p.refs.append((frm, to, False, USER, "READ")), pm):
+        assert not stays, said
+    for stays, said in _kept_or_gone(tmp_path, lambda p: p.refs.append((frm, to, False, USER, "WRITE")), pm):
+        assert stays, said
+
+
+def test_the_symbol_file_has_the_references_in_functions_that_ghidra_may_cut(tmp_path):
+    pm, path = _pm(), os.path.join(str(tmp_path), "syms.txt")
+    mine = [(P.ASM + 4, P.COUNTERS), (P.JUMP + 4, P.COUNTERS), (P.HELPER, P.ASM_TAIL)]
+    for frm, to in mine + [(P.HELPER, P.COUNTERS)]:
+        pm.analyzer.refs.append(Ref(frm, to, REF_INDIRECT, 0))
+    before = pm.ghidra_references()
+    write_symbols(pm, path)
+    with open(path, encoding="utf-8") as fh:
+        got = {line.rstrip("\n") for line in fh if line.startswith("# REFERENCE")}
+    assert {"# REFERENCE 0x%08X 0x%08X READ" % pair for pair in mine} <= got
+    assert (P.HELPER, P.COUNTERS, "READ") in before
+    assert "# REFERENCE 0x%08X 0x%08X READ" % (P.HELPER, P.COUNTERS) not in got
 
 
 def _analyze_script(program, clean, ask=None):

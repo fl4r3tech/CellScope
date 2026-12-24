@@ -59,6 +59,11 @@ def language_warning(language_id) -> Optional[str]:
     )
 
 
+# The bookmark types that Ghidra's loaders and analyzers set. The bookmark dialog makes
+# a "Note", and a script can make a type of its own.
+ANALYZER_BOOKMARKS = ("Analysis", "Error", "Info", "Warning")
+
+
 def in_ghidra() -> bool:
     return runtime() != "standalone"
 
@@ -205,10 +210,10 @@ class GhidraFacade:
             self.errors.append("moving symbols: %s" % exc)
             return 0
 
-    def functions_inside(self, bodies, delta: int = 0) -> list:
+    def functions_inside(self, bodies, delta: int = 0, own=()) -> list:
         """The functions that start inside another one, as ``(address, name, start of
         the function around it, why)``. *bodies* is start -> end for the functions
-        CellScope found.
+        CellScope found. *own* is what ``ProgramMap.ghidra_references`` gives.
 
         Auto-analysis makes them at global labels in assembly, and behind a function
         whose first instruction branches to the next one, which it takes for a thunk.
@@ -219,6 +224,7 @@ class GhidraFacade:
         PS3_ImportSymbols.py has a copy of this that runs under Jython: change both.
         """
         out = []
+        own = {(frm + delta, to + delta, kind) for frm, to, kind in own}
         try:
             starts = sorted(bodies)
             for fn in self.program.getFunctionManager().getFunctions(True):
@@ -227,12 +233,12 @@ class GhidraFacade:
                 if i >= 0 and at not in bodies and at < bodies[starts[i]]:
                     out.append((at + delta, str(fn.getName()), starts[i] + delta,
                                 self._not_from_auto_analysis(
-                                    fn, starts[i] + delta, bodies[starts[i]] + delta)))
+                                    fn, starts[i] + delta, bodies[starts[i]] + delta, own)))
         except Exception as exc:
             self.errors.append("functions inside others: %s" % exc)
         return out
 
-    def _not_from_auto_analysis(self, fn, start: int, end: int) -> str:
+    def _not_from_auto_analysis(self, fn, start: int, end: int, own=()) -> str:
         """Why the function *fn* inside ``[start, end)`` has to stay, or ``""`` when
         nothing in it is anyone's work and nothing outside needs it."""
         from ghidra.app.cmd.function import CreateFunctionCmd  # type: ignore
@@ -257,6 +263,9 @@ class GhidraFacade:
                 if r.getReferenceType().isFlow()
                 and not start <= int(r.getFromAddress().getOffset()) < end]:
             return "code outside calls it or jumps to it"
+        work = self._your_work_in(fn.getBody(), own)
+        if work:
+            return work
         # Ghidra follows the code from the entry and leaves out what is in other functions.
         entry = fn.getEntryPoint()
         body = CreateFunctionCmd.getFunctionBody(self.program, entry, False, self._monitor())
@@ -264,6 +273,29 @@ class GhidraFacade:
             if not other.getEntryPoint().equals(entry):
                 body = body.subtract(other.getBody())
         return "" if fn.getBody().equals(body) else "its body is not the one Ghidra finds"
+
+    def _your_work_in(self, body, own) -> str:
+        """What in *body* only you can have put there: a bookmark that is not of an
+        analyzer, or a user-defined reference of any kind to or from it. CellScope's own
+        references are user-defined too. *own* has those, as (from, to, type), and an
+        earlier run may have left them."""
+        from ghidra.program.model.symbol import SourceType  # type: ignore
+
+        marks = self.program.getBookmarkManager()
+        for kind in [str(k.getTypeString()) for k in marks.getBookmarkTypes()]:
+            if kind not in ANALYZER_BOOKMARKS and body.intersects(marks.getBookmarkAddresses(kind)):
+                return "it has a bookmark"
+        refs = self.program.getReferenceManager()
+        found = [r for at in refs.getReferenceSourceIterator(body, True)
+                 for r in refs.getReferencesFrom(at)]
+        found += [r for at in refs.getReferenceDestinationIterator(body, True)
+                  for r in refs.getReferencesTo(at)]
+        for r in found:
+            if r.getSource() == SourceType.USER_DEFINED and not (r.isMemoryReference() and (
+                    int(r.getFromAddress().getOffset()), int(r.getToAddress().getOffset()),
+                    str(r.getReferenceType())) in own):
+                return "a reference to or from it is yours"
+        return ""
 
     def is_analyzed(self) -> bool:
         """Whether Ghidra's auto-analysis has run on this program."""

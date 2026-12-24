@@ -131,6 +131,17 @@ def _undefined(size):
     return _Type("undefined1[%d]" % size if size > 8 else "undefined%d" % size, size)
 
 
+class _RefType:
+    def __init__(self, name, flow):
+        self.name, self.flow = name, flow
+
+    def isFlow(self):
+        return self.flow
+
+    def __str__(self):
+        return self.name
+
+
 class _Data:
     def __init__(self, at, size, type_name):
         self.at, self.size, self.type_name = at, size, type_name
@@ -175,6 +186,9 @@ class _Set(frozenset):
     def subtract(self, other):
         return _Set.of(self - other)
 
+    def intersects(self, other):
+        return bool(self & other)
+
     def getNumAddresses(self):
         return len(self)
 
@@ -207,7 +221,9 @@ class _Program:
     def __init__(self):
         self.labels, self.functions, self.data = [], {}, {}
         self.entries, self.marks, self.code = set(), [], set()
-        self.refs = []  # (from, to, whether code flows that way)
+        # (from, to, whether code flows that way), and maybe who made it and its type
+        self.refs = []
+        self.bookmarks = {}  # type -> addresses, besides the "Error" ones in marks
         self.analyzed, self.valid = False, set()  # valid: starts Ghidra's label test accepts
 
     def load(self, pm):
@@ -231,11 +247,38 @@ class _Program:
     getFunctionManager = getMemory = getBookmarkManager = getRelocationTable = _me
     getReferenceManager = _me
 
+    def _references(self, wanted):
+        out = []
+        for ref in self.refs:
+            frm, to, flow = ref[:3]
+            source, kind = (ref[3:] + ("ANALYSIS", "UNCONDITIONAL_JUMP" if flow else "DATA")[len(ref) - 3:])
+            if wanted(frm, to):
+                out.append(types.SimpleNamespace(
+                    getFromAddress=lambda frm=frm: _Entry(frm),
+                    getToAddress=lambda to=to: _Entry(to),
+                    getSource=lambda source=source: source,
+                    isMemoryReference=lambda kind=kind: not kind.startswith("STACK"),
+                    getReferenceType=lambda flow=flow, kind=kind: _RefType(kind, flow)))
+        return out
+
     def getReferencesTo(self, at):
-        return [types.SimpleNamespace(
-            getFromAddress=lambda frm=frm: _Entry(frm),
-            getReferenceType=lambda flow=flow: types.SimpleNamespace(isFlow=lambda: flow))
-            for frm, to, flow in self.refs if to == at]
+        return self._references(lambda frm, to: to == at)
+
+    def getReferencesFrom(self, at):
+        return self._references(lambda frm, to: frm == at)
+
+    def getReferenceSourceIterator(self, body, forward):
+        return iter(sorted({ref[0] for ref in self.refs} & body))
+
+    def getReferenceDestinationIterator(self, body, forward):
+        return iter(sorted({ref[1] for ref in self.refs} & body))
+
+    def getBookmarkTypes(self):
+        return [types.SimpleNamespace(getTypeString=lambda kind=kind: kind)
+                for kind in ("Note", "Info", "Error", "Warning", "Analysis", *self.bookmarks)]
+
+    def getBookmarkAddresses(self, kind):
+        return _Set.of(self.bookmarks.get(kind, ()))
 
     def getExecuteSet(self):
         return _Set(0, 0xFFF)

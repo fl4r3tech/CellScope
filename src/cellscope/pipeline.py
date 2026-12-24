@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .analysis.callsites import CallSiteIndex, CallSiteScanner
 from .analysis.xrefs import CodeAnalyzer, extract_strings
@@ -142,6 +142,28 @@ class ProgramMap:
             return []
         return inner_labels(self.elf, self.symbols,
                             {a: fn.end for a, fn in self.analyzer.functions.items()})
+
+    def ghidra_references(self) -> Set[Tuple[int, int, str]]:
+        """Every reference ``apply_program_map`` adds, as (from, to, Ghidra's name for its
+        type). Ghidra stores them as user-defined, like the ones a person makes, so
+        whatever looks for a person's work has to know these. test_apply.py holds the two
+        together."""
+        from .analysis import ppc
+        from .analysis.xrefs import REF_INDIRECT, REF_STRING, REF_TOC_SLOT
+
+        out: Set[Tuple[int, int, str]] = set()
+        if self.analyzer is None:
+            return out
+        for ref in self.analyzer.refs:
+            if ref.kind in (REF_STRING, REF_TOC_SLOT, REF_INDIRECT):
+                out.add((ref.frm, ref.to, "READ"))
+        for fn in self.analyzer.functions.values():
+            for sw in fn.switches:
+                out.update((sw.addr, case, "COMPUTED_JUMP") for case in sw.cases)
+            for site, target in fn.indirect_calls.items():
+                tail = self.elf.address_space.try_u32(site) == ppc.BCTR
+                out.add((site, target, "COMPUTED_CALL" if tail else "CALL_OVERRIDE_UNCONDITIONAL"))
+        return out
 
     def function_names(self) -> Dict[int, str]:
         """Every name we can justify, keyed by code address."""

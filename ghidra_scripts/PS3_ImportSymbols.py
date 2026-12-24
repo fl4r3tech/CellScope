@@ -37,6 +37,13 @@
 # function is left alone. When auto-analysis ran first, --clean-conflicting-data
 # puts it together again.
 #
+#     # REFERENCE 0x0003E3F0 0x00041040 READ   (from, to, Ghidra's name for the type)
+#
+# REFERENCE lines are the references PS3_Analyze.py adds in the functions that
+# auto-analysis may cut. This script does not add them. It needs to know them,
+# because Ghidra keeps them like the ones you make by hand, and a piece with one
+# of yours stays.
+#
 # This script brings names, bodies, r2 and the repairs above. It does less than
 # PS3_Analyze.py: no switch tables, references, import signatures or calls through
 # pointers, and none of the other functions that have no name. Code that is reached only through a
@@ -56,6 +63,11 @@ MISPLACED = re.compile(
 )
 
 BODY = re.compile(r"^#\s*BODY\s+(0[xX][0-9a-fA-F]+)\s+(0[xX][0-9a-fA-F]+)\s*$")
+
+REFERENCE = re.compile(r"^#\s*REFERENCE\s+(0[xX][0-9a-fA-F]+)\s+(0[xX][0-9a-fA-F]+)\s+(\w+)\s*$")
+
+# The bookmark types that Ghidra's loaders and analyzers set.
+ANALYZER_BOOKMARKS = ("Analysis", "Error", "Info", "Warning")
 
 
 def move_symbols(space, symbols, clean_conflicting_data=False, kept=None, freed=None):
@@ -135,7 +147,7 @@ def move_symbols(space, symbols, clean_conflicting_data=False, kept=None, freed=
     return moved
 
 
-def functions_inside(space, bodies):
+def functions_inside(space, bodies, own=()):
     """GhidraFacade.functions_inside in src/cellscope/ghidra/compat.py, without
     cellscope and in Python 2 syntax. Change both."""
     starts = sorted(bodies)
@@ -145,11 +157,11 @@ def functions_inside(space, bodies):
         i = bisect.bisect_left(starts, at) - 1
         if i >= 0 and at not in bodies and at < bodies[starts[i]]:
             out.append((at, str(fn.getName()), starts[i],
-                        _not_from_auto_analysis(fn, starts[i], bodies[starts[i]])))
+                        _not_from_auto_analysis(fn, starts[i], bodies[starts[i]], own)))
     return out
 
 
-def _not_from_auto_analysis(fn, start, end):
+def _not_from_auto_analysis(fn, start, end, own=()):
     """Why the function *fn* inside start..end has to stay, or "" when nothing in it is
     anyone's work and nothing outside needs it."""
     from ghidra.program.model.symbol import SourceType
@@ -173,7 +185,32 @@ def _not_from_auto_analysis(fn, start, end):
             if r.getReferenceType().isFlow()
             and not start <= int(r.getFromAddress().getOffset()) < end]:
         return "code outside calls it or jumps to it"
+    work = _your_work_in(fn.getBody(), own)
+    if work:
+        return work
     return "" if _has_the_body_ghidra_finds(fn) else "its body is not the one Ghidra finds"
+
+
+def _your_work_in(body, own):
+    """GhidraFacade._your_work_in, the same way. Change both. *own* is a set of
+    (from, to, type): the references that PS3_Analyze.py adds, which are not yours."""
+    from ghidra.program.model.symbol import SourceType
+
+    marks = currentProgram.getBookmarkManager()  # noqa: F821
+    for kind in [str(k.getTypeString()) for k in marks.getBookmarkTypes()]:
+        if kind not in ANALYZER_BOOKMARKS and body.intersects(marks.getBookmarkAddresses(kind)):
+            return "it has a bookmark"
+    refs = currentProgram.getReferenceManager()  # noqa: F821
+    found = [r for at in refs.getReferenceSourceIterator(body, True)
+             for r in refs.getReferencesFrom(at)]
+    found += [r for at in refs.getReferenceDestinationIterator(body, True)
+              for r in refs.getReferencesTo(at)]
+    for r in found:
+        if r.getSource() == SourceType.USER_DEFINED and not (r.isMemoryReference() and (
+                int(r.getFromAddress().getOffset()), int(r.getToAddress().getOffset()),
+                str(r.getReferenceType())) in own):
+            return "a reference to or from it is yours"
+    return ""
 
 
 def _has_the_body_ghidra_finds(fn):
@@ -337,7 +374,7 @@ def main():
     created = renamed = failed = 0
     toc_base = None
     toc_ranges = []
-    misplaced, names, bodies = [], [], {}
+    misplaced, names, bodies, own = [], [], {}, set()
 
     fh = open(path, "r")
     try:
@@ -360,6 +397,10 @@ def main():
             if m_body:
                 bodies[int(m_body.group(1), 16)] = int(m_body.group(2), 16)
                 continue
+            m_ref = REFERENCE.match(line)
+            if m_ref:
+                own.add((int(m_ref.group(1), 16), int(m_ref.group(2), 16), m_ref.group(3)))
+                continue
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
             m = LINE.match(line)
@@ -372,7 +413,7 @@ def main():
     kept, freed = {}, []
     inside, functions_kept, split, from_ghidra = [], 0, set(), set()
     try:
-        inside = functions_inside(space, bodies)
+        inside = functions_inside(space, bodies, own)
         from_ghidra = bodies_from_ghidra(space, bodies)
     except Exception as exc:
         print("cellscope: could not check the functions that are there: %s" % exc)

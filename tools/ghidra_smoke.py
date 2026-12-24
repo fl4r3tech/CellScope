@@ -501,7 +501,7 @@ def test_order_of_script_and_analysis(work):
     from cellscope.ghidra.importer import ghidra_import
     from cellscope.report.exporters import write_symbols
     from ghidra.app.cmd.function import CreateFunctionCmd
-    from ghidra.program.model.symbol import SourceType
+    from ghidra.program.model.symbol import RefType, SourceType
 
     data, truth = P.build(assembly=True)
     pm = analyze(data, Options())
@@ -597,6 +597,50 @@ def test_order_of_script_and_analysis(work):
               {P.ASM_INNER, P.ASM_TAIL} <= set(states[-1][0]) and P.JUMP + 4 not in states[-1][0]
               and "(you named it)" in said
               and "(it has a comment or a tag)" in said, said[-300:])
+
+        # A bookmark or a reference of yours, somewhere in the body. An analyzer's bookmark
+        # and reference at the same places are no reason to keep anything.
+        def marked(program):
+            at = program.getAddressFactory().getDefaultAddressSpace().getAddress
+            marks, refs = program.getBookmarkManager(), program.getReferenceManager()
+            user, analysis = SourceType.USER_DEFINED, SourceType.ANALYSIS
+            what, a = marks_and_references[current[0]]
+            if what == "bookmark":
+                marks.setBookmark(at(P.ASM_INNER + 4), a, "mine", "look here")
+            else:
+                frm, to, kind, source = a
+                refs.addMemoryReference(at(frm), at(to), getattr(RefType, kind),
+                                        user if source == "user" else analysis, 0)
+
+        current, inside, outside = [""], P.ASM_INNER + 4, P.HELPER
+        marks_and_references = {
+            "a note": ("bookmark", "Note"),
+            "a bookmark of a type of your own": ("bookmark", "todo"),
+            "a data reference to it": ("reference", (outside, inside, "DATA", "user")),
+            "a data reference from it": ("reference", (inside, outside, "DATA", "user")),
+            "a jump to its middle": ("reference", (outside, inside, "COMPUTED_JUMP", "user")),
+            "a call from it": ("reference", (inside, outside, "COMPUTED_CALL", "user")),
+            "an analyzer's bookmark": ("bookmark", "Analysis"),
+            "an analyzer's reference": ("reference", (outside, inside, "DATA", "analyzer")),
+        }
+        for name, (what, a) in marks_and_references.items():
+            current[0] = name
+            n += 1
+            states, said = run(n, data, ("auto", "yours", (script, clean)), marked)
+            found = states[-1][0]
+            why = "(it has a bookmark)" if what == "bookmark" else "(a reference to or from it is yours)"
+            if name.startswith("an analyzer's"):
+                ok = not set(inner) & set(found) and "kept function" not in said
+            else:
+                ok = {P.ASM_INNER, P.ASM_TAIL} <= set(found) and P.JUMP + 4 not in found and why in said
+            check("ORDR %s: with %s a function inside another %s" % (
+                short, name, "goes" if name.startswith("an analyzer's") else "stays"), ok, said[-300:])
+
+        # The first run leaves CellScope's own references, which are user-defined too.
+        n += 1
+        states, said = run(n, data, ("auto", ("PS3_Analyze.py",), (script, clean)))
+        check("ORDR %s: a second run, with the option, puts the functions together" % short,
+              not set(inner) & set(states[-1][0]) and set(inner) <= set(states[1][0]), said[-300:])
 
         def pressed(program):
             from ghidra.app.cmd.disassemble import DisassembleCommand

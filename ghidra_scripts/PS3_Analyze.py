@@ -201,7 +201,8 @@ def main():
     # loader takes them for addresses. Its labels and data then lie over code.
     misplaced = pm.misplaced_in_ghidra()
     # When auto-analysis ran first, it cut some functions into pieces.
-    inside = facade.functions_inside({a: fn.end for a, fn in pm.analyzer.functions.items()}, delta)
+    inside = facade.functions_inside({a: fn.end for a, fn in pm.analyzer.functions.items()}, delta,
+                                     own=pm.ghidra_references())
     going = {(s.was + delta, s.name) for s in misplaced}  # these go with their symbol
     clean = _want_cleanup(len(misplaced), len([1 for f in inside if not f[3] and f[:2] not in going]))
     kept = {}
