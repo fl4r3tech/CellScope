@@ -487,10 +487,9 @@ class BitFlow:
         if op == 19:
             return self._condition(w)
         if op in (16, 18):
-            if op == 16 and not rt(w) & 4 or op == 16 and w & 1 or op == 18 and w & 1:
-                if op == 16 and not rt(w) & 4:
-                    self.ctr = self.values.add((self.ctr, 1), plus=-1)
-                    return {"special": {"ctr"}}
+            if op == 16 and not rt(w) & 4:
+                self.ctr = self.values.add((self.ctr, 1), plus=-1)
+                return {"special": {"ctr"}}
             return {}
         if op in (46, 47):
             return self._multiple(w, op == 46, rt(w), 4 * (32 - rt(w)), d16(w))

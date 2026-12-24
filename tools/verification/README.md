@@ -45,7 +45,7 @@ Used for [docs/VERIFICATION_v0.6.2.md](../../docs/VERIFICATION_v0.6.2.md).
   its part). `calls` puts a call in the middle, to a function that overwrites everything the
   ABI lets it. Ghidra's p-code does the ones it has a meaning for (`sleigh_pcode.py`), and
   RPCS3's formulas stand in for what only the Cell has. A bit that differs gives exit code 1.
-  `record` writes `tests/data/vmx_results.tsv`, so the tests need none of that.
+  `record` writes `tests/data/qemu_results.tsv`, so the tests need none of that.
 * `python3 history_audit.py CLONE OUT.tsv` lists every commit and pull request of
   Ps3GhidraScripts with what happened to it. The result is in
   `tests/data/ps3ghidrascripts_history.tsv`, and the tests hold the claims file

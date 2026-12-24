@@ -17,7 +17,7 @@ register each time, is printed as missed.
                                          Ghidra's p-code, as far as it says what they do
   check_bitflow.py cell                  lvlx, lvrx and their stores, which QEMU does not have,
                                          and lvebx, lvehx, lvewx, for every alignment
-  check_bitflow.py record FILE           writes tests/data/vmx_results.tsv
+  check_bitflow.py record FILE           writes tests/data/qemu_results.tsv
 
 QEMU comes from `qemu/state.c`, which says how to build it. Set STATE to the program (the
 default is qemu/state). POWER7 is the oldest CPU that Ubuntu's C library starts on. It has
@@ -60,6 +60,9 @@ ELEMENT_LOADS = (7, 39, 71)
 MEMORY_X = {*B._LOADS_X, *B._STORES_X, 1014, 597, 533, 661, 725, 6, 38, 103, 359, 135, 167, 199,
             231, 487}
 
+# Shifts, extensions and counts of leading zeros: from RS to RA.
+SHIFTS_X = (24, 26, 27, 58, 536, 539, 792, 794, 824, 826, 827, 922, 954, 986)
+
 
 class Start:
     """Concrete values for everything. *pattern* gives every unknown register the same
@@ -100,7 +103,7 @@ class End:
     def __init__(self, raw):
         self.stopped = struct.unpack_from(">I", raw)[0] != 0
         both = struct.unpack_from(">64Q", raw, 4)
-        self.gpr, self.fpr = both[:32], both[32:]
+        self.gpr, self.fpr = list(both[:32]), list(both[32:])
         self.vr = [int.from_bytes(raw[516 + 16 * i:532 + 16 * i], "big") for i in range(32)]
         self.cr, _, self.xer, _, self.lr, self.ctr, self.vrsave = struct.unpack_from(">4I2QI", raw, 1028)
         self.memory = raw[4 + STATE_SIZE:]
@@ -140,6 +143,8 @@ class Flow:
         if count is not None:
             f.xer[25:] = B.constant(count, 7)
         self.new = len(f.values._zeros)
+        self.first = [list(row) for row in f.gpr + f.fpr + f.vr]
+        self.widths = [len(row) for row in self.rows()]
 
     def _name(self, bits, get):
         if bits[-1].__class__ is tuple:
@@ -153,6 +158,17 @@ class Flow:
         """Whether any of the bits was made up by the code that ran."""
         return any(b.__class__ is tuple and any(s >= self.new and self.flow.values._own[s] is None
                                                 for s, _ in b[0]) for b in bits)
+
+    def rows(self):
+        f = self.flow
+        return f.gpr + f.fpr + f.vr + [f.cr, f.xer, f.lr, f.ctr, f.vrsave]
+
+    def unknowns(self):
+        """How many bits of all registers the code made unknown."""
+        f = self.flow
+        rows = [f.gpr[r] for r in range(32) if r != 13] + f.fpr + f.vr + [f.cr, f.xer, f.lr, f.ctr, f.vrsave]
+        fresh = [k >= self.new and own is None for k, own in enumerate(f.values._own)]
+        return sum(b.__class__ is tuple and any(fresh[s] for s, _ in b[0]) for row in rows for b in row)
 
 
 class Values:
@@ -214,10 +230,17 @@ def bits(n, width):
 
 def compare(flow, start, end, only=None):
     """(wrong places, bits compared). *only* names the registers to look at."""
-    f, values, rows = flow.flow, Values(flow, start), []
-    for i in range(32):
-        rows += [("r%d" % i, f.gpr[i], end.gpr[i])] if i != 13 else []
-        rows += [("f%d" % i, f.fpr[i], end.fpr[i]), ("v%d" % i, f.vr[i], end.vr[i])]
+    f, values, rows, compared = flow.flow, Values(flow, start), [], 0
+    before = start.gpr[:1] + [start.sp] + start.gpr[2:] + start.fpr + start.vr
+    names = ["%s%d" % (kind, i) for kind in "rfv" for i in range(32)]
+    for name, mine, theirs, first, n in zip(names, f.gpr + f.fpr + f.vr, end.gpr + end.fpr + end.vr,
+                                            flow.first, before):
+        if name == "r13" or only is not None and name not in only:
+            continue
+        if theirs == n and mine == first:  # the code left it alone, so all of it is right at once
+            compared += len(mine)
+        else:
+            rows.append((name, mine, theirs))
     # The reserved bits of XER are not looked at.
     rows += [("cr", f.cr, end.cr), ("xer", f.xer[:3] + f.xer[25:], end.xer >> 29 << 7 | end.xer & 127),
              ("lr", f.lr, end.lr), ("ctr", f.ctr, end.ctr), ("vrsave", f.vrsave, end.vrsave)]
@@ -233,7 +256,10 @@ def compare(flow, start, end, only=None):
                 for b, x in zip(byte, got):
                     values.learn(b, x)
                 rows.append(("memory %s + %d" % (terms, n), byte, got))
-    wrong, compared = [], 0
+    # No instruction makes a register or a byte wider or narrower.
+    same = [len(row) for row in flow.rows()] == flow.widths and all(
+        len(byte) == 8 for there in f.memory.values() for byte in there.values())
+    wrong = [] if same else [("width", 0)]
     for name, mine, theirs in rows:
         for k, (b, x) in enumerate(zip(mine, theirs)):
             got = values.bit(b)
@@ -357,6 +383,8 @@ def word_of(rng, op, x):
         a = 0 if x in (266, 330, 394, 458, 522, 526, 586, 590, 650, 654, 714, 718, 846, 974) else a
         b = 0 if x in (780, 844, 908) else b
         c = 0 if not x & 32 else rng.randrange(16) if x == 44 else c
+        if x in (1540, 1604):  # mfvscr, mtvscr
+            return op << 26 | (20 << 21 if x == 1540 else 30 << 11) | x
         return op << 26 | pick((20, 21, 30)) << 21 | a << 16 | b << 11 | c << 6 | x
     if op == 31 and x in MEMORY_X:
         a = 1 if x in B._UPDATE_X else pick((1, 1, 1, 4, 0))
@@ -365,6 +393,9 @@ def word_of(rng, op, x):
             a, b = pick((1, 4)), rng.randrange(1, 32)
         t = 0 if x == 1014 else pick((30, 31, 5))
         return op << 26 | t << 21 | a << 16 | b << 11 | x << 1 | (x in (150, 214))
+    if op == 31 and x in (54, 86, 246, 278, 982, 342, 374, 598, 822, 854):  # caches, streams, sync
+        t = rng.randrange(4) if x in (342, 374, 822) else 0
+        return op << 26 | t << 21 | (1 << 16 | 16 << 11 if x not in (598, 822, 854) else 0) | x << 1
     if op == 31 and x in (339, 467):
         return op << 26 | pick((5, 30)) << 21 | pick((1 << 5, 8 << 5, 9 << 5, 8)) << 11 | x << 1
     if op == 31 and x in (19, 144):
@@ -373,16 +404,24 @@ def word_of(rng, op, x):
             rng.randrange(256) << 12 if x == 144 else 0) | x << 1
     t, a, b = pick((5, 6, 30)), pick((30, 31, 9, 10, 11, 14, 29)), pick((30, 31, *NUMBERS))
     if op == 31:
+        t = 0 if x in (4, 68) else t  # tw and td that never trap
+        if x in B._LOGIC_X31 or x in SHIFTS_X:  # RS is a source
+            t = pick((5, 6, 30, 30, *NUMBERS))
         b = t if x in B._LOGIC_X31 and rng.random() < .2 else b
         b = 0 if x & 511 in (104, 200, 202, 232, 234) or x in (26, 58, 122, 922, 954, 986) else b
         return op << 26 | t << 21 | a << 16 | b << 11 | x << 1 | rc
     turn = pick((0, 8, 16, 24, rng.randrange(32)))
     if op == 30:
-        return op << 26 | 30 << 21 | pick((5, 31)) << 16 | (turn if x < 8 else pick((9, 12, 14, 15))) << 11 \
+        return op << 26 | pick((30, 30, 30, 10, 12, 22)) << 21 | pick((5, 31)) << 16 | (turn if x < 8 else pick((9, 12, 14, 15))) << 11 \
             | pick((0, 24, 31, rng.randrange(32))) << 6 | rng.randrange(2) << 5 | x << 1 | rc
     if op in (20, 21, 23):
-        return op << 26 | 30 << 21 | pick((5, 31)) << 16 | (turn if op != 23 else pick((9, 12, 14, 15))) << 11 \
+        return op << 26 | pick((30, 30, 30, 10, 12, 22)) << 21 | pick((5, 31)) << 16 | (turn if op != 23 else pick((9, 12, 14, 15))) << 11 \
             | rng.randrange(32) << 6 | rng.randrange(32) << 1 | rc
+    if op == 63 and x in (0, 32, 38, 64, 70, 134, 711):  # compares, and what writes FPSCR
+        middle = {0: 30 << 16 | 31 << 11, 32: 30 << 16 | 31 << 11, 64: rng.randrange(8) << 18,
+                  134: rng.randrange(16) << 12, 711: 30 << 11}.get(x, 0)
+        t = 0 if x == 711 else rng.randrange(32) if x in (38, 70) else 4 * rng.randrange(8)
+        return op << 26 | t << 21 | middle | (rng.randrange(256) << 17 if x == 711 else 0) | x << 1
     if op in (59, 63):
         full, a, b, c = x & 16, pick((30, 31)), pick((30, 31)), pick((30, 31))
         a = 0 if x in (12, 14, 15, 22, 24, 26, 40, 72, 136, 264, 814, 815, 846) or op == 59 and x == 48 else a
@@ -395,7 +434,7 @@ def word_of(rng, op, x):
         return op << 26 | rng.getrandbits(15) << 11 | x << 1
     imm = pick((0, 1, -1, 2, 8, 16, 48, 255, 256, -256, 4096, 0x7FFF, -0x8000, rng.randrange(-0x8000, 0x8000)))
     if op in (7, 8, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29):
-        return op << 26 | pick((30, 31, 5)) << 21 | pick((30, 31, 0, 9, 1)) << 16 | imm & 0xFFFF
+        return op << 26 | pick((30, 31, 5, 12, 22)) << 21 | pick((30, 31, 0, 9, 1, 22)) << 16 | imm & 0xFFFF
     if op in (58, 62):
         return op << 26 | pick((5, 30)) << 21 | pick((1, 1, 4)) << 16 | 4 * rng.randrange(-25, 28) & 0xFFFC | x
     if op in (46, 47):
@@ -498,7 +537,7 @@ def sequence(rng):
 
 
 def sequences(n, seed, runs=6):
-    rng, numbers = random.Random(seed), {9: 48, 10: 64, 11: 52, 12: 0}
+    rng, numbers = random.Random(seed), SEQUENCE_NUMBERS
     ran = stopped = compared = copies = 0
     wrong, lost = [], []
     for lo in range(0, n, 500):
@@ -567,7 +606,7 @@ def after_a_call(rng, start, end):
 
 
 def calls(n, seed, runs=6):
-    rng, numbers = random.Random(seed), {9: 48, 10: 64, 11: 52, 12: 0}
+    rng, numbers = random.Random(seed), SEQUENCE_NUMBERS
     ran = stopped = compared = copies = 0
     wrong = []
     for lo in range(0, n, 500):
@@ -639,7 +678,7 @@ def cell():
                     flow.flow.gpr[9] = flow.flow.values.bits((((B.SP, 1),), 32 + n), 64)
                     s.gpr[9] = s.sp + 32 + n
                 # The end is the start, but for what the formula changes.
-                end, memory, line = End(s.case([])[256 + 4:]), bytearray(s.memory), 1024 + 32
+                end, memory, line = unchanged(s), bytearray(s.memory), 1024 + 32
                 data, register = int.from_bytes(memory[line:line + 16], "big"), s.vr[20].to_bytes(16, "big")
                 if kind == "store left":
                     memory[line + n:line + 16] = register[:16 - n]
@@ -660,25 +699,113 @@ def cell():
     return not wrong
 
 
+def unchanged(start):
+    """The end of code that does nothing."""
+    return End(start.case([])[256 + 4:])
+
+
+SEQUENCE_NUMBERS = {9: 48, 10: 64, 11: 52, 12: 0}
+
+
+def recorded(seed, words):
+    """The start and the Flow behind one line of qemu_results.tsv. A single word gets the
+    registers of run_words, more than one those of sequences."""
+    rng, flow = random.Random(seed), None
+    if len(words) == 1:
+        start, flow = Start(rng, NUMBERS, VECTORS), Flow(NUMBERS, VECTORS)
+    else:
+        start, flow = Start(rng, SEQUENCE_NUMBERS), Flow(SEQUENCE_NUMBERS)
+        start.gpr[30], start.gpr[31] = start.lr, start.sp + 16
+        flow.flow.gpr[30] = list(flow.flow.lr)
+        flow.flow.gpr[31] = flow.flow.values.bits((((B.SP, 1),), 16), 64)
+    flow.step(words)
+    return start, flow
+
+
+def changes(start, end):
+    """What is different at the end, as name=value. m is memory, by its place in the 2 KB."""
+    before, out = unchanged(start), []
+    for kind, digits in (("gpr", 16), ("fpr", 16), ("vr", 32)):
+        for r, (x, y) in enumerate(zip(getattr(before, kind), getattr(end, kind))):
+            if x != y and (kind, r) != ("gpr", 13):
+                out.append("%s%d=%0*x" % (kind[0], r, digits, y))
+    out += ["%s=%x" % (name, getattr(end, name)) for name in ("cr", "xer", "lr", "ctr", "vrsave")
+            if getattr(before, name) != getattr(end, name)]
+    k = 0
+    while k < MEMORY:
+        n = 0
+        while k + n < MEMORY and before.memory[k + n] != end.memory[k + n]:
+            n += 1
+        if n:
+            out.append("m%d=%s" % (k, end.memory[k:k + n].hex()))
+        k += n or 1
+    return out
+
+
+def with_changes(start, fields):
+    end = unchanged(start)
+    end.gpr, end.fpr, memory = list(end.gpr), list(end.fpr), bytearray(end.memory)
+    for field in fields:
+        name, value = field.split("=")
+        if name in ("cr", "xer", "lr", "ctr", "vrsave"):
+            setattr(end, name, int(value, 16))
+        elif name[0] == "m":
+            data = bytes.fromhex(value)
+            memory[int(name[1:]):int(name[1:]) + len(data)] = data
+        else:
+            {"g": end.gpr, "f": end.fpr, "v": end.vr}[name[0]][int(name[1:])] = int(value, 16)
+    end.memory = bytes(memory)
+    return end
+
+
+def outcome(word):
+    """What sort of bits the registers it writes hold behind a word: known numbers (0), parts of
+    a value from before (1), new ones (2), and how they follow each other."""
+    flow = Flow(NUMBERS, VECTORS)
+    flow.step([word])
+    f, out = flow.flow, []
+    for name in sorted(written(word)):
+        kind, number = name[0], name[1:]
+        row = {"r": f.gpr, "f": f.fpr, "v": f.vr}[kind][int(number)] if number.isdigit() else getattr(f, name)
+        sort = [0 if b.__class__ is int else 2 if flow.unknown([b]) else 1 for b in row]
+        out.append(tuple(x for k, x in enumerate(sort) if k == 0 or x != sort[k - 1])[:3])
+    return tuple(out)
+
+
 def record(path):
-    """A few words of every VMX form with what QEMU gave, for tests that run without it."""
-    rng, rows = random.Random(20), []
+    """What QEMU gave for a few words of every form and for some sequences, with how many bits
+    bitflow.py calls unknown behind them, for tests that run without QEMU."""
+    rng, jobs = random.Random(20), []
     for form in forms():
-        if form[0] != 4 or form[1] in (1540, 1604):  # mfvscr, mtvscr
+        some = {word_of(rng, *form) for _ in range(4)}
+        if form[0] == 4 and form[1] not in (44, 524, 588, 652, 780, 844, 908):
+            # All zeros and all ones beside an unknown one is where most of them are a move.
+            some |= {4 << 26 | 20 << 21 | a << 16 | b << 11 | (28 << 6 if form[1] & 32 else 0) | form[1]
+                     for a, b in ((1, 30), (30, 1), (2, 30), (30, 2))}
+        some = {word for word in some if ppc._what_it_writes(word) is not None}
+        # And one for each other kind of outcome among 100 more.
+        seen = {outcome(word) for word in some}
+        for word in (word_of(rng, *form) for _ in range(100)):
+            if ppc._what_it_writes(word) is not None and outcome(word) not in seen:
+                seen.add(outcome(word))
+                some.add(word)
+        jobs += [[word] for word in sorted(some)]
+    jobs += [code for code in (sequence(rng) for _ in range(500)) if len(code) > 1]
+    rows = [(seed, code, *recorded(seed, code)) for seed, code in enumerate(jobs)]
+    ends, lines = qemu([start.case(code) for _, code, start, _ in rows]), []
+    for (seed, code, start, flow), end in zip(rows, ends):
+        if end.stopped:
             continue
-        for word in {word_of(rng, *form) for _ in range(6)}:
-            starts = [Start(rng, NUMBERS, VECTORS) for _ in range(2)]
-            for s, e in zip(starts, qemu([s.case([word]) for s in starts])):
-                assert not e.stopped, hex(word)
-                rows.append((word, s.vr[28], s.vr[30], s.vr[31], e.vr[ppc.rt(word)]))
+        wrong, _ = compare(flow, start, end)
+        assert not wrong, ([hex(w) for w in code], wrong)
+        lines.append("%d\t%d\t%s\t%s" % (seed, flow.unknowns(), " ".join("%08x" % w for w in code),
+                                        " ".join(changes(start, end)) or "-"))
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("# What VMX instructions gave in QEMU 8.2.2 (qemu-ppc64 -cpu power7), written by\n"
-                 "# tools/verification/check_bitflow.py record. v28, v30 and v31 are unknown to\n"
-                 "# bitflow.py, v1 to v9 hold the numbers of VECTORS there.\n"
-                 "# word\tv28\tv30\tv31\tresult\n")
-        for row in rows:
-            fh.write("%08x\t%s\n" % (row[0], "\t".join("%032x" % n for n in row[1:])))
-    print("%d results of %d words" % (len(rows), len({r[0] for r in rows})))
+        fh.write("# What PPU instructions gave in QEMU 8.2.2 (qemu-ppc64 -cpu power7), written by\n"
+                 "# tools/verification/check_bitflow.py record, which has the start for each seed.\n"
+                 "# seed\tbits of the registers that bitflow.py calls unknown at the end\twords\twhat changed\n")
+        fh.write("\n".join(lines) + "\n")
+    print("%d results, %d of them sequences" % (len(lines), sum(" " in x.split("\t")[2] for x in lines)))
     return True
 
 
@@ -720,7 +847,7 @@ def ghidra(folder):
                 state.reg[o:o + 8] = s.gpr[i].to_bytes(8, "big")
                 state.reg[vr[i]:vr[i] + 16] = s.vr[i].to_bytes(16, "big")
             P.run(ops, state)
-            end, memory = End(s.case([])[256 + 4:]), bytearray(s.memory)
+            end, memory = unchanged(s), bytearray(s.memory)
             end.vr = [int.from_bytes(state.reg[vr[i]:vr[i] + 16], "big") for i in range(32)]
             for a, size, value in state.stores:
                 k = (a & 0xFFFFFFFF) - BASE - s.offset

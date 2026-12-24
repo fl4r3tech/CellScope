@@ -40,6 +40,9 @@ run_test: .quad .run_test,.TOC.@tocbase,0
   addi 6,6,16
   .endr
   mr 13,3
+  .irp n,6,7,0,1,2,3,4,5  /* no float exceptions left on by the case before: the enables first */
+  mtfsfi \n,0
+  .endr
   addi 4,13,VR
   .irp r,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
   lvx \r,0,4
