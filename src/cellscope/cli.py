@@ -32,9 +32,10 @@ def _cmd_analyze(args) -> int:
     pm = analyze(args.file, opts)
     print(pm.report())
 
-    if args.write_relocated and pm.relocations is not None and pm.relocations.changed:
+    image = pm.image_to_load() if args.write_relocated else None
+    if image is not None:
         with open(args.write_relocated, "wb") as fh:
-            fh.write(pm.elf.data)
+            fh.write(image)
         print(f"\nwrote {args.write_relocated} (relocated image: load THIS in Ghidra)")
     if args.write_nids and pm.nid_harvest is not None:
         pm.nid_harvest.save_json(args.write_nids)
@@ -282,6 +283,7 @@ def _cmd_nids(args) -> int:
 
 def _cmd_relocs(args) -> int:
     from .elf.elffile import ElfFile
+    from .elf.symbols import with_absolute_symbols
     from .ps3.relocs import (
         apply_relocations,
         needs_relocation,
@@ -316,7 +318,7 @@ def _cmd_relocs(args) -> int:
 
     if args.out:
         with open(args.out, "wb") as fh:
-            fh.write(result.data)
+            fh.write(with_absolute_symbols(ElfFile(result.data)) or result.data)
         print(
             f"\nwrote {args.out}\n"
             "Load this relocated image in Ghidra instead of the original .sprx. "
@@ -415,28 +417,64 @@ def _cmd_spu(args) -> int:
     return 0
 
 
+#: ghidra-import's exit codes. Argparse gives 2 for bad arguments too.
+IMPORT_OK, IMPORT_INCOMPLETE, IMPORT_NOT_DONE = 0, 1, 2
+
+_IMPORT_EXIT_CODES = """\
+exit codes:
+  0  finished, and every part of the import worked
+  1  finished and saved, but some parts failed: the summary at the end lists them
+     (0 with --allow-errors)
+  2  not done: bad arguments, a missing file, no Ghidra, a file it cannot
+     import, or it had to stop before the project was saved
+"""
+
+
 def _cmd_ghidra_import(args) -> int:
     from .extensions import load_extension
-    from .ghidra.importer import ghidra_import
+    from .ghidra import importer
 
-    opts = Options(
-        linear_sweep=not args.no_sweep,
-        nid_dirs=args.nids or (),
-        extensions=[load_extension(spec) for spec in (args.ext or ())])
-    res = ghidra_import(
-        args.file,
-        ghidra_dir=args.ghidra,
-        project_dir=args.project,
-        project_name=args.project_name,
-        options=opts,
-        auto_analyze=not args.no_analysis,
-        overwrite=args.overwrite,
-    )
+    try:
+        opts = Options(
+            linear_sweep=not args.no_sweep,
+            nid_dirs=args.nids or (),
+            extensions=[load_extension(spec) for spec in (args.ext or ())])
+    except Exception as exc:  # whatever the extension's own file raises
+        print(f"error: --ext: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return IMPORT_NOT_DONE
+    try:
+        res = importer.ghidra_import(
+            args.file,
+            ghidra_dir=args.ghidra,
+            project_dir=args.project,
+            project_name=args.project_name,
+            options=opts,
+            auto_analyze=not args.no_analysis,
+            overwrite=args.overwrite,
+            clean_conflicting_data=args.clean_conflicting_data,
+        )
+    except CellScopeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return IMPORT_NOT_DONE
+    except OSError:
+        raise  # main() words these, and returns 2
+    except Exception as exc:  # Ghidra's own errors arrive as Java exceptions
+        import traceback
+
+        traceback.print_exc()
+        print(f"error: the import stopped: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return IMPORT_NOT_DONE
     print()
     print(f"done: {res.program_path} in Ghidra project "
           f"{os.path.join(res.project_dir, res.project_name)}")
     print("open it in Ghidra with File > Open Project, then double-click the program.")
-    return 0
+    if not res.failures:
+        return IMPORT_OK
+    n = len(res.failures)
+    print(f"\nfailed: {n} {'part' if n == 1 else 'parts'} of the import. Everything else is in the project.")
+    for failure in res.failures:
+        print(f"  {failure}")
+    return IMPORT_OK if args.allow_errors else IMPORT_INCOMPLETE
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -538,8 +576,10 @@ def build_parser() -> argparse.ArgumentParser:
     stc.set_defaults(func=_cmd_struct)
 
     gi = sub.add_parser(
-        "ghidra-import",
-        help="make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra)")
+        "ghidra-import", allow_abbrev=False,
+        help="make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra)",
+        epilog=_IMPORT_EXIT_CODES,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     gi.add_argument("file", help="the decrypted ELF, PRX, or SPRX to import")
     gi.add_argument("--ghidra", metavar="DIR",
                     help="your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)")
@@ -549,8 +589,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="project name (default: the file name plus _cellscope)")
     gi.add_argument("--overwrite", action="store_true",
                     help="replace the program if the project already has it")
+    gi.add_argument("--clean-conflicting-data", action="store_true",
+                    help="delete matching undefined data at misplaced PRX symbols, even if user-created")
     gi.add_argument("--no-analysis", action="store_true",
                     help="skip Ghidra's own auto-analysis (faster, less complete)")
+    gi.add_argument("--allow-errors", action="store_true",
+                    help="exit with code 0 even when parts of the import failed (they are still listed)")
     gi.add_argument("--no-sweep", action="store_true", help="skip the linear function sweep")
     gi.add_argument("--nids", action="append", help="extra NID database directory")
     gi.add_argument("--ext", action="append", metavar="SPEC",
@@ -580,26 +624,52 @@ def _never_crash_on_output() -> None:
             pass  # not a TextIOWrapper (a test's StringIO, say): nothing to do
 
 
+def _explain(exc: OSError) -> str:
+    """What the system refused, and for which file."""
+    name = exc.filename
+    if name is None:
+        return str(exc) or type(exc).__name__
+    # Windows reports opening a folder as PermissionError, not IsADirectoryError.
+    if isinstance(exc, (IsADirectoryError, PermissionError)) and os.path.isdir(name):
+        return f"expected a file but got a folder: {name}"
+    if isinstance(exc, FileNotFoundError):
+        return f"file not found: {name}"
+    if isinstance(exc, PermissionError):
+        return f"permission denied: {name}"
+    return f"{exc.strerror or type(exc).__name__}: {name}"
+
+
+def _drop_output() -> None:
+    """Nothing more can be written to stdout: a closed pipe, or a full disk.
+
+    Python writes what is left in its buffer once more when it ends, and a
+    second error there would replace the exit code.
+    """
+    try:
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError, AttributeError):
+            pass
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     _never_crash_on_output()
     args = build_parser().parse_args(argv)
     try:
-        return args.func(args)
+        code = args.func(args)
+        sys.stdout.flush()
+        return code
     except EncryptedFileError as exc:
         print(f"\n{exc}\n", file=sys.stderr)
         return 3
     except CellScopeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    except FileNotFoundError as exc:
-        print(f"error: file not found: {exc.filename}", file=sys.stderr)
-        return 2
-    except (IsADirectoryError, PermissionError) as exc:
-        # Windows reports opening a folder as PermissionError, not IsADirectoryError.
-        if exc.filename and os.path.isdir(exc.filename):
-            print(f"error: expected a file but got a folder: {exc.filename}", file=sys.stderr)
-        else:
-            print(f"error: permission denied: {exc.filename}", file=sys.stderr)
+    except OSError as exc:  # every kind, with a file name or without
+        _drop_output()
+        print(f"error: {_explain(exc)}", file=sys.stderr)
         return 2
 
 

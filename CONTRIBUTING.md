@@ -96,6 +96,10 @@ Tutorials, walkthroughs, screenshots, and corrections to anything that confused
 you all count. Plain language is the house style: short, clear sentences, and
 every step saying what to do and what you should see.
 
+Anything the code or the docs say about another tool needs evidence before it
+ships: a row in [docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md),
+or a file like it for that tool, saying what was checked and how.
+
 ### Report a bug
 
 Open an issue that says what you ran, what you expected, and what you got, along
@@ -107,6 +111,7 @@ addresses and names from commercial games.
 
 ```
 pip install -e .
+pip install capstone==6.0.0a11
 python run_tests.py
 ```
 

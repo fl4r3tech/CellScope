@@ -59,6 +59,22 @@ def test_switches_and_pointer_calls_are_applied(v06_program, v06_image):
     assert rep.counts["pointer calls resolved"] == 4
 
 
+def test_the_list_of_cellscopes_own_references_is_the_one_that_is_applied(program, v06_program):
+    names = {"read": "READ", "data": "DATA"}
+    seen = set()
+    for pm in (program, v06_program):
+        facade = _RecordingFacade()
+        apply_program_map(facade, pm)
+        made = {(a[0], a[1], names[a[2]]) for _, a, _ in facade.named("add_reference")}
+        for _, (site, cases), _ in facade.named("set_switch_targets"):
+            made |= {(site, case, "COMPUTED_JUMP") for case in cases}
+        for _, (site, target), how in facade.named("set_call_target"):
+            made.add((site, target, "COMPUTED_CALL" if how["tail"] else "CALL_OVERRIDE_UNCONDITIONAL"))
+        assert made == pm.ghidra_references()
+        seen |= {kind for _, _, kind in made}
+    assert seen == {"READ", "COMPUTED_JUMP", "COMPUTED_CALL", "CALL_OVERRIDE_UNCONDITIONAL"}
+
+
 def test_each_part_can_be_switched_off(v06_program):
     facade = _RecordingFacade()
     apply_program_map(facade, v06_program, apply_signatures=False,

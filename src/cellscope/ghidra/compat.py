@@ -19,6 +19,7 @@ Works under both script runtimes:
 
 from __future__ import annotations
 
+import bisect
 import re
 import sys
 from typing import Any, List, Optional, Tuple
@@ -58,6 +59,11 @@ def language_warning(language_id) -> Optional[str]:
     )
 
 
+# The bookmark types that Ghidra's loaders and analyzers set. The bookmark dialog makes
+# a "Note", and a script can make a type of its own.
+ANALYZER_BOOKMARKS = ("Analysis", "Error", "Info", "Warning")
+
+
 def in_ghidra() -> bool:
     return runtime() != "standalone"
 
@@ -90,6 +96,10 @@ class GhidraFacade:
         self.program = program if program is not None else flat.getCurrentProgram()
         self.monitor = monitor
         self.errors: list = []
+        #: Functions that another one, which was kept, sits inside.
+        self._split: set = set()
+        #: How many pieces of data move_symbols deleted.
+        self.data_cleared = 0
         self.version = ghidra_version(self.program)
 
     # -- addresses ----------------------------------------------------------
@@ -108,6 +118,229 @@ class GhidraFacade:
         except Exception as exc:
             self.errors.append("label 0x%08X %s: %s" % (address, name, exc))
             return False
+
+    def move_symbols(self, symbols, delta: int = 0, *, clean_conflicting_data: bool = False,
+                     log=print, kept=None) -> int:
+        """Put symbols that Ghidra's loader misplaced where they belong. Returns
+        how many of them were at the wrong address.
+
+        An imported name does not establish who created the data. Report data
+        left behind. Only explicit cleanup may clear matching undefined units.
+        PS3_ImportSymbols.py has a copy of this that runs under Jython:
+        change both.
+        """
+        try:
+            from ghidra.program.model.data import Undefined  # type: ignore
+            from ghidra.program.model.symbol import SourceType  # type: ignore
+
+            table = self.program.getSymbolTable()
+            listing = self.program.getListing()
+            functions = self.program.getFunctionManager()
+            moved = 0
+            if kept is None:
+                kept = {}
+            freed = []  # (first, last) address of each piece of data removed
+            # All the wrong ones go first: a right place can be under one of them.
+            for s in symbols:
+                if s.name_belongs_there:
+                    continue
+                was = self.addr(s.was + delta)
+                fn = functions.getFunctionAt(was)
+                if (fn is not None and str(fn.getName()) == s.name
+                        and fn.getSymbol().getSource() == SourceType.IMPORTED):
+                    functions.removeFunction(was)  # leaves its name as a label
+                found = [x for x in table.getSymbols(was)
+                         if str(x.getName()) == s.name and x.getSource() == SourceType.IMPORTED]
+                if not found:
+                    continue
+                moved += 1
+                for x in found:
+                    x.delete()
+                if s.is_global and not s.global_belongs_there:
+                    table.removeExternalEntryPoint(was)
+                data = listing.getDefinedDataAt(was)
+                if data is None:
+                    continue
+                if (clean_conflicting_data and s.is_object and s.size > 0
+                        and data.getLength() == s.size
+                        and data.getDataType().isEquivalent(Undefined.getUndefinedDataType(s.size))):
+                    listing.clearCodeUnits(was, data.getMaxAddress(), False)
+                    freed.append((s.was + delta, s.was + delta + s.size - 1))
+                    self.data_cleared += 1
+                    kept.pop(s.was + delta, None)
+                else:
+                    kept[s.was + delta] = data.getLength()
+            for address, length in sorted(kept.items()):
+                log("cellscope: kept data at 0x%08X (%d bytes), may block disassembly"
+                    % (address, length))
+            if not moved:
+                return 0  # the corrected copy was loaded, or this ran before
+            # The first label at an address is the one Ghidra shows: a variable's own
+            # name before the compiler's (.LANCHOR0).
+            for s in sorted(symbols, key=lambda s: (not s.is_object, not s.is_global)):
+                at = self.addr(s.address + delta)
+                if not self.program.getMemory().contains(at):
+                    continue
+                if not [x for x in table.getSymbols(at) if str(x.getName()) == s.name]:
+                    table.createLabel(at, s.name, SourceType.IMPORTED)
+                if s.is_global:
+                    table.addExternalEntryPoint(at)
+                if s.is_object and s.size > 0 and listing.getDefinedDataAt(at) is None:
+                    try:
+                        listing.createData(at, Undefined.getUndefinedDataType(s.size))
+                    except Exception:
+                        pass  # something else is defined there
+            # When auto-analysis ran first, it stopped at the data that lay over
+            # the code and left a mark there. The way is free now, but only where
+            # an instruction would have run into data removed above.
+            marks = self.program.getBookmarkManager()
+            for mark in list(marks.getBookmarksIterator("Error")):
+                if (str(mark.getCategory()) != "Bad Instruction"
+                        or "conflicting data" not in str(mark.getComment())):
+                    continue
+                at = mark.getAddress()
+                if not self._runs_into(at, freed):
+                    continue
+                if listing.getInstructionAt(at) is None:
+                    self.flat.disassemble(at)
+                if listing.getInstructionAt(at) is not None:
+                    marks.removeBookmark(mark)
+            return moved
+        except Exception as exc:
+            self.errors.append("moving symbols: %s" % exc)
+            return 0
+
+    def functions_inside(self, bodies, delta: int = 0, own=()) -> list:
+        """The functions that start inside another one, as ``(address, name, start of
+        the function around it, why)``. *bodies* is start -> end for the functions
+        CellScope found. *own* is what ``ProgramMap.ghidra_references`` gives.
+
+        Auto-analysis makes them at global labels in assembly, and behind a function
+        whose first instruction branches to the next one, which it takes for a thunk.
+        *why* is empty for one that has nothing but what auto-analysis gives it.
+        Pressing F there makes exactly the same function, down to its source, so
+        nothing in the program says who made it. Otherwise *why* is what shows that
+        auto-analysis did not leave it like that.
+        PS3_ImportSymbols.py has a copy of this that runs under Jython: change both.
+        """
+        out = []
+        own = {(frm + delta, to + delta, kind) for frm, to, kind in own}
+        try:
+            starts = sorted(bodies)
+            for fn in self.program.getFunctionManager().getFunctions(True):
+                at = int(fn.getEntryPoint().getOffset()) - delta
+                i = bisect.bisect_left(starts, at) - 1
+                if i >= 0 and at not in bodies and at < bodies[starts[i]]:
+                    out.append((at + delta, str(fn.getName()), starts[i] + delta,
+                                self._not_from_auto_analysis(
+                                    fn, starts[i] + delta, bodies[starts[i]] + delta, own)))
+        except Exception as exc:
+            self.errors.append("functions inside others: %s" % exc)
+        return out
+
+    def _not_from_auto_analysis(self, fn, start: int, end: int, own=()) -> str:
+        """Why the function *fn* inside ``[start, end)`` has to stay, or ``""`` when
+        nothing in it is anyone's work and nothing outside needs it."""
+        from ghidra.app.cmd.function import CreateFunctionCmd  # type: ignore
+        from ghidra.program.model.symbol import SourceType  # type: ignore
+
+        symbol, user = fn.getSymbol(), SourceType.USER_DEFINED
+        if not self.is_analyzed():
+            return "auto-analysis has not run"
+        if symbol.getSource() == user:
+            return "you named it"
+        if symbol.getSource() == SourceType.IMPORTED and not symbol.isExternalEntryPoint():
+            return "its label is no entry point"
+        if (fn.getSignatureSource() in (user, SourceType.IMPORTED) or fn.hasCustomVariableStorage()
+                or fn.isInline() or fn.hasNoReturn() or fn.getCallFixup() is not None
+                or [v for v in fn.getAllVariables() if v.getSource() == user]):
+            return "its flags, signature or variables are set"
+        if fn.getComment() or fn.getRepeatableComment() or not fn.getTags().isEmpty():
+            return "it has a comment or a tag"
+        if [a for a in fn.getFunctionThunkAddresses(False) or [] if int(a.getOffset()) != start]:
+            return "another function is a thunk to it"
+        if [r for r in self.program.getReferenceManager().getReferencesTo(fn.getEntryPoint())
+                if r.getReferenceType().isFlow()
+                and not start <= int(r.getFromAddress().getOffset()) < end]:
+            return "code outside calls it or jumps to it"
+        work = self._your_work_in(fn.getBody(), own)
+        if work:
+            return work
+        # Ghidra follows the code from the entry and leaves out what is in other functions.
+        entry = fn.getEntryPoint()
+        body = CreateFunctionCmd.getFunctionBody(self.program, entry, False, self._monitor())
+        for other in self.program.getFunctionManager().getFunctionsOverlapping(body):
+            if not other.getEntryPoint().equals(entry):
+                body = body.subtract(other.getBody())
+        return "" if fn.getBody().equals(body) else "its body is not the one Ghidra finds"
+
+    def _your_work_in(self, body, own) -> str:
+        """What in *body* only you can have put there: a bookmark that is not of an
+        analyzer, or a user-defined reference of any kind to or from it. CellScope's own
+        references are user-defined too. *own* has those, as (from, to, type), and an
+        earlier run may have left them."""
+        from ghidra.program.model.symbol import SourceType  # type: ignore
+
+        marks = self.program.getBookmarkManager()
+        for kind in [str(k.getTypeString()) for k in marks.getBookmarkTypes()]:
+            if kind not in ANALYZER_BOOKMARKS and body.intersects(marks.getBookmarkAddresses(kind)):
+                return "it has a bookmark"
+        refs = self.program.getReferenceManager()
+        found = [r for at in refs.getReferenceSourceIterator(body, True)
+                 for r in refs.getReferencesFrom(at)]
+        found += [r for at in refs.getReferenceDestinationIterator(body, True)
+                  for r in refs.getReferencesTo(at)]
+        for r in found:
+            if r.getSource() == SourceType.USER_DEFINED and not (r.isMemoryReference() and (
+                    int(r.getFromAddress().getOffset()), int(r.getToAddress().getOffset()),
+                    str(r.getReferenceType())) in own):
+                return "a reference to or from it is yours"
+        return ""
+
+    def is_analyzed(self) -> bool:
+        """Whether Ghidra's auto-analysis has run on this program."""
+        try:
+            from ghidra.program.util import GhidraProgramUtilities  # type: ignore
+
+            return bool(GhidraProgramUtilities.isAnalyzed(self.program))
+        except Exception:
+            return False
+
+    def settle_functions_inside(self, found, *, clean: bool = False, log=print) -> int:
+        """Remove what auto-analysis made inside other functions, when asked to.
+        *found* is what :meth:`functions_inside` returned. Everything else stays, and
+        so do the other pieces of a function around one that stays: it keeps the body
+        Ghidra gave it. Returns how many stayed."""
+        kept = 0
+        try:
+            functions = self.program.getFunctionManager()
+            # move_symbols can have taken one away since, with a symbol of another place.
+            found = [f for f in found if functions.getFunctionAt(self.addr(f[0])) is not None]
+            # A function can only be put together when none of its pieces is yours.
+            yours = {start for _, _, start, why in found if why}
+            for address, name, start, why in found:
+                if clean and start not in yours:
+                    around = functions.getFunctionAt(self.addr(start))
+                    if around is not None and around.isThunk():
+                        # Ghidra deletes a thunk with its function. This one is a function.
+                        around.setThunkedFunction(None)
+                    functions.removeFunction(self.addr(address))  # leaves its name as a label
+                    continue
+                kept += 1
+                self._split.add(start)
+                if clean and not why:
+                    why = "another function in there stays"
+                log("cellscope: kept function %s at 0x%08X, inside the function at 0x%08X%s"
+                    % (name, address, start, " (%s)" % why if why else ""))
+        except Exception as exc:
+            self.errors.append("functions inside others: %s" % exc)
+        return kept
+
+    @staticmethod
+    def _runs_into(at, freed) -> bool:
+        """Whether the 4 bytes at *at* touch one of the ``(first, last)`` ranges."""
+        first = int(at.getOffset())
+        return any(first <= hi and lo <= first + 3 for lo, hi in freed)
 
     def create_function(self, address: int, name: str = "", end: Optional[int] = None) -> bool:
         """Make a function at *address*. With *end*, its body is exactly
@@ -130,6 +363,8 @@ class GhidraFacade:
                 from ghidra.program.model.symbol import SourceType  # type: ignore
 
                 fn.setName(name, SourceType.USER_DEFINED)
+            if fn is None:
+                self.errors.append("function 0x%08X %s: Ghidra did not create it" % (address, name))
             return fn is not None
         except Exception as exc:
             self.errors.append("function 0x%08X %s: %s" % (address, name, exc))
@@ -157,7 +392,10 @@ class GhidraFacade:
     def _grow_body(self, fn, a, end: int) -> None:
         """Give an existing function the body ``[a, end)`` when its own is
         smaller. A body Ghidra refuses (it would overlap another function)
-        leaves the function as it was."""
+        leaves the function as it was. That is no error where a function inside
+        it was kept: settle_functions_inside has said so."""
+        if int(a.getOffset()) in self._split:
+            return
         try:
             from ghidra.program.model.address import AddressSet  # type: ignore
 

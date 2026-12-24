@@ -250,3 +250,25 @@ def test_harvest_result_round_trips_through_a_database(tmp_path):
     for name in truth["imports"]:
         nid = next(p.nid for p in result.exact_pairs if p.name == name)
         assert db.resolve("cellFsUtility", nid) == name
+
+
+def test_an_import_stub_symbol_is_a_nid_name_only_when_it_hashes_to_the_nid():
+    """PSL1GHT names the stub for cellPadGetData `ioPadGetData_stub`; that is
+    not the name the NID is made from, so it must not be harvested as one.
+    A stub named after the real function (`cellFsOpen_stub`) still is."""
+    from cellscope.elf.symbols import ElfSymbol, SymbolTable
+    from cellscope.ps3.libraries import LibraryTables, Symbol
+    from cellscope.ps3.nid import nid_for_name
+    from cellscope.ps3.nidharvest import harvest_from_symbols
+
+    pad, fs = 0x1000, 0x1010
+    tables = LibraryTables(symbols=[
+        Symbol("sys_io", nid_for_name("cellPadGetData"), None, "func", 0x2000, pad, code_addr=pad),
+        Symbol("sys_fs", nid_for_name("cellFsOpen"), None, "func", 0x2004, fs, code_addr=fs),
+    ])
+    syms = SymbolTable([
+        ElfSymbol("ioPadGetData_stub", pad, 0, 2, 0, 1, ".symtab"),
+        ElfSymbol("cellFsOpen_stub", fs, 0, 2, 0, 1, ".symtab"),
+    ])
+    pairs = harvest_from_symbols(syms, tables)
+    assert [(p.library, p.name) for p in pairs] == [("sys_fs", "cellFsOpen")]
