@@ -1676,7 +1676,7 @@ A small PRX loaded on a PS3 writes a value to XER, reads it back and puts the ol
 | `0123456789ABCDEF` | `000000008000006F` |
 | its own return address, `025C0218` | `00000018` |
 
-Every value comes back as what was written AND `E000007F`: SO, OV, CA and the byte count, and nothing else, with the upper 32 bits gone too. A return address put through XER does not come back. The PPU does what Book I describes, and the rejection above holds.
+The file the PRX wrote is [evidence/xertest_ps3.log](evidence/xertest_ps3.log), as it came off the console. Every value comes back as what was written AND `E000007F`: SO, OV, CA and the byte count, and nothing else, with the upper 32 bits gone too. A return address put through XER does not come back. The PPU does what Book I describes, and the rejection above holds.
 
 RPCS3 reads the reserved bits as 0, the same as the console. QEMU 8.2.2 does not: set to the POWER9 CPU it kept all 32 bits, and set to the POWER7 all but 2, so QEMU is no guide for XER. FPSCR on the console changed each pattern that had bits set (`FFFFFF07` read back as `BFFFF703`, `12345600` as `32345600`), as page 87 says. The patterns never set the five enable bits.
 
@@ -1689,6 +1689,7 @@ Ghidra 12.2 with PyGhidra on Windows, the SDK-built PRX imported by hand as `Pow
 | Auto-analysis, `PS3_Analyze.py`, No | both parts: the data at misplaced symbols, and "Delete 4 functions inside other functions?" | 24 errors, 1 switch table, kept 4 functions inside other functions, kept 1199 data units |
 | Auto-analysis, `PS3_Analyze.py`, Yes | the same two parts | 841 functions, no errors, 4 switch tables, kept 0 data units, and the note that the code under the deleted data is in place |
 | `PS3_Analyze.py` alone, No | the data part only | 1446 of 1447 symbols moved, 825 functions, 24 errors, 1 switch table, kept 1199 data units |
+| `PS3_Analyze.py` alone, Yes | the data part only | 1446 of 1447 symbols moved, 841 functions, no errors, 4 switch tables, kept 0 data units |
 
 Each count is the one in "The same result in either order". With auto-analysis first, Ghidra's own summary says `Failed to create "no return" function longjmp at 000003b8` before the script runs: the loader put `longjmp` at its offset, and it is one of the symbols the script then moves.
 

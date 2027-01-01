@@ -1,0 +1,19 @@
+XERTEST v1 -- does the PPU keep XER's reserved bits?
+defined low-word bits: E000007F (SO OV CA + byte count)
+
+xer   wrote 00000000FFFFFFFF  read 00000000E000007F  low word changed
+xer   wrote 0000000012345678  read 0000000000000078  low word changed
+xer   wrote 000000001FFFFF80  read 0000000000000000  low word changed
+xer   wrote 0000000000010200  read 0000000000000000  low word changed
+xer   wrote 00000000E000007F  read 00000000E000007F  low word KEPT
+xer   wrote 0000000000000000  read 0000000000000000  low word KEPT
+xer   wrote FFFFFFFFFFFFFFFF  read 00000000E000007F  low word changed
+xer   wrote 0123456789ABCDEF  read 000000008000006F  low word changed
+
+return address through XER: lr 00000000025C0218  back 0000000000000018  DIFFERENT
+
+fpscr wrote FFFFFF07  read BFFFF703  changed
+fpscr wrote 12345600  read 32345600  changed
+fpscr wrote 00000000  read 00000000  KEPT
+
+VERDICT: 1 -- XER drops the reserved bits. CellScope's rejection holds.

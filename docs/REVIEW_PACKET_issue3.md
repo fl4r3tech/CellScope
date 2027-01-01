@@ -709,7 +709,7 @@ through Ps3GhidraScripts, side by side:
 
 Two checks were done outside the test runs: XER read back on a PS3 (it keeps only its
 defined bits, so no address can pass through it), and the scripts' yes/no question
-clicked in a real Ghidra window, both orders and both answers. Both are at the end of
+clicked in a real Ghidra window, in each of the four combinations of order and answer. Both are at the end of
 [docs/REVIEW_FINDINGS.md](docs/REVIEW_FINDINGS.md).
 
 ##### Fixed
