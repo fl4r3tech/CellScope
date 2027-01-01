@@ -697,7 +697,7 @@ reaches this check.
 
 ## 5. The v0.6.2 changelog section
 
-#### v0.6.2 (2026-12-15): issue #3
+#### v0.6.2 (2027-01-01): issue #3
 
 Issue #3 (clienthax, the author of Ps3GhidraScripts) showed that CellScope missed
 most syscalls, dropped exports that hold only variables, and said things about
@@ -1080,7 +1080,7 @@ Two things I found along the way that you might want to know about:
 - On Ghidra 12.2, DefinePS3Syscalls.java doesn't compile: line 250 calls `TaskMonitor.checkCanceled()`, which 12.2 no longer has (it's `checkCancelled()`). Your CI builds the extension without compiling the scripts, so it stays green. I ran your scripts on 11.4.2 for the comparison.
 - data/syscall.txt names 146 `sys_time_get_system_time`. psdevwiki and RPCS3 both have 146 as `sys_time_set_current_time`, and PSL1GHT calls it from `__librt_settod_r`.
 
-The fixes are up for review in #4 before v0.6.2 goes out. docs/VERIFICATION_v0.6.2.md has the side by side numbers for syscalls, import and export names, and variable-only exports, with each difference I found there. If something in there is still wrong about your project, tell me and I'll fix it.
+The fixes are in v0.6.2, released Jan 1 through #4: https://github.com/fl4r3tech/CellScope/releases/tag/v0.6.2 docs/VERIFICATION_v0.6.2.md has the side by side numbers for syscalls, import and export names, and variable-only exports, with each difference I found there. If something in there is still wrong about your project, tell me and I'll fix it.
 
 Thanks again, and thanks for building Ps3GhidraScripts in the first place.
 

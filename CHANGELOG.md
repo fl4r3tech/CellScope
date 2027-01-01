@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.6.2 (2026-12-15): issue #3
+## v0.6.2 (2027-01-01): issue #3
 
 Issue #3 (clienthax, the author of Ps3GhidraScripts) showed that CellScope missed
 most syscalls, dropped exports that hold only variables, and said things about

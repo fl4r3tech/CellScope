@@ -1659,7 +1659,7 @@ No number of an earlier review changed. Three of the 32 orders run a script twic
 
 ## On a PS3 and in a Ghidra window, before the release
 
-Two things the runs above could not cover, done on Jan 1, 2027 at `506bcce`.
+Two things the runs above could not cover, done on Jan 1, 2027 (2027-01-01, the date of the release) at `506bcce`.
 
 ### XER on the console
 
