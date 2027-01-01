@@ -27,6 +27,7 @@ is the whole point of doing it here rather than asking Ghidra nicely.
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 from typing import Callable, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -41,6 +42,10 @@ REF_INDIRECT = "indirect"  # value loaded out of a TOC slot / pointer
 REF_STRING = "string"  # resolved to printable text
 REF_SWITCH = "switch"  # computed jump through a recovered switch table
 REF_ICALL = "icall"  # call (or tail call) through a function pointer, resolved
+
+# The kinds that can make the place they point at run. Reading, writing or taking
+# the address of a word says nothing about whether it is code.
+CONTROL_FLOW = frozenset((REF_CALL, REF_BRANCH, REF_SWITCH, REF_ICALL))
 
 # The count register lives next to the GPRs in a RegisterFile under this key.
 CTR = 64
@@ -368,12 +373,6 @@ class _FlowState:
         return spans
 
 
-# Categories that write their ``rt`` register.
-_WRITES_RT = frozenset(
-    (ppc.CAT_IMM, ppc.CAT_LOAD, ppc.CAT_LOAD_INDEXED, ppc.CAT_ROTATE, ppc.CAT_OTHER)
-)
-
-
 @dataclasses.dataclass(frozen=True)
 class Ref:
     frm: int  # instruction address
@@ -396,6 +395,9 @@ class Function:
     has_prologue: bool = False
     is_thunk: bool = False
     syscall: Optional[int] = None
+    # every `sc` in the body -> the syscall number in r11 there, or None when
+    # r11 is not a known constant at that point
+    syscall_sites: Dict[int, Optional[int]] = dataclasses.field(default_factory=dict)
     source: str = ""
     switches: List[SwitchTable] = dataclasses.field(default_factory=list)
     # call-site address -> target, for calls made through a function pointer
@@ -421,25 +423,46 @@ class Function:
 class RegisterFile:
     """Tracks known constant values in GPRs across straight-line code."""
 
-    __slots__ = ("_v",)
+    __slots__ = ("_v", "fresh")
 
     def __init__(self, initial: Optional[Dict[int, int]] = None) -> None:
         self._v: Dict[int, int] = dict(initial or {})
+        self.fresh: Set[int] = set()  # registers set by the current instruction
 
     def get(self, reg: int) -> Optional[int]:
         return self._v.get(reg)
 
+    def memory_base(self, ra: int) -> Optional[int]:
+        """An RA field of zero supplies zero only in address calculations."""
+        return 0 if ra == 0 else self.get(ra)
+
     def set(self, reg: int, value: Optional[int]) -> None:
+        self.fresh.add(reg)
         if value is None:
             self._v.pop(reg, None)
         else:
             self._v[reg] = value & 0xFFFFFFFF
+
+    def drop_rest(self, written: ppc.Writes) -> None:
+        """Forget every register the instruction wrote and nobody worked out.
+
+        Each walk clears ``fresh``, works out the values it can, and ends with
+        this, so a write it does not follow can't leave an old value behind.
+        """
+        for reg in written.gpr:
+            if reg not in self.fresh:
+                self._v.pop(reg, None)
+        if "ctr" in written.special and CTR not in self.fresh:
+            self._v.pop(CTR, None)
 
     def clear_except(self, keep: Iterable[int]) -> None:
         keep = set(keep)
         for k in list(self._v):
             if k not in keep:
                 del self._v[k]
+
+    def known(self) -> Set[int]:
+        return {r for r in self._v if r < 32}
 
     def copy(self) -> "RegisterFile":
         r = RegisterFile()
@@ -454,6 +477,12 @@ class RegisterFile:
 # Instructions after which a register's value is no longer trustworthy because
 # control flow could have merged. We keep r2 (module-constant) and r1 (stack).
 _STICKY_REGS = (1, 2, 13)
+
+# What a call leaves behind is the callee's: the volatile registers of the ABI.
+_CALL_WRITES = frozenset((0, *range(3, 13)))
+
+# address -> (general registers written, branch target, whether it goes on)
+_Rows = Dict[int, Tuple[FrozenSet[int], Optional[int], bool]]
 
 
 class CodeAnalyzer:
@@ -483,6 +512,10 @@ class CodeAnalyzer:
         self.toc_conflicts: List[int] = []
         # Functions first reached by settle_tocs, through a corrected r2.
         self.settled_new = 0
+        # Starts of functions found any way (calls, descriptors, symbols) that
+        # a walk stops at. Filled by split_overruns; see there.
+        self._stops: Set[int] = set()
+        self.split_count = 0
         # Carry switch range checks across merge points (see _FlowState.merge).
         # Turned off only to walk a function again when that turned out unsafe.
         self._merge_bounds = True
@@ -503,7 +536,7 @@ class CodeAnalyzer:
         data = self.space.try_read(start, end - start)
         if data is None:
             return []
-        out = ppc.decode_stream(data, start)
+        out = ppc.decode_stream(data, start, self.space.try_u32)
         if end - start <= 0x400:
             self._code_cache[key] = out
         return out
@@ -530,7 +563,11 @@ class CodeAnalyzer:
         sits right after this one. Following it as an internal branch would
         swallow the other function into this one.
         """
-        return target != start and self.toc_of is not None and self.toc_of(target) is not None
+        if target == start:
+            return False
+        if target in self._stops:
+            return True
+        return self.toc_of is not None and self.toc_of(target) is not None
 
     def entry_toc(self, start: int, inherited: Optional[int] = None) -> Tuple[Optional[int], str]:
         """r2 on entry to *start*: its descriptor's, else the caller's, else the main TOC."""
@@ -720,6 +757,8 @@ class CodeAnalyzer:
         # it (padding, an inline table) until the next branch target.
         falls_in = True  # the entry itself is a way into the first instruction
         reachable = True
+        ended = False  # the previous instruction never runs into this one
+        rest: _Rows = {}  # see _rest_of_body
         addr = start
         limit = start + self.max_function_size
         max_internal = start
@@ -742,6 +781,9 @@ class CodeAnalyzer:
                     self._finish(fn)
                     return fn
                 fn.insn_count += 1
+                if ins.own_address and self._is_other_entry(ins.target, start):
+                    # Something else says a function starts there: it is a call.
+                    ins = dataclasses.replace(ins, own_address=False, link=True)
 
                 # A merge point invalidates most register knowledge. Range
                 # checks survive when every real way in agrees.
@@ -765,6 +807,20 @@ class CodeAnalyzer:
                         state.forget()
                         state.dead.clear()
                     reachable = True
+                elif ended and ins.category != ppc.CAT_NOP:
+                    # Nothing seen so far leads here, and the instruction in
+                    # front does not run into it. Code further down may jump
+                    # back, so this is not its end, but what the registers held
+                    # there says nothing about here.
+                    if ins.addr not in rest:
+                        rest = self._rest_of_body(ins.addr, start, limit, max_internal)
+                    over = [(src, to) for to, ways in ways_in.items() if to > ins.addr
+                            for src, _ in ways]
+                    held = self._held_at(
+                        ins.addr, rest, over, regs.known(), state.wrote, start)
+                    regs.clear_except(held | set(_STICKY_REGS))
+                    state.forget()
+                    state.dead.clear()
 
                 if ins.raw == ppc.BCTR:
                     # Before _apply: the switch needs the bound and table the
@@ -780,6 +836,8 @@ class CodeAnalyzer:
                         self._resolve_indirect(ins, regs, fn, tail=True)
                     state.forget()
 
+                # The LV2 call consumes r11 before it clobbers volatile registers.
+                syscall_number = regs.get(11) if ins.raw == ppc.SC else None
                 self._apply(ins, regs, fn)
 
                 if (ins.target is not None and not ins.link
@@ -794,6 +852,7 @@ class CodeAnalyzer:
                     or (ins.category == ppc.CAT_BRANCH_REG and not ins.link
                         and ins.branches_always)
                 )
+                ended = ends_run or (ended and ins.category == ppc.CAT_NOP)
                 if ends_run:
                     reachable = False
                 falls_in = reachable
@@ -825,9 +884,18 @@ class CodeAnalyzer:
                     if start <= ins.target < limit:
                         branch_targets.add(ins.target)
                         max_internal = max(max_internal, ins.target)
-                elif ins.category == ppc.CAT_SYSCALL:
-                    num = regs.get(11)
+                elif ins.category == ppc.CAT_SYSCALL and ins.raw == ppc.SC:
+                    # Only 0x44000002 is the LV2 system call. Another primary
+                    # opcode 17 word (sc 1 for the hypervisor, a reserved bit
+                    # set) is not one, the same rule as outside functions.
+                    # The number is whatever r11 holds here, however it got
+                    # there: real code sets it several instructions earlier,
+                    # with argument setup and branches in between.
+                    num = syscall_number
                     if num is not None:
+                        num &= 0xFFFFFFFF
+                    fn.syscall_sites[ins.addr] = num
+                    if num is not None and fn.syscall is None:
                         fn.syscall = num
 
                 # Terminators: stop once we're past every internal branch target.
@@ -846,6 +914,87 @@ class CodeAnalyzer:
         fn.end = min(addr, limit)
         self._finish(fn)
         return fn
+
+    def _rest_of_body(self, addr: int, start: int, limit: int, last_target: int) -> _Rows:
+        """``{address: (registers written, where it jumps, does it go on)}`` from
+        *addr* to the end of the function, as the walk will find it."""
+        rows: _Rows = {}
+        while addr < limit:
+            insns = self._decode_range(addr, min(addr + 0x200, limit))
+            if not insns:
+                break
+            for ins in insns:
+                if rows and self._is_other_entry(ins.addr, start):
+                    return rows
+                target = None
+                if (ins.category in (ppc.CAT_BRANCH, ppc.CAT_BRANCH_COND) and not ins.link
+                        and ins.target is not None and start <= ins.target < limit):
+                    target = ins.target
+                    last_target = max(last_target, target)
+                ends = not ins.link and (ins.category == ppc.CAT_BRANCH or (
+                    ins.category == ppc.CAT_BRANCH_REG and ins.branches_always))
+                rows[ins.addr] = (
+                    _CALL_WRITES if ins.link else ppc.flow_writes(ins).gpr, target, not ends)
+                if ends and ins.addr >= last_target:
+                    return rows
+            addr = insns[-1].end
+        return rows
+
+    @staticmethod
+    def _held_at(at: int, rest: _Rows, over: List[Tuple[int, int]], known: Set[int],
+                 wrote: Dict[int, int], start: int) -> Set[int]:
+        """Those of the *known* registers that still have their value at *at*, a
+        place right behind an instruction that never runs into it.
+
+        Compilers put the body of a loop in front of its test::
+
+                b    test
+            body:   ...            <- here
+            test:   ...
+                bne  body
+
+        Only code further down leads to *at*, and the jumps *over* it, given as
+        ``(from, to)``, are the ways to get there. A register has the value the
+        walk knows when it had it at each jump that can end up at *at*, and when
+        there is a way from one of them that does not write it. In a loop that is
+        the first round.
+        """
+        before: Dict[int, List[int]] = {}
+        for addr, (_, target, goes_on) in rest.items():
+            if goes_on:
+                before.setdefault(addr + 4, []).append(addr)
+            if target is not None:
+                before.setdefault(target, []).append(addr)
+        leads_here = {at}
+        back = [at]
+        while back:
+            for addr in before.get(back.pop(), ()):
+                if addr not in leads_here:
+                    leads_here.add(addr)
+                    back.append(addr)
+        over = [(src, to) for src, to in over if to in leads_here]
+        if not over:
+            return set()
+        first = min(src for src, _ in over)
+        known = {r for r in known if wrote.get(r, start) <= first}
+        kept: Dict[int, Set[int]] = {}
+        todo = [(to, known) for _, to in over]
+        while todo:
+            addr, regs = todo.pop()
+            there = kept.setdefault(addr, set())
+            if addr not in rest or regs <= there:
+                continue
+            there |= regs
+            if addr == at:
+                continue
+            written, target, goes_on = rest[addr]
+            left = there - written
+            if left:
+                if goes_on:
+                    todo.append((addr + 4, left))
+                if target is not None:
+                    todo.append((target, left))
+        return kept.get(at, set())
 
     def _finish(self, fn: Function) -> None:
         head = self._decode_range(fn.start, min(fn.start + 32, fn.end or fn.start + 32))
@@ -870,28 +1019,36 @@ class CodeAnalyzer:
         state.fresh = set()
         state.taken = None
         state.addr = ins.addr
+        written = ppc.flow_writes(ins)
+        regs.fresh.clear()
         self._apply_inner(ins, regs, fn, state)
-        # Whatever this instruction wrote into rt, it is no longer the value
-        # loaded out of a jump table, or a range-checked index, unless this
-        # step just marked it as one. A compare on it is stale too.
-        if ins.category in _WRITES_RT or (
-            ins.category == ppc.CAT_SPR and ins.mnemonic.startswith("mf")
-        ):
-            if state.touched != ins.rt:
-                state.jt.pop(ins.rt, None)
-            state.wrote[ins.rt] = ins.addr
-            if ins.rt not in state.fresh:
-                state.drop_reg(ins.rt)
-            # rt has a new value: it is no longer a masked copy of anything,
+        regs.drop_rest(written)
+        if "ctr" in written.special and ins.mnemonic != "mtctr":
+            state.ctr_jt = None
+        # Whatever this instruction wrote into a register, it is no longer the
+        # value loaded out of a jump table, or a range-checked index, unless
+        # this step just marked it as one. A compare on it is stale too.
+        for reg in written.gpr:
+            if state.touched != reg:
+                state.jt.pop(reg, None)
+            state.wrote[reg] = ins.addr
+            if reg not in state.fresh:
+                state.drop_reg(reg)
+            # It has a new value: it is no longer a masked copy of anything,
             # and nothing is a masked copy of its old value any more.
-            state.alias.pop(ins.rt, None)
-            for d in [d for d, (src, _) in state.alias.items() if src == ins.rt]:
+            state.alias.pop(reg, None)
+            for d in [d for d, (src, _) in state.alias.items() if src == reg]:
                 del state.alias[d]
-            copy = _copy_mask(ins)
-            if copy is not None and ins.rt != ins.ra:
-                state.alias[ins.rt] = (ins.ra, copy)
-            for crf in [c for c, (r, _) in state.cmp.items() if r == ins.rt]:
+            for crf in [c for c, (r, _) in state.cmp.items() if r == reg]:
                 del state.cmp[crf]
+        copy = _copy_mask(ins)
+        if copy is not None and ins.rt != ins.ra:
+            state.alias[ins.rt] = (ins.ra, copy)
+        # A condition field something else wrote (fcmpu, a record form, mcrf) does
+        # not hold the pending compare any more. A compare set its own above.
+        if ins.category != ppc.CAT_COMPARE:
+            for crf in written.cr:
+                state.cmp.pop(crf, None)
 
     def _apply_inner(
         self, ins: ppc.Insn, regs: RegisterFile, fn: Function, state: _FlowState
@@ -935,7 +1092,7 @@ class CodeAnalyzer:
 
         if cat == ppc.CAT_LOAD:
             update = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1)
-            base = regs.get(ins.ra)
+            base = regs.memory_base(ins.ra)
             self._apply_load(ins, regs, fn)
             if update:
                 # lwzu r9, 4(r11) also moves r11 forward by 4. Keeping the old
@@ -944,7 +1101,7 @@ class CodeAnalyzer:
             return
 
         if cat == ppc.CAT_STORE:
-            base = regs.get(ins.ra)
+            base = regs.memory_base(ins.ra)
             if base is not None and ins.ra != 1:
                 ea = (base + ins.imm) & 0xFFFFFFFF
                 if self.space.is_mapped(ea):
@@ -959,9 +1116,16 @@ class CodeAnalyzer:
             return
 
         if cat == ppc.CAT_STORE_INDEXED:
-            # Writes memory only. An update form moves rA by an unknown amount.
-            if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra not in (0, 1):
-                regs.set(ins.ra, None)
+            # stwx rS, rA, rB writes memory[rA + rB] (rA = 0 reads as zero).
+            a = regs.memory_base(ins.ra)
+            b = regs.get(ins.rb)
+            if a is not None and b is not None:
+                ea = (a + b) & 0xFFFFFFFF
+                if self.space.is_mapped(ea):
+                    self._add_ref(Ref(ins.addr, ea, REF_DATA, fn.start))
+                    fn.data_refs.add(ea)
+                if ins.mnemonic in ppc.UPDATE_FORMS and ins.ra != 0:
+                    regs.set(ins.ra, ea)
             return
 
         if cat == ppc.CAT_ROTATE:
@@ -1073,16 +1237,10 @@ class CodeAnalyzer:
                 state.ctr_jt = state.jt.get(ins.rt)
             elif ins.mnemonic == "mfctr":
                 regs.set(ins.rt, regs.get(CTR))
-            elif ins.mnemonic.startswith("mf"):
-                regs.set(ins.rt, None)
             return
 
-        if cat in (ppc.CAT_NOP, ppc.CAT_SYSCALL, ppc.CAT_TRAP):
-            return
-
-        # Anything we don't model destroys its destination register. Being
+        # Anything we don't follow destroys what it writes: _apply drops it. Being
         # conservative here is what keeps false references out of the graph.
-        regs.set(ins.rt, None)
 
     def _apply_load(self, ins: ppc.Insn, regs: RegisterFile, fn: Function) -> None:
         # The TOC restore idiom. On PPC64 ELFv1 a call that may cross modules
@@ -1100,11 +1258,12 @@ class CodeAnalyzer:
         #
         # With more than one TOC in the module, "re-seed" means *this*
         # function's own TOC, the one it entered with, never a global one.
-        if ins.rt == 2 and ins.ra == 1 and self._cur_toc is not None:
+        fills_gpr = ins.mnemonic not in ppc.FLOAT_FORMS
+        if fills_gpr and ins.rt == 2 and ins.ra == 1 and self._cur_toc is not None:
             regs.set(2, self._cur_toc)
             return
 
-        base = regs.get(ins.ra)
+        base = regs.memory_base(ins.ra)
         if base is not None and ins.ra != 1:
             ea = (base + ins.imm) & 0xFFFFFFFF
             is_toc = ins.ra == 2
@@ -1114,21 +1273,20 @@ class CodeAnalyzer:
                 )
                 fn.data_refs.add(ea)
                 # Follow one level: a TOC slot almost always holds a pointer.
-                if ins.width in (4, 8):
+                if fills_gpr and ins.width in (4, 8):
                     pointed = self.space.try_u32(ea if ins.width == 4 else ea + 4)
                     if pointed and self.space.is_mapped(pointed):
                         regs.set(ins.rt, pointed)
                         self._record_data(ins.addr, pointed, fn, kind=REF_INDIRECT)
-                        return
-        regs.set(ins.rt, None)
 
     def _apply_load_indexed(
         self, ins: ppc.Insn, regs: RegisterFile, fn: Function, state: _FlowState
     ) -> None:
         """``lwzx rD, rA, rB``: rD = memory[rA + rB] (rA = 0 reads as zero)."""
-        a = 0 if ins.ra == 0 else regs.get(ins.ra)
+        a = regs.memory_base(ins.ra)
         b = regs.get(ins.rb)
         update = ins.mnemonic in ppc.UPDATE_FORMS and ins.ra != 0
+        fills_gpr = ins.mnemonic not in ppc.FLOAT_FORMS
         if a is not None and b is not None:
             ea = (a + b) & 0xFFFFFFFF
             value = None
@@ -1137,9 +1295,12 @@ class CodeAnalyzer:
                 fn.data_refs.add(ea)
                 if ins.width in (4, 8):
                     value = self.space.try_u32(ea if ins.width == 4 else ea + 4)
-            regs.set(ins.rt, value)
+            if fills_gpr:
+                regs.set(ins.rt, value)
             if update:
                 regs.set(ins.ra, ea)
+            return
+        if not fills_gpr:
             return
         # One side known and pointing at memory, the other unknown: an indexed
         # read out of a table. This is the jump table read of a switch.
@@ -1148,12 +1309,9 @@ class CodeAnalyzer:
         else:
             table, index_reg = b, ins.ra
         if table is not None and self.space.is_mapped(table) and ins.width in (4, 8):
-            signed = ins.mnemonic in ("lwax", "lhax")
+            signed = ins.mnemonic in ("lwax", "lwaux", "lhax", "lhaux")
             count = state.index_count(index_reg)
             state.mark(ins.rt, (table, False, signed, ins.width, count))
-        regs.set(ins.rt, None)
-        if update:
-            regs.set(ins.ra, None)
 
     # -- switch tables and function pointers --------------------------------
 
@@ -1416,6 +1574,48 @@ class CodeAnalyzer:
         if drop:
             self._link_callers()
         return len(drop)
+
+    def split_overruns(self, max_rounds: int = 4) -> int:
+        """Walk again every function whose body runs into another one's start.
+
+        A function that ends by calling something that never returns (a panic,
+        an assert) has no return at its end, so its walk carries on into the
+        next function. A descriptor marks where that one starts, but code built
+        by LLVM gives descriptors only to functions whose address is taken: in
+        a Rust program 174 functions ran into a neighbor that was known only
+        as a call target. Once every call target is known, each function that
+        overlaps one is walked again and stops there, as at a descriptor.
+
+        Sweep results are not stops: prune_overlaps already settles those.
+        Returns how many functions were walked again.
+        """
+        redone = 0
+        for _ in range(max_rounds):
+            stops = {a for a, f in self.functions.items() if f.source != "sweep"}
+            self._stops = stops
+            starts = sorted(stops)
+            todo = []
+            for fn in self.functions.values():
+                i = bisect.bisect_right(starts, fn.start)
+                if i < len(starts) and starts[i] < fn.end:
+                    todo.append(fn)
+            if not todo:
+                break
+            gone = {fn.start for fn in todo}
+            self.refs = [r for r in self.refs if r.func not in gone]
+            self.refs_to = {}
+            for r in self.refs:
+                self.refs_to.setdefault(r.to, []).append(r)
+            for fn in todo:
+                del self.functions[fn.start]
+                inherited = fn.toc if fn.toc_from == "caller" else None
+                again = self.analyze_function(fn.start, fn.name, fn.source, inherited)
+                if again is not None and fn.toc_from == "caller":
+                    again.toc_from = "caller"
+                redone += 1
+        self.split_count += redone
+        self._link_callers()
+        return redone
 
     def settle_tocs(self, max_rounds: int = 8) -> int:
         """Give every function without a descriptor the r2 its callers pass.

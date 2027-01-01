@@ -4,10 +4,9 @@
 # @runtime PyGhidra
 # @menupath Tools.PS3.Make PPC Signature
 #
-# The successor to MakePpcSig.py. Differences that matter:
+# How it works:
 #   * wildcarding is decided by a real decoder, so a TOC reference Ghidra missed
-#     is still wildcarded (the old script kept those bytes fixed, producing
-#     signatures that broke on the next build);
+#     is still wildcarded rather than kept as bytes that change in the next build;
 #   * if the prologue is not unique it anchors inside the function and reports
 #     the offset, instead of giving up;
 #   * it verifies the signature by re-scanning before printing it.

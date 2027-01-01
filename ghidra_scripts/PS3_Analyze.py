@@ -86,6 +86,28 @@ def _want_sweep():
     )
 
 
+def _want_cleanup(misplaced, guesses):
+    """Whether to delete what Ghidra may have made and you may have made too:
+    data at misplaced symbols, and functions inside other functions."""
+    text = []
+    if misplaced:
+        text.append("Delete matching undefined data at misplaced PRX symbols?\n"
+                    "This can delete data you created. No keeps the data in place.")
+    if guesses:
+        text.append("Delete %d function%s inside other functions?\n"
+                    "Auto-analysis makes these. This can delete one you created there "
+                    "and did not change. No keeps them."
+                    % (guesses, "" if guesses == 1 else "s"))
+    if not text:
+        return False
+    try:
+        if isRunningHeadless():  # noqa: F821
+            return "--clean-conflicting-data" in list(getScriptArgs())  # noqa: F821
+        return askYesNo("cellscope: repair", "\n\n".join(text))  # noqa: F821
+    except NameError:
+        return False
+
+
 def main():
     if sys.platform.startswith("java") or sys.version_info[0] < 3:
         _fail(
@@ -175,9 +197,35 @@ def main():
         print("cellscope: Ghidra placed the program %+#x from the file's addresses; "
               "shifting annotations to match." % delta)
 
+    # A PRX from Sony's linker keeps offsets in its symbol table, and Ghidra's
+    # loader takes them for addresses. Its labels and data then lie over code.
+    misplaced = pm.misplaced_in_ghidra()
+    # When auto-analysis ran first, it cut some functions into pieces.
+    inside = facade.functions_inside({a: fn.end for a, fn in pm.analyzer.functions.items()}, delta,
+                                     own=pm.ghidra_references())
+    going = {(s.was + delta, s.name) for s in misplaced}  # these go with their symbol
+    clean = _want_cleanup(len(misplaced), len([1 for f in inside if not f[3] and f[:2] not in going]))
+    kept = {}
+    if misplaced:
+        n = facade.move_symbols(misplaced, delta, clean_conflicting_data=clean, log=print, kept=kept)
+        print("cellscope: moved %d of %d symbols that Ghidra's loader had put at the "
+              "wrong address" % (n, len(misplaced)))
+    functions_kept = facade.settle_functions_inside(inside, clean=clean, log=print)
+
     report = apply_program_map(facade, pm, rebase_delta=delta, log=print)
     print(str(report))
     print("cellscope: done. Run Ghidra auto-analysis now if you have not already.")
+    if facade.data_cleared and facade.is_analyzed():
+        print("cellscope: the code under the deleted data is in place. Run auto-analysis once "
+              "more only for Ghidra's own references there (stack variables, address tables).")
+    if functions_kept:
+        print("cellscope: kept %d function%s inside other functions. Pass "
+              "--clean-conflicting-data to delete those that auto-analysis makes."
+              % (functions_kept, "" if functions_kept == 1 else "s"))
+    if misplaced:
+        print("cellscope: kept %d data unit%s. Use ghidra-import for a fresh import "
+              "or pass --clean-conflicting-data on first repair."
+              % (len(kept), "" if len(kept) == 1 else "s"))
 
 
 main()

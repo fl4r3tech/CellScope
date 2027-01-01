@@ -151,7 +151,12 @@ def program_to_dict(pm: ProgramMap, include_strings: bool = False) -> Dict:
 
     if pm.syscalls:
         doc["syscalls"] = [
-            {"addr": f"0x{s.addr:08X}", "number": s.number, "name": s.display_name}
+            {
+                "addr": f"0x{s.addr:08X}",
+                "number": s.number,
+                "name": s.display_name,
+                "function": f"0x{s.function:08X}" if s.function is not None else None,
+            }
             for s in pm.syscalls
         ]
 
@@ -209,6 +214,32 @@ def write_symbols(pm: ProgramMap, path: str) -> int:
                 for fn in sorted(pm.analyzer.functions.values(), key=lambda f: f.start):
                     if fn.toc is not None and fn.toc != pm.toc_base and fn.end > fn.start:
                         fh.write(f"# TOC_RANGE 0x{fn.start:08X} 0x{fn.end - 4:08X} 0x{fn.toc:08X}\n")
+        # What Ghidra's loader put at the wrong address (a PRX from Sony's linker).
+        # o: a variable, g: global, n / e: a symbol of that name / a global one
+        # really is at the old address.
+        for s in sorted(pm.misplaced_in_ghidra(), key=lambda s: (not s.is_object, not s.is_global)):
+            flags = "".join(c for c, on in (("o", s.is_object), ("g", s.is_global),
+                                            ("n", s.name_belongs_there),
+                                            ("e", s.global_belongs_there)) if on) or "-"
+            fh.write(f"# MISPLACED 0x{s.was:08X} 0x{s.address:08X} {s.size} {flags} {s.name}\n")
+        # Start and end of each function named below, and of those with a global label
+        # inside, which Ghidra's auto-analysis would cut into pieces.
+        if pm.analyzer:
+            cut = {x.start for x in pm.labels_inside_functions()}
+            pieces = []
+            for start, fn in sorted(pm.analyzer.functions.items()):
+                if (start in names or start in cut) and fn.end > start:
+                    fh.write(f"# BODY 0x{start:08X} 0x{fn.end:08X}\n")
+                    # The two kinds that auto-analysis cuts: a global label inside, and a
+                    # first instruction that branches to the next one.
+                    if start in cut or pm.elf.address_space.try_u32(start) == 0x48000004:
+                        pieces.append((start, fn.end))
+            # The references PS3_Analyze.py adds there. Ghidra keeps them as if you had
+            # made them, and the script leaves a piece alone that has one of yours.
+            if pieces:
+                for frm, to, kind in sorted(pm.ghidra_references()):
+                    if any(a <= frm < b or a <= to < b for a, b in pieces):
+                        fh.write(f"# REFERENCE 0x{frm:08X} 0x{to:08X} {kind}\n")
         for addr in sorted(names):
             fh.write(f"0x{addr:08X} {names[addr]}\n")
     return len(names)

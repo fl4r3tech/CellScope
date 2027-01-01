@@ -7,36 +7,45 @@ independently tested. The stages, and what each one buys you:
     metadata    PROC_PARAM / PROC_PRX / sceModuleInfo
     opd         descriptor table + TOC base
     libraries   imports/exports, NID-resolved
-    syscalls    structural syscall stub discovery
     code        function discovery + TOC-aware xrefs
+    syscalls    every sc in the analyzed code, numbered from r11
     callsites   argument recovery at every call
     extensions  game/engine-specific analyses (see cellscope.extensions)
 
 Each stage records how it reached its conclusion, so ``ProgramMap.report()``
-tells you what was found *and how confident it is*. Silent guessing is what made
-the old toolkit hard to trust; here every derived value carries its evidence.
+tells you what was found *and how confident it is*: every derived value carries
+its evidence.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .analysis.callsites import CallSiteIndex, CallSiteScanner
 from .analysis.xrefs import CodeAnalyzer, extract_strings
 from .elf.elffile import KIND_EXEC, KIND_PRX, KIND_SPU, ElfFile, find_embedded_spu_elfs
-from .elf.symbols import SymbolTable, apply_to_analyzer, parse_symbols
+from .elf.symbols import (
+    InnerLabel, MisplacedSymbol, SymbolTable, apply_to_analyzer, inner_labels,
+    misplaced_symbols, parse_symbols, with_absolute_symbols,
+)
 from .extensions import Extension, report_lines as _ext_report_lines
 from .extensions import suggested_names as _ext_suggested_names
 from .ps3.libraries import LibraryTables, parse_libraries
 from .ps3.moduleinfo import MetadataResult, parse_metadata
 from .ps3.nid import NidDatabase
 from .ps3.nidharvest import HarvestResult, apply_to_tables, harvest_corpus, harvest_file
-from .ps3.opd import OpdTable, find_opd_table, resolve_toc_base
+from .ps3.opd import (
+    OpdTable,
+    entry_code_outside_table,
+    entry_descriptor_outside_table,
+    find_opd_table,
+    resolve_toc_base,
+)
 from .ps3.prototypes import PrototypeDatabase, attach as _attach_prototypes
 from .ps3.relocs import RelocationResult, needs_relocation, relocate_file
-from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscall_stubs
+from .ps3.syscalls import SyscallStub, SyscallTable, annotate_functions, find_syscalls, find_syscalls_in_space
 
 
 @dataclasses.dataclass
@@ -99,6 +108,8 @@ class ProgramMap:
     embedded_spu: List[Tuple[int, int]] = dataclasses.field(default_factory=list)
     stages: List[Stage] = dataclasses.field(default_factory=list)
     warnings: List[str] = dataclasses.field(default_factory=list)
+    #: Parts of the analysis that stopped with an error (also in ``warnings``).
+    failures: List[str] = dataclasses.field(default_factory=list)
 
     # -- convenience --------------------------------------------------------
 
@@ -106,7 +117,53 @@ class ProgramMap:
     def entry_point(self) -> int:
         e = self.elf.header.e_entry
         code = self.opd.code_for(e) if self.opd else None
-        return code or e
+        return code or entry_code_outside_table(self.elf.address_space, e, self.opd) or e
+
+    def image_to_load(self) -> Optional[bytes]:
+        """The copy a disassembler should load instead of the file, or ``None``
+        when the file is fine as it is: relocated, and with symbol values that
+        are addresses."""
+        fixed = with_absolute_symbols(self.elf)
+        if fixed is not None:
+            return fixed
+        if self.relocations is not None and self.relocations.changed:
+            return bytes(self.elf.data)
+        return None
+
+    def misplaced_in_ghidra(self) -> List[MisplacedSymbol]:
+        """The symbols Ghidra puts at the wrong address when the file itself is
+        loaded, and not the copy from :meth:`image_to_load`."""
+        return misplaced_symbols(self.original_elf or self.elf)
+
+    def labels_inside_functions(self) -> List[InnerLabel]:
+        """The labels that Ghidra's auto-analysis takes for functions, when it runs
+        before the functions they are in have their whole bodies."""
+        if self.analyzer is None or self.symbols is None:
+            return []
+        return inner_labels(self.elf, self.symbols,
+                            {a: fn.end for a, fn in self.analyzer.functions.items()})
+
+    def ghidra_references(self) -> Set[Tuple[int, int, str]]:
+        """Every reference ``apply_program_map`` adds, as (from, to, Ghidra's name for its
+        type). Ghidra stores them as user-defined, like the ones a person makes, so
+        whatever looks for a person's work has to know these. test_apply.py holds the two
+        together."""
+        from .analysis import ppc
+        from .analysis.xrefs import REF_INDIRECT, REF_STRING, REF_TOC_SLOT
+
+        out: Set[Tuple[int, int, str]] = set()
+        if self.analyzer is None:
+            return out
+        for ref in self.analyzer.refs:
+            if ref.kind in (REF_STRING, REF_TOC_SLOT, REF_INDIRECT):
+                out.add((ref.frm, ref.to, "READ"))
+        for fn in self.analyzer.functions.values():
+            for sw in fn.switches:
+                out.update((sw.addr, case, "COMPUTED_JUMP") for case in sw.cases)
+            for site, target in fn.indirect_calls.items():
+                tail = self.elf.address_space.try_u32(site) == ppc.BCTR
+                out.add((site, target, "COMPUTED_CALL" if tail else "CALL_OVERRIDE_UNCONDITIONAL"))
+        return out
 
     def function_names(self) -> Dict[int, str]:
         """Every name we can justify, keyed by code address."""
@@ -114,8 +171,6 @@ class ProgramMap:
         if self.libraries:
             for addr, sym in self.libraries.by_address().items():
                 out[addr] = sym.label
-        for stub in self.syscalls:
-            out.setdefault(stub.addr, stub.display_name)
         out.update(_ext_suggested_names(self.extensions))
         if self.analyzer:
             for addr, fn in self.analyzer.functions.items():
@@ -207,8 +262,7 @@ class ProgramMap:
             typed = sum(1 for s in funcs if s.prototype)
             lines.append(f"prototypes      : {typed} of {len(funcs)} library functions typed")
         if self.syscalls:
-            named = sum(1 for s in self.syscalls if s.name)
-            lines.append(f"syscall stubs   : {len(self.syscalls)} ({named} named)")
+            lines.append(f"syscalls        : {_syscall_summary(self.syscalls)}")
         if self.embedded_spu:
             total = sum(sz for _, sz in self.embedded_spu)
             lines.append(
@@ -341,6 +395,9 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
         warnings=warnings,
     )
 
+    if reloc_result is not None and reloc_result.applied < reloc_result.total:
+        pmap.failures.append("relocations: " + reloc_result.summary())
+
     nid_db = NidDatabase.load_default(opt.nid_dirs)
     with stage("libraries") as st:
         pmap.libraries = parse_libraries(
@@ -385,10 +442,6 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             funcs = sum(1 for s in pmap.libraries.symbols if s.kind == "func")
             st.detail = f"{typed} of {funcs} library functions typed from {len(proto_db)} prototypes"
 
-    with stage("syscalls") as st:
-        pmap.syscalls = find_syscall_stubs(space, SyscallTable.load_default())
-        st.detail = f"{len(pmap.syscalls)} stubs"
-
     if kind != KIND_SPU:
         with stage("spu-scan") as st:
             pmap.embedded_spu = find_embedded_spu_elfs(elf.data)
@@ -400,11 +453,25 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             st.detail = f"{len(pmap.strings)} strings"
 
     if not opt.analyze_code:
+        # No code walk: syscalls by the straight-line rule only, as v0.6.1
+        # still reported them without code analysis.
+        with stage("syscalls") as st:
+            pmap.syscalls = find_syscalls_in_space(space, SyscallTable.load_default())
+            st.detail = _syscall_summary(pmap.syscalls) + " (no code analysis)"
         return pmap
 
     with stage("code") as st:
+        # An entry descriptor away from the table still gives its function's r2.
+        alone = entry_descriptor_outside_table(space, elf.header.e_entry, opd)
+
+        def toc_of(code: int) -> Optional[int]:
+            own = opd.toc_for_code(code)
+            if own is None and alone is not None and alone.code == code:
+                own = alone.toc or None  # 0: _start loads r2 itself
+            return own
+
         analyzer = CodeAnalyzer(
-            space, toc_base=toc_base, toc_of=opd.toc_for_code if len(opd) else None
+            space, toc_base=toc_base, toc_of=toc_of if len(opd) or alone else None
         )
         analyzer.strings.update(pmap.strings)
         seeds: List[Tuple[int, str, str]] = []
@@ -418,10 +485,14 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
                 seeds.append((addr, sym.label, "library table"))
         if symbol_table is not None:
             for sym in symbol_table.functions:
-                seeds.append((sym.value, sym.name, "symtab"))
+                # On ELFv1 a FUNC symbol usually names the descriptor, not the
+                # code. Walking the descriptor as code made a bogus function
+                # for every symbol in a PSL1GHT program (425 in one sample).
                 code = opd.code_for(sym.value)
                 if code:
                     seeds.append((code, sym.name, "symtab/opd"))
+                elif space.is_executable(sym.value) and not opd.lookup(sym.value):
+                    seeds.append((sym.value, sym.name, "symtab"))
         analyzer.analyze_from_seeds(seeds, max_functions=opt.max_functions)
         detail = f"{len(analyzer.functions)} from seeds"
         if opt.linear_sweep:
@@ -430,7 +501,11 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
             pruned = analyzer.prune_overlaps()
             if pruned:
                 detail += f" - {pruned} overlapping"
+        split = analyzer.split_overruns()
         settled = analyzer.settle_tocs()
+        split += analyzer.split_overruns()
+        if split:
+            detail += f", {split} ended at the next function's start"
         if settled:
             detail += f", {settled} re-walked with their callers' r2"
             if analyzer.settled_new:
@@ -438,10 +513,14 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
         if symbol_table is not None and len(symbol_table):
             named = apply_to_analyzer(symbol_table, analyzer, opd)
             detail += f", {named} named from symbols"
-        annotate_functions(pmap.syscalls, analyzer)
         pmap.analyzer = analyzer
         warnings.extend(analyzer.warnings)
         st.detail = detail
+
+    with stage("syscalls") as st:
+        pmap.syscalls = find_syscalls(analyzer, SyscallTable.load_default())
+        wrappers = annotate_functions(pmap.syscalls, analyzer)
+        st.detail = _syscall_summary(pmap.syscalls) + f", {wrappers} wrappers named"
 
     with stage("callsites") as st:
         scanner = CallSiteScanner(space, analyzer, toc_base=toc_base, opd=opd)
@@ -458,6 +537,7 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
                 warnings.append(f"extension {ext.name} failed: {type(exc).__name__}: {exc}")
                 st.detail = f"FAILED: {type(exc).__name__}: {exc}"
                 st.failed = True
+                pmap.failures.append(f"extension {ext.name}: {type(exc).__name__}: {exc}")
                 continue
             if result is not None:
                 pmap.extensions[ext.name] = result
@@ -468,3 +548,14 @@ def analyze(data_or_path, options: Optional[Options] = None) -> ProgramMap:
                 st.detail = "no result"
 
     return pmap
+
+
+def _syscall_summary(sites: List[SyscallStub]) -> str:
+    """``453 sc sites in 120 functions, 440 numbered (300 named), 13 unknown``."""
+    funcs = {s.function for s in sites}
+    numbered = sum(1 for s in sites if s.number is not None)
+    named = sum(1 for s in sites if s.name)
+    return (
+        f"{len(sites)} sc sites in {len(funcs)} functions, {numbered} numbered "
+        f"({named} named), {len(sites) - numbered} unknown"
+    )

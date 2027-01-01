@@ -30,7 +30,7 @@ import dataclasses
 from typing import Dict, List, Optional, Tuple
 
 from ..elf import constants as C
-from ..elf.elffile import AddressSpace, ElfFile
+from ..elf.elffile import AddressSpace, ElfFile, Region
 
 
 @dataclasses.dataclass(frozen=True)
@@ -100,13 +100,32 @@ class OpdTable:
         return len(self.entries)
 
 
+# r2 points this far past the start of the TOC, so that signed 16-bit offsets
+# reach both ways. When the TOC and all that follows it are smaller than this,
+# r2 is past the end of the mapped data (a PSL1GHT sample: TOC at 0x42AC8, data
+# ends at 0x43278, r2 0x4AA00).
+TOC_BIAS = 0x8000
+
+
+def plausible_r2(space: AddressSpace, value: Optional[int]) -> bool:
+    """Whether *value* can be an r2: a TOC is data, never code.
+
+    When something is mapped at the address itself, that has to be data. When
+    nothing is, the start of the TOC, ``TOC_BIAS`` before it, has to be.
+    Everything that believes an r2 found in the file asks this first.
+    """
+    if not value:
+        return False
+    at = value if space.is_mapped(value) else value - TOC_BIAS
+    return at > 0 and space.is_mapped(at) and not space.is_executable(at)
+
+
 def _plausible_descriptor_pair(space: AddressSpace, code: int, toc: int) -> bool:
     return (
         code != 0
         and space.is_executable(code)
         and code % 4 == 0
-        and toc != 0
-        and space.is_mapped(toc)
+        and plausible_r2(space, toc)
     )
 
 
@@ -142,6 +161,64 @@ def _read_table(
     return entries, bad
 
 
+def _entry_in_32bit_form(
+    space: AddressSpace, entry: int, start: int, end: int, entries: List[OpdEntry]
+) -> Optional[OpdEntry]:
+    """The entry point's descriptor when a 64-bit table holds it in the 32-bit form.
+
+    rust-ps3's linker step writes ``{u32 code, u32 toc}`` over the first
+    doubleword of the slot ``e_entry`` points at and leaves every other slot
+    ``{u64 code, u64 toc, ...}``. The 64-bit reading of that one slot is not an
+    address. Only that slot is tried, and the pair must pass the usual check and
+    name an r2 that the table's other descriptors use, so a bad entry descriptor
+    stays rejected.
+    """
+    size = C.SIZEOF_OPD_ENTRY64
+    if not start <= entry <= end - size or (entry - start) % size:
+        return None
+    code, toc = space.try_u32(entry), space.try_u32(entry + 4)
+    if code is None or toc is None or not _plausible_descriptor_pair(space, code, toc):
+        return None
+    if all(e.toc != toc for e in entries):
+        return None
+    return OpdEntry(entry, code, toc)
+
+
+def entry_descriptor_outside_table(
+    space: AddressSpace, entry: int, table: Optional[OpdTable] = None
+) -> Optional[OpdEntry]:
+    """The entry point's descriptor when it is in no table.
+
+    The kernel reads ``{u32 code, u32 r2}`` at ``e_entry``, wherever that is.
+    PSL1GHT puts the pair in ``.rodata``, away from ``.opd``, and writes the
+    code address twice, because its ``_start`` loads ``r2`` itself: ``toc`` is 0
+    then. A real ``r2`` in the second word is believed when the table has a
+    descriptor that uses it too, or when the file has no table to ask.
+    """
+    if not entry or space.is_executable(entry):
+        return None
+    if table and table.start <= entry < table.end:
+        return None  # a slot the table rejected: no code address is made up
+    code, second = space.try_u32(entry), space.try_u32(entry + 4)
+    if not code or second is None or code % 4 or not space.is_executable(code):
+        return None
+    if second == code:
+        return OpdEntry(entry, code, 0)
+    if not _plausible_descriptor_pair(space, code, second):
+        return None
+    if table and all(e.toc != second for e in table.entries):
+        return None
+    return OpdEntry(entry, code, second)
+
+
+def entry_code_outside_table(
+    space: AddressSpace, entry: int, table: Optional[OpdTable] = None
+) -> Optional[int]:
+    """The code address in that descriptor."""
+    found = entry_descriptor_outside_table(space, entry, table)
+    return found.code if found else None
+
+
 def _detect_entry_size(space: AddressSpace, start: int, end: int) -> int:
     """Choose between the 8-byte PPU32 form and the 24-byte true ELFv1 form."""
     scores = {}
@@ -171,6 +248,66 @@ def _derive_toc(entries: List[OpdEntry]) -> Tuple[Optional[int], float]:
     return value, grouped / len(entries)
 
 
+def _grow(
+    space: AddressSpace, region: Region, lo: int, hi: int, size: int, entry: int
+) -> OpdTable:
+    """The table around ``[lo, hi)``, with no section to say where it ends.
+
+    It ends where the descriptors do. One slot that is not a descriptor does not
+    end it when the one behind it is, and names an r2 the table already uses:
+    with a section table such a slot is counted and the rest is read, and the
+    entry point's own slot can look like that (:func:`_entry_in_32bit_form`).
+    """
+    limit = region.vaddr + region.filesz
+
+    def good(addr: int) -> Optional[OpdEntry]:
+        if not region.vaddr <= addr <= limit - size:
+            return None
+        return next(iter(_read_table(space, addr, addr + size, size)[0]), None)
+
+    entries = _read_table(space, lo, hi, size)[0]
+    seen = {e.toc for e in entries}
+    for step in (-size, size):
+        at = lo - size if step < 0 else hi
+        while True:
+            e = good(at)
+            if e is None:
+                e = good(at + step)
+                if e is None or (seen and e.toc not in seen):
+                    break
+                at += step
+            entries.append(e)
+            seen.add(e.toc)
+            at += step
+            if step < 0:
+                lo = e.descriptor
+            else:
+                hi = e.descriptor + size
+    entries.sort(key=lambda e: e.descriptor)
+
+    # The entry point's slot can also be the first or the last one.
+    start, end = min(lo, entry), max(hi, entry + size)
+    if (size == C.SIZEOF_OPD_ENTRY64 and (entry - lo) % size == 0
+            and lo - start <= size and end - hi <= size):
+        if all(e.descriptor != entry for e in entries):
+            found = _entry_in_32bit_form(space, entry, start, end, entries)
+            if found is not None:
+                entries = sorted(entries + [found], key=lambda e: e.descriptor)
+                lo, hi = start, end
+    warnings: List[str] = []
+    bad = _read_table(space, lo, hi, size)[1] - sum(
+        1 for e in entries if e.descriptor == entry and not _read_table(
+            space, entry, entry + size, size)[0])
+    if len(entries) >= 4:
+        if lo <= entry < hi and all(e.descriptor != entry for e in entries):
+            warnings.append(f"the entry point's descriptor at 0x{entry:08X} failed validation")
+            bad -= 1
+        if bad > 0:
+            warnings.append(f"descriptor table: {bad} entries failed validation")
+    toc, conf = _derive_toc(entries)
+    return OpdTable(entries, size, lo, hi, "", toc, conf, warnings)
+
+
 def find_opd_table(
     elf: ElfFile, entry_point_hint: Optional[int] = None
 ) -> OpdTable:
@@ -194,6 +331,12 @@ def find_opd_table(
     if sec is not None and sec.sh_addr and sec.sh_size:
         size = _detect_entry_size(space, sec.sh_addr, sec.sh_addr + sec.sh_size)
         entries, bad = _read_table(space, sec.sh_addr, sec.sh_addr + sec.sh_size, size)
+        if bad and size == C.SIZEOF_OPD_ENTRY64 and all(e.descriptor != entry for e in entries):
+            found = _entry_in_32bit_form(
+                space, entry, sec.sh_addr, sec.sh_addr + sec.sh_size, entries)
+            if found is not None:
+                entries = sorted(entries + [found], key=lambda e: e.descriptor)
+                bad -= 1
         if entries:
             toc, conf = _derive_toc(entries)
             tbl = OpdTable(
@@ -207,25 +350,18 @@ def find_opd_table(
     # -- strategy 2: region containing the entry point
     region = space.region_for(entry) if entry else None
     if region is not None and not region.executable:
-        # Grow outward from the entry point across valid descriptors.
-        size = _detect_entry_size(space, entry, min(region.end, entry + 0x400))
-        lo = entry
-        while lo - size >= region.vaddr:
-            probe, bad = _read_table(space, lo - size, lo, size)
-            if not probe:
-                break
-            lo -= size
-        hi = entry
-        limit = region.vaddr + region.filesz
-        while hi + size <= limit:
-            probe, bad = _read_table(space, hi, hi + size, size)
-            if not probe:
-                break
-            hi += size
-        entries, bad = _read_table(space, lo, hi, size)
-        if len(entries) >= 4:
-            toc, conf = _derive_toc(entries)
-            return OpdTable(entries, size, lo, hi, "entry-point region growth", toc, conf, warnings)
+        # The slot the entry point is in belongs to the table whatever it looks
+        # like, so the table is grown from there with both slot sizes, and the
+        # one that finds more wins. 8 is the PS3's own form.
+        grown = [
+            _grow(space, region, entry, entry + size, size, entry)
+            for size in (C.SIZEOF_OPD_ENTRY, C.SIZEOF_OPD_ENTRY64)
+        ]
+        best_grown = max(grown, key=lambda t: len(t.entries))
+        if len(best_grown.entries) >= 4:
+            best_grown.source = "entry-point region growth"
+            best_grown.warnings = warnings + best_grown.warnings
+            return best_grown
 
     # -- strategy 3: longest valid run in read-only data
     best: Optional[OpdTable] = None
@@ -244,23 +380,19 @@ def find_opd_table(
                         run_start = addr
                     run.extend(one)
                 else:
-                    if run and len(run) >= 16:
-                        toc, conf = _derive_toc(run)
-                        cand = OpdTable(
-                            list(run), size, run_start, addr, f"scan of {r.name}", toc, conf, []
-                        )
-                        if best is None or len(cand) > len(best):
-                            best = cand
+                    if len(run) >= 16 and (best is None or len(run) > len(best)):
+                        best = _grow(space, r, run_start, addr, size, entry)
+                        best.source = f"scan of {r.name}"
                     run_start = None
                     run = []
-                addr += size
-            if run and len(run) >= 16:
-                toc, conf = _derive_toc(run)
-                cand = OpdTable(list(run), size, run_start, addr, f"scan of {r.name}", toc, conf, [])
-                if best is None or len(cand) > len(best):
-                    best = cand
+                # Outside a run, try every 8-byte boundary: a 24-byte table need
+                # not start a multiple of 24 bytes into its segment.
+                addr += size if one else 8
+            if len(run) >= 16 and (best is None or len(run) > len(best)):
+                best = _grow(space, r, run_start, addr, size, entry)
+                best.source = f"scan of {r.name}"
     if best is not None:
-        best.warnings = warnings + [
+        best.warnings = warnings + best.warnings + [
             "no .opd section and entry point did not land in a descriptor table; "
             "used the longest valid descriptor run found in read-only data"
         ]
@@ -285,7 +417,7 @@ def resolve_toc_base(
     space = elf.address_space
     votes: List[Tuple[int, str, float]] = []
 
-    if module_info_toc:
+    if module_info_toc and plausible_r2(space, module_info_toc):
         votes.append((module_info_toc, "sceModuleInfo.toc / gp_value", 0.9))
 
     if opd is not None and opd.toc_base:
@@ -300,15 +432,17 @@ def resolve_toc_base(
     entry = elf.header.e_entry
     if entry and not space.is_executable(entry):
         toc = space.try_u32(entry + 4)
-        if toc and space.is_mapped(toc):
+        # A PSL1GHT program's entry descriptor holds the code address twice and
+        # _start loads r2 itself. An address in code is never r2.
+        if plausible_r2(space, toc):
             votes.append((toc, "entry point descriptor +4", 0.85))
 
     # A .toc / .got section start is a weak but useful tiebreak.
     sec = elf.section(*C.SECTION_TOC)
-    if sec is not None and sec.sh_addr:
+    if sec is not None and sec.sh_addr and plausible_r2(space, sec.sh_addr + TOC_BIAS):
         # r2 conventionally points 0x8000 into the TOC so signed 16-bit offsets
         # can reach both directions.
-        votes.append((sec.sh_addr + 0x8000, f"section {sec.name} + 0x8000", 0.5))
+        votes.append((sec.sh_addr + TOC_BIAS, f"section {sec.name} + 0x8000", 0.5))
 
     if not votes:
         return None, "no evidence", 0.0

@@ -1,20 +1,13 @@
 """PS3 process/module metadata: PROC_PARAM, PROC_PRX, sceModuleInfo.
 
-Why this file is written the way it is
---------------------------------------
-The old toolkit located these structures by trusting one thing: a segment type,
-or a fixed arithmetic trick on program header 0. When a binary deviated even
-slightly (different SDK, stripped sections, an unusual segment order) the whole
-run failed, usually with an unhelpful exception several layers down.
-
-Here, every structure is found by *several* independent strategies, and each
+How the structures are found
+----------------------------
+Every structure is found by *several* independent strategies, and each
 candidate is scored by a validator that asks "does this actually look like the
 thing?": magic numbers, size fields, pointer ranges that land in mapped memory,
 name fields that are printable ASCII. The highest-scoring candidate wins, and
 the losing candidates are kept in ``.diagnostics`` so that when something *is*
 wrong you can see exactly what was tried and why each attempt was rejected.
-
-That is the single biggest reason this rewrite should survive future builds.
 """
 
 from __future__ import annotations

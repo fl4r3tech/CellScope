@@ -250,7 +250,17 @@ class AddressSpace:
         off = self.to_offset(addr)
         if off is None:
             return None
-        end = self._data.find(b"\x00", off, min(off + max_len, len(self._data)))
+        # The 0 has to be behind the text in memory too. The file goes on after a
+        # segment with something that is somewhere else, or nowhere. Two regions
+        # of one segment do follow each other.
+        region = self.region_for(addr)
+        stop = region.offset + region.filesz
+        while stop < off + max_len and region.filesz == region.memsz:
+            region = self.region_for(region.end)
+            if region is None or region.offset != stop or not region.filesz:
+                break
+            stop = region.offset + region.filesz
+        end = self._data.find(b"\x00", off, min(off + max_len, stop, len(self._data)))
         if end < 0:
             return None
         return self._data[off:end].decode("utf-8", errors="replace")
@@ -545,7 +555,10 @@ class ElfFile:
                 flags = C.PF_R
                 if s.sh_flags & C.SHF_WRITE:
                     flags |= C.PF_W
-                if s.executable:
+                # GNU ld marks .opd executable though it sits in a data segment.
+                # The loader goes by the segment, so a section can only say that
+                # part of a code segment is data, not the other way round.
+                if s.executable and r.executable:
                     flags |= C.PF_X
                 piece = sub(
                     start, end,
@@ -615,10 +628,9 @@ class ElfFile:
 def detect_encrypted(data: bytes) -> None:
     """Raise :class:`EncryptedFileError` if *data* is a signed SCE container.
 
-    The old toolkit's most common "it doesn't work" report is someone feeding it
-    a retail ``EBOOT.BIN``. That file is a fSELF: an ELF wrapped in a signed,
-    encrypted SCE container. Detecting it explicitly turns a baffling parse
-    error into one sentence that tells you what to do.
+    A retail ``EBOOT.BIN`` is a fSELF: an ELF wrapped in a signed, encrypted SCE
+    container. Detecting it explicitly turns a baffling parse error into one
+    sentence that tells you what to do.
     """
     if len(data) < 8:
         return

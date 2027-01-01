@@ -11,13 +11,9 @@ does all three:
    Given a candidate *name*, you can compute its NID and check for a match. That
    turns "resolve this NID" into "guess this name", which is tractable when you
    have a wordlist: engine symbol dumps, header files, a debug build's strings.
-3. **Self-verification.** The hash algorithm above is folklore-documented and has
-   drifted between sources. Rather than trusting it, :func:`verify_algorithm`
-   checks it against whatever database you loaded. If it doesn't reproduce known
-   pairs, you find out immediately instead of chasing phantom mismatches.
-
-Point 3 is deliberate: the old toolkit hardcoded a NID table and had no way to
-tell you the table was stale.
+3. **Self-verification.** :func:`verify_algorithm` checks the hash against
+   whatever database you loaded. If it doesn't reproduce known pairs, you find
+   out immediately instead of chasing phantom mismatches.
 """
 
 from __future__ import annotations
@@ -36,8 +32,7 @@ PPU_NID_SUFFIX = bytes(
 )
 
 # Byte order for truncating the digest. This is LITTLE-endian even though the
-# whole platform is big-endian, which is exactly the sort of detail folklore
-# documentation gets wrong.
+# whole platform is big-endian.
 #
 # Measured, not assumed: run against the 18 imported NIDs of a real retail PS3
 # EBOOT, the little-endian truncation reproduced 16 of them from a hand-written
@@ -64,10 +59,9 @@ def nid64_for_name(name: str, suffix: bytes = PPU_NID_SUFFIX) -> int:
 class HashVariant:
     """One candidate name->NID hashing scheme.
 
-    The PPU NID algorithm is folklore-documented and the details differ between
-    sources: which suffix, and whether the leading digest bytes are read big- or
-    little-endian. Rather than picking one and hoping, the toolkit enumerates the
-    plausible variants and lets :func:`discover_hash_variant` decide empirically
+    The details that matter are which suffix is appended and whether the leading
+    digest bytes are read big- or little-endian. Rather than picking one, the
+    toolkit enumerates the plausible variants and lets :func:`discover_hash_variant` decide empirically
     from name/NID pairs harvested out of a real binary.
     """
 

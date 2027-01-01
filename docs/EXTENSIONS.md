@@ -117,7 +117,7 @@ use most:
 | `pm.toc_base`, `pm.toc_confidence` | the TOC base address and how sure CellScope is about it |
 | `pm.opd` | the `.opd` descriptor table, for turning a descriptor into code |
 | `pm.libraries` | the import and export tables, with names resolved from NIDs |
-| `pm.syscalls` | the syscall stubs CellScope found |
+| `pm.syscalls` | every `sc` in the analyzed code, with the number in `r11` there |
 | `pm.strings` | every string in the image, as `{address: text}` |
 | `pm.analyzer.functions` | every function, as `{address: Function}` |
 | `pm.call_sites` | the arguments recovered at every call |

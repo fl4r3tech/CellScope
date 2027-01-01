@@ -13,6 +13,10 @@ It does all of the following, and fails on any of them:
    (drive letters, UNC shares, home and VM directories; only the two example
    folders the docs use, src and tools on drive C, are allowed), Windows host names,
    e-mail addresses, console title IDs, and every term in the private-terms file.
+   One exception: a third-party license notice that tests/corpus/MANIFEST.json
+   lists for a corpus binary keeps its authors' e-mail addresses, because a
+   copyright notice has to be reproduced as it is. Every other check, the
+   private terms included, still runs on it.
 4. **Checks docs/CLI.md is current**, regenerating it from the real parser.
 5. **Scans the git history too**: author and committer names and e-mails,
    commit messages and tag messages. Those never appear in any file, so a file
@@ -98,6 +102,68 @@ def load_private(path):
         else:
             out.append((re.compile(re.escape(line), re.I), "private term"))
     return out
+
+
+def corpus_binaries():
+    """``{path: sha256}`` for the test corpus binaries. These are the only
+    binaries allowed to ship: open source PS3 programs, each listed in
+    tests/corpus/MANIFEST.json with its checksum. Anything else with a binary
+    suffix still fails."""
+    import json
+
+    manifest = os.path.join(ROOT, "tests", "corpus", "MANIFEST.json")
+    if not os.path.isfile(manifest):
+        return {}
+    with open(manifest, encoding="utf-8") as fh:
+        listed = json.load(fh)
+    entries = listed.get("binaries", []) + listed.get("libraries", [])
+    return {os.path.normpath(os.path.join(ROOT, "tests", "corpus", e["file"])): e["sha256"]
+            for e in entries}
+
+
+def corpus_notices():
+    """The third-party license notices tests/corpus/MANIFEST.json lists under
+    "contains" for its binaries and libraries, as normalized paths. Only these
+    files may keep e-mail addresses: they are other people's copyright notices,
+    which ship as they are. Listing a file here is the only way in."""
+    import json
+
+    manifest = os.path.join(ROOT, "tests", "corpus", "MANIFEST.json")
+    if not os.path.isfile(manifest):
+        return set()
+    with open(manifest, encoding="utf-8") as fh:
+        listed = json.load(fh)
+    out = set()
+    for entry in listed.get("binaries", []) + listed.get("libraries", []):
+        for part in entry.get("contains") or []:
+            for rel in part.get("notices") or []:
+                out.add(os.path.normpath(os.path.join(ROOT, "tests", "corpus", rel)))
+    return out
+
+
+def patterns_for(path, patterns, notices):
+    """The patterns one file is checked against: all of them, except that a
+    listed third-party notice is not checked for e-mail addresses."""
+    if os.path.normpath(path) in notices:
+        return [(rx, what) for rx, what in patterns if what != "e-mail address"]
+    return patterns
+
+
+def check_corpus_binary(path, rel, want_sha, private, problems):
+    """A listed corpus binary must match its checksum and contain no private
+    term (the generic path checks are skipped: a build path such as the CI
+    runner's home directory inside a panic message is not private)."""
+    import hashlib
+
+    data = open(path, "rb").read()
+    if hashlib.sha256(data).hexdigest() != want_sha:
+        problems.append(f"{rel}: corpus binary does not match its MANIFEST.json checksum")
+        return
+    text = data.decode("latin-1")
+    for rx, what in private:
+        m = rx.search(text)
+        if m:
+            problems.append(f"{rel}: {what} inside the binary: {m.group(0)!r}")
 
 
 def scan_line(text, patterns, where, problems):
@@ -205,17 +271,24 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     patterns = list(GENERIC)
+    private = []
     if args.private_terms:
         if os.path.commonpath([os.path.abspath(args.private_terms), ROOT]) == ROOT:
             print("FAIL  the private-terms file is inside the repo; move it out")
             return 1
-        patterns += load_private(args.private_terms)
+        private = load_private(args.private_terms)
+        patterns += private
     else:
         print("note: no --private-terms file given; running the generic checks only")
     problems = []
+    corpus = corpus_binaries()
+    notices = corpus_notices()
 
     for path in walk():
         rel = os.path.relpath(path, ROOT)
+        if os.path.normpath(path) in corpus:
+            check_corpus_binary(path, rel, corpus[os.path.normpath(path)], private, problems)
+            continue
         if path.lower().endswith(BINARY_SUFFIX):
             problems.append(f"{rel}: binary/archive file must not ship")
             continue
@@ -224,8 +297,9 @@ def main(argv=None):
         except UnicodeDecodeError:
             problems.append(f"{rel}: not UTF-8 text (binary?)")
             continue
+        here = patterns_for(path, patterns, notices)
         for n, line in enumerate(text.splitlines(), 1):
-            scan_line(line, patterns, f"{rel}:{n}", problems)
+            scan_line(line, here, f"{rel}:{n}", problems)
         if path.endswith(".md"):
             problems.extend(f"{rel}:{n}: {what}" for n, what in prose_style(text))
         if path.endswith(".py"):

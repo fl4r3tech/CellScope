@@ -97,6 +97,7 @@ SHT_NOTE = 7
 SHT_NOBITS = 8
 SHT_REL = 9
 SHT_DYNSYM = 11
+SHN_LORESERVE = 0xFF00  # from here up, st_shndx is not a section
 
 SHT_NAMES = {
     SHT_NULL: "SHT_NULL",

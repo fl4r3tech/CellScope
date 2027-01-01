@@ -3,8 +3,7 @@
 Design rule: the parser never raises bare ValueError/IndexError out to a caller.
 Every failure carries enough context (offset, structure, what was expected) that
 you can tell "this file is not what I think it is" apart from "this file is fine
-and my parser is wrong". That distinction is the whole reason the old toolkit
-was painful to debug.
+and my parser is wrong".
 """
 
 from __future__ import annotations

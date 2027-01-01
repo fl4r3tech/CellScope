@@ -1,7 +1,7 @@
 # Command-line reference
 
 This page lists every `cellscope` command and every option it accepts. It is
-generated from the command-line parser itself by `tools/gen_cli_docs.py`, so it
+built from the command-line parser itself by `tools/gen_cli_docs.py`, so it
 always matches the tool. For worked examples, see the README.
 
 Run any command with `--help` to see the same text in your terminal.
@@ -217,23 +217,37 @@ Make a Ghidra project from a decrypted ELF or PRX in one step (needs PyGhidra).
 
 ```text
 usage: cellscope ghidra-import [-h] [--ghidra DIR] [--project DIR]
-                               [--project-name NAME] [--overwrite] [--no-analysis]
-                               [--no-sweep] [--nids NIDS] [--ext SPEC]
+                               [--project-name NAME] [--overwrite]
+                               [--clean-conflicting-data] [--no-analysis]
+                               [--allow-errors] [--no-sweep] [--nids NIDS]
+                               [--ext SPEC]
                                file
 
 positional arguments:
-  file                 the decrypted ELF, PRX, or SPRX to import
+  file                  the decrypted ELF, PRX, or SPRX to import
 
 options:
-  -h, --help           show this help message and exit
-  --ghidra DIR         your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)
-  --project DIR        folder for the Ghidra project (default: next to the file)
-  --project-name NAME  project name (default: the file name plus _cellscope)
-  --overwrite          replace the program if the project already has it
-  --no-analysis        skip Ghidra's own auto-analysis (faster, less complete)
-  --no-sweep           skip the linear function sweep
-  --nids NIDS          extra NID database directory
-  --ext SPEC           run an extension, given as FILE.py:OBJECT or MODULE:OBJECT
+  -h, --help            show this help message and exit
+  --ghidra DIR          your Ghidra folder (default: the GHIDRA_INSTALL_DIR variable)
+  --project DIR         folder for the Ghidra project (default: next to the file)
+  --project-name NAME   project name (default: the file name plus _cellscope)
+  --overwrite           replace the program if the project already has it
+  --clean-conflicting-data
+                        delete matching undefined data at misplaced PRX symbols, even
+                        if user-created
+  --no-analysis         skip Ghidra's own auto-analysis (faster, less complete)
+  --allow-errors        exit with code 0 even when parts of the import failed (they
+                        are still listed)
+  --no-sweep            skip the linear function sweep
+  --nids NIDS           extra NID database directory
+  --ext SPEC            run an extension, given as FILE.py:OBJECT or MODULE:OBJECT
+
+exit codes:
+  0  finished, and every part of the import worked
+  1  finished and saved, but some parts failed: the summary at the end lists them
+     (0 with --allow-errors)
+  2  not done: bad arguments, a missing file, no Ghidra, a file it cannot
+     import, or it had to stop before the project was saved
 ```
 
 ## spu

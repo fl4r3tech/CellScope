@@ -147,12 +147,20 @@ def apply_program_map(
             facade.create_label(A(sym.table_addr), "%s_slot" % sym.label, primary=False)
 
     # -- 4. syscalls --------------------------------------------------------
-    step("syscall stubs")
-    for stub in pm.syscalls:
-        if make(stub.addr, stub.display_name):
-            rep.bump("syscall stubs named")
-        if apply_comments:
-            facade.set_comment(A(stub.addr), "PS3 syscall %d" % stub.number)
+    # Wrappers are named with the other discovered functions (step 5); here
+    # every sc instruction gets a comment saying which syscall it makes.
+    step("syscalls")
+    for site in pm.syscalls:
+        if not apply_comments:
+            break
+        if site.number is None:
+            text = "PS3 syscall (r11 not a known constant here)"
+        elif site.name:
+            text = "PS3 syscall %d: %s" % (site.number, site.name)
+        else:
+            text = "PS3 syscall %d" % site.number
+        facade.set_comment(A(site.addr), text, kind="eol")
+        rep.bump("syscall sites commented")
 
     # -- 5. discovered functions -------------------------------------------
     step("discovered functions")

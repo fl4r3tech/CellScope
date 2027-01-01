@@ -1,18 +1,20 @@
 # CellScope
 
-CellScope is a PS3 reverse-engineering toolkit for Ghidra. All of its analysis is
-plain, tested Python that never imports Ghidra, and a thin adapter pushes the
-results into Ghidra.
+CellScope is a PS3 reverse-engineering toolkit for Ghidra. Its analysis is
+plain Python that does not import Ghidra, and a thin adapter pushes the results
+into Ghidra.
 
 ## Why I built it
 
-CellScope is a ground-up replacement for the `Ps3GhidraScripts` family. Those
-scripts are a Java Ghidra extension, so every Ghidra release needs a matching
-`.zip`, every internal API change breaks them, and when something goes wrong you
-are left with a stack trace from inside Ghidra that you cannot reproduce outside
-the GUI. They also inherit Ghidra's PPC64 weaknesses. The most painful one is
-that when the analyzer fails to infer `r2`, every TOC-relative reference silently
-disappears, and identifying functions by the strings they use stops working.
+I started CellScope after working with clienthax's `Ps3GhidraScripts`, a Java
+Ghidra extension. Its README asks for the release `.zip` that matches your Ghidra
+version, and a change in Ghidra's API can stop its scripts from running: on
+Ghidra 12.2, `DefinePS3Syscalls.java` no longer compiles, because Ghidra removed
+`TaskMonitor.checkCanceled()`. I wanted the analysis to live outside Ghidra, in
+plain Python that runs and is tested with no Ghidra at all, so that a Ghidra
+change only touches one adapter. What each statement here about
+`Ps3GhidraScripts` rests on is in
+[docs/PS3GHIDRASCRIPTS_CLAIMS.md](docs/PS3GHIDRASCRIPTS_CLAIMS.md).
 
 I wanted a toolkit that keeps working when Ghidra changes, so I split the problem
 in two:
@@ -38,7 +40,7 @@ Engine-specific analyses plug in as [extensions](#extensions).
 |---|---|
 | [docs/TESTING_IN_GHIDRA.md](docs/TESTING_IN_GHIDRA.md) | installing and checking CellScope in Ghidra, step by step |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | writing your own analysis as an extension, without forking CellScope |
-| [docs/CLI.md](docs/CLI.md) | every command and option, generated from the tool itself |
+| [docs/CLI.md](docs/CLI.md) | every command and option, built from the tool itself |
 | [docs/SUBMITTING.md](docs/SUBMITTING.md) | how to send test reports, NID names, bug reports, proposals, and pull requests |
 | [examples/string_registrars.py](examples/string_registrars.py) | a complete, tested example extension |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each release |
@@ -66,18 +68,26 @@ Engine-specific analyses plug in as [extensions](#extensions).
   and materialized addresses resolve instead of pointing into nothing
 - `cellscope relocs mod.sprx --out relocated.elf` writes the relocated image.
   **Load that one in Ghidra**, because Ghidra cannot apply SCE relocations itself.
-- Anything unsupported is counted and reported, never silently skipped
+- Relocation types it does not support are counted and reported
 
 **PS3 metadata**
 - `PT_PROC_PARAM`, `PT_PROC_PRX`, and `sceModuleInfo`
 - Import (`libstub`) and export (`libent`) tables, with the entry size read from
-  the structure rather than assumed
+  the structure rather than assumed. Only the documented layouts are read (0x1C
+  exports, 0x2C imports). Any other size, 0x28 exports included, is reported in
+  the warnings
 - The `.opd` descriptor table, with entry-width detection
 - TOC (`r2`) base resolution with a **confidence score**
 - ELF symbol tables, from `.symtab` and `.dynsym` or through `PT_DYNAMIC` when
   the section headers are gone
-- Syscall stubs, found by their shape (`li r11,N`, `sc`, `blr`), so the result
-  cannot go stale
+- Syscalls: `sc` instructions, numbered from the value `r11` holds there. Tested on
+  24 programs: 1,442 sites, 1,440 of them numbered, and a second check built on
+  Capstone gets the same 1,440 numbers. The other 2 are listed as unknown. Names come
+  from a table of 112 numbers that psdevwiki and RPCS3 both name the same call (99
+  with the same spelling, 13 that differ by one leading underscore or a version
+  number). CellScope names small unnamed functions that match its syscall
+  wrapper rules. It recognizes argument setup and stack saves. A load or store
+  through the thread pointer prevents naming, even if it might save `errno`
 
 **NID extraction from the binary itself**
 
@@ -86,23 +96,27 @@ uses four sources, from most trusted to least:
 
 1. **Symbol-table join (exact).** A module that kept `.symtab` gives name to
    address, and its libent and libstub tables give NID to address. Joining on the
-   address, with descriptors resolved through `.opd`, gives you ground truth.
+   address, with descriptors resolved through `.opd`, gives you ground truth for
+   exports. For imports the symbol only names the stub the linker made (PSL1GHT
+   calls the stub for `cellPadGetData` `ioPadGetData_stub`), so an import pair is
+   used only when the name passes the PS3's hash for that NID.
 2. **Corpus cross-join (exact).** If module A imports NID X from `cellFs`, and
    module B exports X and still has its symbols, A's import gets named without A
-   carrying any symbols at all. `cellscope nids --harvest-dir ./modules` does this
+   carrying symbols itself. `cellscope nids --harvest-dir ./modules` does this
    across a whole folder.
-3. **Own-strings brute force.** Every identifier-shaped token in the binary's own
-   strings is hashed against the NIDs it uses, including the `sys_` and `cell`
+3. **Own-strings brute force.** Identifier-shaped tokens in the binary's own
+   strings are hashed against the NIDs it uses, including the `sys_` and `cell`
    prefixes. These names are marked *inferred*, not exact.
-4. **Hash-variant discovery.** The pairs from sources 1 and 2 are ground truth
-   the hash cannot fake, so CellScope runs every candidate hashing variant
-   against them and adopts the one that reproduces them. On a real retail EBOOT,
+4. **Hash-variant discovery.** Export names are joined by address alone, so they
+   can tell which hash is in use: CellScope runs its candidate hashing variants
+   against them and adopts the one that reproduces them. Import names have no
+   vote, since they were kept because they hash. On a real retail EBOOT,
    this showed that the NID digest is truncated **little-endian**, even though the
-   platform is big-endian everywhere else. With the corrected form, 16 of that
+   platform is big-endian. With the corrected form, 16 of that
    binary's 18 imports resolved, and with the other form, none did. Those pairs
    are pinned in `tests/test_nid_vectors.py`.
 
-Every structure is located by several independent strategies. Each candidate is
+Structures are located by several independent strategies. Each candidate is
 scored by a validator, and the losing candidates are kept in `diagnostics`, so
 when something is wrong you can see what was tried and why each attempt was
 rejected.
@@ -114,13 +128,13 @@ rejected.
   directly
 - **A TOC-aware cross-reference engine.** It tracks registers with `r2` seeded
   from the real TOC base, so `lis`/`ori` pairs, `addis`/`addi r2` pairs, and
-  `ld rX, off(r2)` loads all resolve, including one level of indirection through
+  `ld rX, off(r2)` loads resolve, including one level of indirection through
   the TOC slot. It also understands the ABI's TOC restore after a cross-module
-  call (`ld r2, N(r1)`). Without that, every TOC reference after the first
-  external call is lost, which measured 24% of all TOC references on a retail
+  call (`ld r2, N(r1)`). Without that, TOC references after the first
+  external call are lost, which measured 24% of the TOC references on a retail
   binary.
 - Call-site argument recovery, which reads the constants in `r3` to `r10` at
-  every `bl` and turns "this function is called 900 times" into "here are its 900
+  `bl` instructions and turns "this function is called 900 times" into "here are its 900
   arguments"
 
 **Structured tables**
@@ -134,7 +148,7 @@ rejected.
 **Struct reconstruction**
 - Seed it with a function and a register that holds a pointer. It tracks that
   pointer through `mr`, `addi`, loads, and stores, follows it *into callees*
-  through the argument registers, and reports every field: offset, width,
+  through the argument registers, and reports the fields it sees used: offset, width,
   signedness, read and write counts, whether it holds a pointer, and which
   functions touch it.
 - Several seeds merge into one layout, and a pointer field can be followed into
@@ -143,7 +157,7 @@ rejected.
   observed", not "nothing there"
 - Creates real Ghidra structure types through the adapter
 
-**Signatures** (the successor to `MakePpcSig.py`)
+**Signatures**
 - The decoder decides what to wildcard, rather than whether Ghidra happened to
   attach a reference. A TOC reference that Ghidra *missed* is still wildcarded,
   instead of being frozen into a signature that breaks on the next build.
@@ -164,8 +178,8 @@ answers that before you ever touch the hardware:
 
 - **Does anything branch *into* the region the patch overwrites?** If a loop
   elsewhere jumps to `site + 4` and you have written a four-instruction sequence
-  there, it lands in the middle of it. `assess_patch_site` reports every inbound
-  branch and the largest width that has none.
+  there, it lands in the middle of it. `assess_patch_site` reports the inbound
+  branches, calls and switch cases it knows of, and the largest width that has none.
 - **Is each displaced instruction position-independent?** A relative branch
   computes the wrong target once it runs from a trampoline. The verdict tells
   "unsafe" apart from "safe, but relocate it".
@@ -195,7 +209,7 @@ hardware:
   never ran, even with the section flags edited by hand to `X`, while the same
   code split across alignment gaps *inside* the `SHF_EXECINSTR` sections ran
   fine. CellScope only reports code-section padding as usable, and a binary with
-  no section headers yields no usable caves at all.
+  no section headers yields no usable caves.
 
 ---
 
@@ -205,11 +219,12 @@ hardware:
 git clone https://github.com/fl4r3tech/CellScope.git
 cd CellScope
 pip install -e .          # or just add src/ to PYTHONPATH
-python run_tests.py       # 125 tests, no Ghidra, network or pytest needed
+pip install capstone==6.0.0a11   # for tests and verification scripts
+python run_tests.py       # no Ghidra, network or pytest needed
 ```
 
 No git? Download the ZIP from the green **Code** button on the GitHub page and
-unpack it, then run the last two lines from inside the folder.
+unpack it, then run the last three lines from inside the folder.
 
 CellScope needs Python 3.9 or newer, and the core has no third-party
 dependencies.
@@ -278,28 +293,48 @@ either `pip install -e .` into the Python that PyGhidra uses or set
 
 [docs/TESTING_IN_GHIDRA.md](docs/TESTING_IN_GHIDRA.md) walks you through checking
 an install step by step, and `tools/ghidra_smoke.py` checks it automatically. It
-runs every script inside a real Ghidra against the synthetic test binaries and
-confirms that what the analysis finds is what lands in Ghidra.
+runs the scripts inside a real Ghidra against the synthetic test binaries, with 132
+checks that what the analysis finds is what lands in Ghidra.
 
 | script | runtime | what it does |
 |---|---|---|
 | `PS3_Analyze.py` | PyGhidra | full analysis, applied to the open program |
 | `PS3_MakeSig.py` | PyGhidra | signature for the function under the cursor |
-| `PS3_ImportSymbols.py` | **PyGhidra or Jython** | applies a `cellscope` symbol export |
+| `PS3_ImportSymbols.py` | **PyGhidra or Jython** | names, function bodies and `r2` from a `cellscope` symbol export |
 
 `PS3_ImportSymbols.py` imports nothing from `cellscope` and also runs under the
 legacy Jython runtime. It is the escape hatch: if the Python setup in your Ghidra
 install is broken, run the analysis on the command line and import the results
 with that one file.
 
+It does less than `PS3_Analyze.py`. It brings no switch tables, references, import
+signatures or calls through pointers, and it leaves out functions without a name,
+except those with a global label inside. So code that only a switch table leads to
+stays undefined bytes, unless Ghidra reads that table by itself. On the PRX I test
+with, that is 256 of 65,260 instructions.
+
 ### Setup notes
 
-- Load the ELF as **`PowerPC:BE:64:default`**. It is always big endian.
+- Load the ELF as **`PowerPC:BE:64:64-32addr`**: 64-bit registers and 32-bit addresses,
+  like the PS3, and always big endian. `ghidra-import` picks it for you. With
+  `PowerPC:BE:64:default` Ghidra is about 500 times slower, and `PS3_Analyze.py` warns.
 - Add `<register name="r2"/>` to the `<unaffected>` list in `ppc_64_32.cspec`.
   That stops the decompiler from overwriting the TOC pointer.
 - Run `PS3_Analyze.py` **before** Ghidra's auto-analysis if you can. It sets `r2`
   first, which lets Ghidra's own reference analyzer resolve TOC-relative loads,
   instead of CellScope injecting them afterwards.
+- For a PRX built with Sony's SDK, use `cellscope ghidra-import`. Ghidra puts the symbols
+  of such a file at the wrong addresses, with data over the code. If you load it by hand,
+  the scripts move the symbols and leave that data, because you could have made it, and
+  it blocks disassembly. In the Ghidra window the scripts ask whether to clear it. With the
+  headless analyzer, pass `--clean-conflicting-data` as a script argument. Either way it
+  works on the first run only.
+- When auto-analysis runs before a script, it can cut a function into pieces: at a global
+  label inside a function written in assembly, or behind a first instruction that only
+  branches to the next one. The scripts list these pieces and leave them, because one you
+  made there yourself looks the same. The same question, or the same option, puts the
+  functions together again, on any run. A piece you changed stays, and so does one with
+  a bookmark or a reference of yours in it.
 - CellScope refuses to set `r2` when its confidence is below 50%, because a wrong
   `r2` makes every TOC reference point somewhere plausible but false. That is
   worse than having none.
@@ -374,9 +409,8 @@ you trust, because an extension is ordinary Python code.
   `--write-relocated` or `cellscope relocs --out` when you want the image on disk.
 - **Only a small seed of well-known NID names ships**, in
   `data/nids/ps3_common.txt`. Point `--harvest-dir` at your own modules and build
-  your own. A stale table baked into a release is exactly the failure this
-  toolkit exists to avoid. The hash self-check deliberately abstains rather than
-  grading its own homework, as `src/cellscope/data/nids/README.md` explains.
+  your own, or load a table you trust with `--nids`. The hash self-check
+  deliberately abstains rather than grading its own homework, as `src/cellscope/data/nids/README.md` explains.
 - **String-brute-forced NIDs are marked `inferred`.** Read them before you commit
   them.
 - **Recovered structs are observation, not ground truth.** A field is there
@@ -407,7 +441,8 @@ examples/              string_registrars.py, the reference extension
 tools/                 assess_hook_sites.py, ghidra_smoke.py, release_check.py,
                        gen_cli_docs.py
 docs/                  TESTING_IN_GHIDRA.md, EXTENSIONS.md, CLI.md, SUBMITTING.md
-tests/                 synthetic PPU ELF + synthetic PRX, 125 tests
+tests/                 synthetic PPU ELF + synthetic PRX, two small open source
+                       programs (tests/corpus)
 ```
 
 `tests/synthetic.py` builds a small PPC64 big-endian executable that contains, by
@@ -421,11 +456,16 @@ relocations must reproduce the original image **byte for byte**, so a relocation
 type encoded wrongly fails loudly instead of producing pointers that are subtly
 wrong.
 
+## Checking data references
+
+`tools/verification/check_references.py` decodes and propagates independently,
+using CellScope's function boundaries and TOCs. A CellScope subprocess supplies
+the references, switch targets and image, including PRX relocation. See
+[verification, section 8](docs/VERIFICATION_v0.6.2.md#8-data-references-worked-out-again).
+
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md). Next up are a one-command Ghidra import, real
-signatures on OS imports, switch-table recovery, and resolving calls through
-function pointers.
+See [ROADMAP.md](ROADMAP.md) for the v0.6 features and plans for later versions.
 
 ## Contributing
 
@@ -437,9 +477,12 @@ docs. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to get started.
 
 Written by **FL4R3 (Sean Hill)**.
 
-CellScope was inspired by, and replaces, clienthax's `Ps3GhidraScripts`. A great
-deal of its format knowledge comes from the PS3 Developer Wiki and the RPCS3
-project. I'm always open to connecting with others in the PS3 and
+CellScope was inspired by clienthax's `Ps3GhidraScripts`.
+CellScope does not replace `Ps3GhidraScripts`: on the retail game in
+[docs/VERIFICATION_v0.6.2.md](docs/VERIFICATION_v0.6.2.md), its 9,100 entry NID
+database named 203 of 203 imports, where CellScope's 155 entry seed table named 57.
+A great deal of CellScope's format knowledge comes from the PS3 Developer Wiki
+and the RPCS3 project. I'm always open to connecting with others in the PS3 and
 reverse-engineering communities, so feel free to open an issue, start a
 discussion, or send a pull request. Let's build it together!
 
