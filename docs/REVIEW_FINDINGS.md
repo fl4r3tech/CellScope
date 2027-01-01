@@ -1076,7 +1076,7 @@ The first version of this table did not name the order of the two steps. I ran e
 
 **Runs on Ghidra 12.2, the SDK-built PRX loaded by hand.** Both scripts, with and without the option, then auto-analysis: the four programs are the same in every line of the dump as before this patch, so the table above still holds. Without the option both scripts end with `kept 1199 data units`.
 
-**Not run.** The question was answered on the stand-in and not by a click in a Ghidra window. The summary is also printed when nothing was kept, and then it says `kept 0 data units` and still names the option.
+**Not run then.** The question was answered on the stand-in and not by a click in a Ghidra window. It has been clicked since, at `506bcce`: see "On a PS3 and in a Ghidra window" at the end. The summary is also printed when nothing was kept, and then it says `kept 0 data units` and still names the option.
 
 ### The last runs of the first round
 
@@ -1638,7 +1638,7 @@ No whole address goes through either of them.
 * **FPSCR.** Book I, version 2.02, page 87: FEX and VX are the OR of other bits, and `mtfsf` can't set them. Page 121 says it again for `mtfsf`. Bit 20 is reserved (page 88).
 * **VSCR**, for the same reason: the handbook gives it 2 defined bits.
 
-What I could not do is read XER back on a console. None of the programs in ps3autotests writes the reserved bits. If a PPU did keep them, that would be a finding. `bitflow.py` holds the bits that are defined, and calls the reserved ones unknown.
+`bitflow.py` holds the bits that are defined, and calls the reserved ones unknown. None of the programs in ps3autotests writes the reserved bits, so this was read back on a console afterwards: a PS3 keeps exactly the defined bits. See "On a PS3 and in a Ghidra window" below.
 
 ### The runs, `4903629` against now
 
@@ -1656,3 +1656,42 @@ On Linux with Ghidra 12.2, Temurin 25.0.5.1, PyGhidra 3.2.0, JPype 1.7.1, Capsto
 | Ghidra smoke test | 114 of 114 | 132 of 132 |
 
 No number of an earlier review changed. Three of the 32 orders run a script twice, first without the option and then with it. CellScope's own references are there by the second run, 6 of them at the 4 pieces of the PRX, and the pieces still go.
+
+## On a PS3 and in a Ghidra window, before the release
+
+Two things the runs above could not cover, done on Jan 1, 2027 at `506bcce`.
+
+### XER on the console
+
+A small PRX loaded on a PS3 writes a value to XER, reads it back and puts the old value back, all in one `asm` block, then writes what it read to a file. The same code, built for Linux, ran under QEMU first.
+
+| Written | Read back on the PS3 |
+|---|---|
+| `00000000FFFFFFFF` | `00000000E000007F` |
+| `0000000012345678` | `0000000000000078` |
+| `000000001FFFFF80` | `0000000000000000` |
+| `0000000000010200` | `0000000000000000` |
+| `00000000E000007F` | `00000000E000007F` |
+| `FFFFFFFFFFFFFFFF` | `00000000E000007F` |
+| `0123456789ABCDEF` | `000000008000006F` |
+| its own return address, `025C0218` | `00000018` |
+
+Every value comes back as what was written AND `E000007F`: SO, OV, CA and the byte count, and nothing else, with the upper 32 bits gone too. A return address put through XER does not come back. The PPU does what Book I describes, and the rejection above holds.
+
+RPCS3 reads the reserved bits as 0, the same as the console. QEMU 8.2.2 does not: set to the POWER9 CPU it kept all 32 bits, and set to the POWER7 all but 2, so QEMU is no guide for XER. FPSCR on the console changed each pattern that had bits set (`FFFFFF07` read back as `BFFFF703`, `12345600` as `32345600`), as page 87 says. The patterns never set the five enable bits.
+
+### The yes/no question in Ghidra
+
+Ghidra 12.2 with PyGhidra on Windows, the SDK-built PRX imported by hand as `PowerPC:BE:64:64-32addr`, scripts from `506bcce`. The interpreter confirmed the copy in use: `0.6.2`, from that tree.
+
+| Order, answer | The question | What the script printed |
+|---|---|---|
+| Auto-analysis, `PS3_Analyze.py`, No | both parts: the data at misplaced symbols, and "Delete 4 functions inside other functions?" | 24 errors, 1 switch table, kept 4 functions inside other functions, kept 1199 data units |
+| Auto-analysis, `PS3_Analyze.py`, Yes | the same two parts | 841 functions, no errors, 4 switch tables, kept 0 data units, and the note that the code under the deleted data is in place |
+| `PS3_Analyze.py` alone, No | the data part only | 1446 of 1447 symbols moved, 825 functions, 24 errors, 1 switch table, kept 1199 data units |
+
+Each count is the one in "The same result in either order". With auto-analysis first, Ghidra's own summary says `Failed to create "no return" function longjmp at 000003b8` before the script runs: the loader put `longjmp` at its offset, and it is one of the symbols the script then moves.
+
+### Run again from a fresh clone
+
+`506bcce`, on another machine: 562 passed and 1 skipped, and `build_packet.py --check` passes. Each fix of the seventh review was taken out in turn, and its tests fail: 4 in `test_review7.py` without the new tracker, 11 without the new preservation rules. A separate harness ran 110,000 random sequences of 1 to 6 instructions, with return addresses that are 4-aligned, through `returns_through` and through qemu-ppc64, 6 times each with random registers, stack and address. CellScope never took a changed address for a copy. It missed 2 copies, and both xor the same unknown value in twice, which is the limit `bitflow.py` states for two unknown values. A third case it did not call a copy (`slw r0,r30,r10 ; slw r0,r30,r0`) is not one for every input: the 6 random runs only happened to shift by 0.
